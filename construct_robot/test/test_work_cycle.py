@@ -1,4 +1,7 @@
 from pathlib import Path
+import copy
+
+import pytest
 
 from construct_robot.core.work_cycle import assemble_work_cycle
 from construct_robot.io.teaching_yaml import load_work_cycle
@@ -50,3 +53,36 @@ def test_assembly_order_repeat_and_bounded_fake_arc():
     motion = [row for row in rows if row.get("weld_scenario_stage") == "weld_motion"]
     assert [row["parallel_slot"] for row in arc_on] == [row["parallel_slot"] for row in motion]
     assert arc_on[0]["weld_scenario_id"] != arc_on[1]["weld_scenario_id"]
+
+
+def test_arm_only_cycle_clears_right_once_before_left_and_has_no_outputs():
+    config = load_work_cycle(CONFIG)
+    before = copy.deepcopy(config)
+    # Even supplied weld/cleaner templates must never enter the reduced cycle.
+    rows = assemble_work_cycle(
+        config, [{"type": "digital_weld", "command": "on"}],
+        [{"type": "digital_output", "port": 7, "enabled": True}],
+        2, 0.2, arm_only=True,
+    )
+    assert config == before
+    assert all(row["type"] in {"named_pose", "spray_motion"} for row in rows)
+    assert all(row["fake_arc_required"] for row in rows)
+    assert [row["parallel_slot"] for row in rows] == list(range(1, len(rows) + 1))
+    right = [row for row in rows if row["planning_group"] == "right_manipulator"]
+    assert right == [rows[0]]
+    assert right[0]["positions"] == tuple(config["designated"]["right"]["positions_rad"])
+    assert all(row["planning_group"] == "left_manipulator" for row in rows[1:])
+    for cycle in (1, 2):
+        part = [row for row in rows if row["work_cycle_number"] == cycle]
+        left_moves = [row for row in part if row["planning_group"] == "left_manipulator"]
+        assert left_moves[0]["positions"] == tuple(config["designated"]["left"]["positions_rad"])
+        assert part[-1]["positions"] == tuple(config["initial"]["left"]["positions_rad"])
+        assert [row["distance_m"] for row in part if row.get("spray_kind") == "line"] == [0.65, -0.65]
+        assert len([row for row in part if row.get("spray_kind") == "circle"]) == 1
+    assert assemble_work_cycle(config, (), (), 1, 0.2, arm_only=True)
+
+
+@pytest.mark.parametrize("repeats", [0, 21])
+def test_arm_only_cycle_rejects_out_of_range_repeats(repeats):
+    with pytest.raises(ValueError, match="Repeat count"):
+        assemble_work_cycle(load_work_cycle(CONFIG), (), (), repeats, 0.2, arm_only=True)

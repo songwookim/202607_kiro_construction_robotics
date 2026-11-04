@@ -1252,7 +1252,7 @@ class WeldActionGui:
         for text, command in (
             ("Build Weld Scenario", self.build_sensed_weld_sequence),
             ("Build Torch Clean", self.build_torch_clean_sequence),
-            ("Build Full Work Cycle", self.build_combined_work_cycle),
+            ("Build Work Cycle · Arms Only", self.build_combined_work_cycle),
             ("Execute", lambda: self.run_sequence(True, True)),
             ("Delete", self.delete_sequence_step),
             ("Delete All", self.delete_all_sequence_steps),
@@ -5308,7 +5308,7 @@ class WeldActionGui:
         return True
 
     def build_combined_work_cycle(self):
-        """Build the bounded Pass-4/cleaner/spray routine; never move on Build."""
+        """Build right-arm clearance and left-arm motion; never move on Build."""
         if self.sequence_running:
             self.error("Cannot build work cycle while a sequence is running")
             return False
@@ -5317,51 +5317,20 @@ class WeldActionGui:
                 getattr(self, "welding_position", "1G")
             ) / "combined_work_cycle.yaml")
             repeats = int(self.work_cycle_repeats.get())
-            if set(self.four_pass_references) != {1, 2, 3, 4}:
-                if not self.load_four_pass_references():
-                    raise ValueError("Load the four pass references before building the work cycle")
-            self._validate_four_pass_source_hashes()
-            reference = self.four_pass_references[4]
-            corrected = self.four_pass_corrected[4]
-            poses = {}
-            for endpoint, name in (
-                ("start_wait", "weld_start_wait"), ("start", "weld_start"),
-                ("goal_wait", "weld_goal_wait"), ("goal", "weld_end"),
-            ):
-                names, positions = reference["joint_states"][endpoint]
-                poses[name] = (
-                    "right_manipulator", tuple(names), tuple(positions),
-                    copy.deepcopy(corrected[endpoint]),
-                )
-            finish = reference.get("additional_pose_entries", {}).get("weld_finish")
-            if finish is None:
-                raise ValueError("Pass 4 must include the weld_finish teaching pose")
-            poses["weld_finish"] = parse_teaching_snapshot_entry("weld_finish", finish)
-            weld_steps = self.build_sensed_weld_sequence(
-                teaching_poses=poses, force_unsensed=True,
-                weave_override=config["weave"], append=False,
-            )
-            if not weld_steps:
-                raise ValueError("Pass 4 weld scenario could not be built")
-            if reference.get("requires_ik"):
-                for step in weld_steps:
-                    if step.get("type") == "named_pose":
-                        step["resolve_target_tcp_ik"] = True
-            cleaner_steps = self.torch_cleaner_panel.build_sequence_steps()
             velocity_scale = max(0.01, min(1.0, float(self.velocity_percent.get()) / 100.0))
             steps = assemble_work_cycle(
-                config, weld_steps, cleaner_steps, repeats, velocity_scale,
+                config, (), (), repeats, velocity_scale, arm_only=True,
             )
             validate_managed_weld_sequence(steps, require_complete=True)
         except (OSError, KeyError, TypeError, ValueError, tk.TclError, yaml.YAMLError) as error:
-            self.error(f"Cannot build full work cycle: {error}")
+            self.error(f"Cannot build arm-only work cycle: {error}")
             return False
         self.fake_arc_enabled.set(True)
         self.sequence_steps = steps
         self.refresh_sequence_table()
         self.log(
-            f"Built full work cycle · {repeats} repeat(s) · {len(steps)} steps · "
-            "Pass 4 FAKE ARC/tool-Y weave → torch clean → World-X spray → initial"
+            f"Built arm-only work cycle · {repeats} repeat(s) · {len(steps)} steps · "
+            "right designated clearance → left designated → World-X lines/circle → left initial; right stays clear"
         )
         return True
 

@@ -1,0 +1,37 @@
+{
+  "source_log": "/home/irs/ros2_ws/weld_feedback/weld_feedback_20261026_153827_709.log",
+  "source_sha256": "e90f66d5e5a5f110bb5762942583807db89e17fd7126ee5faac06c5bf007536f",
+  "started": "2026-10-26 15:37:44",
+  "weaving": false,
+  "commanded_speed_mm_s": 15.0,
+  "commanded_speed_source": "logged constant motion target; not an instantaneous controller command trace",
+  "motion_duration_s": 26.52336949600067,
+  "speed_definition": "TCP velocity projected onto the weld seam direction",
+  "estimation": "TF timestamps; 1 s local quadratic fit; 0.05 s sampling",
+  "time_origin": "logged weld motion command start",
+  "evaluation_interval_s": [
+    2.652336949600067,
+    23.871032546400603
+  ],
+  "phase_windows_s": {
+    "start_up": [
+      0,
+      2.652336949600067
+    ],
+    "evaluation": [
+      2.652336949600067,
+      23.871032546400603
+    ],
+    "end": [
+      23.871032546400603,
+      26.52336949600067
+    ]
+  },
+  "phase_window_definition": "fixed 10% / 80% / 10% time windows; not detected ramp boundaries",
+  "central_mean_mm_s": 14.999217047921586,
+  "central_std_mm_s": 0.06867708117973902,
+  "central_min_mm_s": 14.77348556788253,
+  "central_max_mm_s": 15.191234244744873,
+  "central_mean_error_percent": -0.0052196805227611165,
+  "planned_speed_available": false
+}

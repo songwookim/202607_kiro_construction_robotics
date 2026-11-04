@@ -59,21 +59,22 @@ def dual_arm_step(poses, label, slot, velocity_scale):
     }
 
 
-def assemble_work_cycle(config, weld_steps, cleaner_steps, repeats, travel_scale):
+def assemble_work_cycle(config, weld_steps, cleaner_steps, repeats, travel_scale, *, arm_only=False):
     """Build bounded, ordered slots; each simultaneous arm move is one dual-arm goal."""
     if not 1 <= repeats <= 20:
         raise ValueError("Repeat count must be 1..20")
-    if not weld_steps or not cleaner_steps:
+    if not arm_only and (not weld_steps or not cleaner_steps):
         raise ValueError("Weld and cleaner stages must both be present")
     result = []
     slot = 1
     left = config["designated"]["left"]
+    cycle_id = "combined_arm_motion_v1" if arm_only else "combined_pass4_spray_v1"
 
     def add(step, cycle):
         nonlocal slot
         row = copy.deepcopy(step)
         row["parallel_slot"] = slot
-        row["work_cycle_id"] = "combined_pass4_spray_v1"
+        row["work_cycle_id"] = cycle_id
         row["work_cycle_number"] = cycle
         row["fake_arc_required"] = True
         result.append(row)
@@ -93,36 +94,42 @@ def assemble_work_cycle(config, weld_steps, cleaner_steps, repeats, travel_scale
 
     spray = config["spray_motion"]
     for cycle in range(1, repeats + 1):
-        add(dual_arm_step(config["initial"], "Both arms initial", slot, travel_scale), cycle)
-        add({
-            "type": "head_motion",
-            "joint1_rad": config["initial"]["head"]["positions_rad"][0],
-            "joint2_rad": config["initial"]["head"]["positions_rad"][1],
-            "pose_label": "Head initial", "duration": 2.0,
-        }, cycle)
-        for angle in config["head_sweep_joint1_deg"]:
+        if arm_only:
+            # Right clearance precedes every left move and is held across repeats.
+            if cycle == 1:
+                add(arm_pose(config["designated"], "right", "Right arm designated clearance"), cycle)
+            add(arm_pose(config["designated"], "left", "Left arm designated"), cycle)
+        else:
+            add(dual_arm_step(config["initial"], "Both arms initial", slot, travel_scale), cycle)
             add({
-                "type": "head_motion", "joint1_rad": math.radians(angle),
+                "type": "head_motion",
+                "joint1_rad": config["initial"]["head"]["positions_rad"][0],
                 "joint2_rad": config["initial"]["head"]["positions_rad"][1],
-                "pose_label": f"Head J1 {angle:+g} deg", "duration": 2.0,
+                "pose_label": "Head initial", "duration": 2.0,
             }, cycle)
-        for template in (weld_steps, cleaner_steps):
-            old_slots = {}
-            for index, step in enumerate(template):
-                old_slot = step.get("parallel_slot", index + 1)
-                if old_slot not in old_slots:
-                    old_slots[old_slot] = slot
-                    slot += 1
-                row = copy.deepcopy(step)
-                row["parallel_slot"] = old_slots[old_slot]
-                row["work_cycle_id"] = "combined_pass4_spray_v1"
-                row["work_cycle_number"] = cycle
-                row["fake_arc_required"] = True
-                if row.get("weld_scenario_id"):
-                    row["weld_scenario_id"] = f"cycle_{cycle}_{row['weld_scenario_id']}"
-                result.append(row)
-        add(arm_pose(config["initial"], "right", "Right arm initial"), cycle)
-        add(dual_arm_step(config["designated"], "Both arms designated", slot, travel_scale), cycle)
+            for angle in config["head_sweep_joint1_deg"]:
+                add({
+                    "type": "head_motion", "joint1_rad": math.radians(angle),
+                    "joint2_rad": config["initial"]["head"]["positions_rad"][1],
+                    "pose_label": f"Head J1 {angle:+g} deg", "duration": 2.0,
+                }, cycle)
+            for template in (weld_steps, cleaner_steps):
+                old_slots = {}
+                for index, step in enumerate(template):
+                    old_slot = step.get("parallel_slot", index + 1)
+                    if old_slot not in old_slots:
+                        old_slots[old_slot] = slot
+                        slot += 1
+                    row = copy.deepcopy(step)
+                    row["parallel_slot"] = old_slots[old_slot]
+                    row["work_cycle_id"] = cycle_id
+                    row["work_cycle_number"] = cycle
+                    row["fake_arc_required"] = True
+                    if row.get("weld_scenario_id"):
+                        row["weld_scenario_id"] = f"cycle_{cycle}_{row['weld_scenario_id']}"
+                    result.append(row)
+            add(arm_pose(config["initial"], "right", "Right arm initial"), cycle)
+            add(dual_arm_step(config["designated"], "Both arms designated", slot, travel_scale), cycle)
         for distance_key, scale_key, label in (
             ("positive_x_mm", "positive_x_velocity_scale", "Spray World +X"),
             ("negative_x_mm", "negative_x_velocity_scale", "Spray World -X"),
@@ -146,7 +153,10 @@ def assemble_work_cycle(config, weld_steps, cleaner_steps, repeats, travel_scale
             "velocity_scale": spray["circle_velocity_scale"], "path_kind": "circle",
             "touch_guard": False, "duration": 0.0,
         }, cycle)
-        add(dual_arm_step(config["initial"], "Both arms initial return", slot, travel_scale), cycle)
+        if arm_only:
+            add(arm_pose(config["initial"], "left", "Left arm initial return"), cycle)
+        else:
+            add(dual_arm_step(config["initial"], "Both arms initial return", slot, travel_scale), cycle)
     if slot > 1000:
         raise ValueError("Combined work cycle exceeds 999 sequence slots")
     return result

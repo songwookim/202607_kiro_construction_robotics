@@ -1,7 +1,7 @@
 format_version: 1
 welding_position: 1G
 values:
-  teaching_pose_name: "7 \xB7 Weld end pose"
+  teaching_pose_name: "2 \xB7 Weld wait pose"
   velocity_percent: 29.136842105263156
   speed_mode: scale
   tcp_speed_mm_s: 10.0
@@ -52,8 +52,8 @@ values:
   weld_hot_start_enabled: false
   weld_hot_start_percent: 5.0
   weld_hot_start_hold_adjustment: -1
-  weld_custom_hot_start_enabled: false
-  weld_custom_hot_start_hold_s: 0.2
+  weld_custom_hot_start_enabled: true
+  weld_custom_hot_start_hold_s: 0.75
   weld_custom_hot_start_percent: 20.0
   weld_expect_native_crater: true
   weld_crater_panel_current_ref_a: 60.0
@@ -61,6 +61,6 @@ values:
   weld_crater_panel_time_ref_s: 1.0
   weld_software_crater_enabled: true
   weld_software_crater_ratio_percent: 30.0
-  weld_software_crater_voltage_v: 26.5
+  weld_software_crater_voltage_v: 26.0
   weld_software_crater_hold_s: 1.25
   weld_wire_consumable_alpha_mm: 0.0

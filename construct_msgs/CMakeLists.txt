@@ -18,14 +18,19 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(builtin_interfaces REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(moveit_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
+find_package(std_msgs REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   "action/CartesianPath.action"
   "msg/DigitalIoState.msg"
+  "msg/SprayPath.msg"
+  "msg/SprayPathStatus.msg"
   "srv/SetDigitalOutput.srv"
-  DEPENDENCIES geometry_msgs
+  DEPENDENCIES builtin_interfaces geometry_msgs moveit_msgs std_msgs
 )
 
 if(BUILD_TESTING)

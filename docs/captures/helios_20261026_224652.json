@@ -1,0 +1,26 @@
+{
+  "captured_kst": "2026-10-26T22:46:52.713292+09:00",
+  "device": {
+    "model": "HTR003S-001",
+    "vendor": "Lucid Vision Labs",
+    "serial": "261401391",
+    "ip": "169.254.17.56",
+    "subnetmask": "255.255.0.0",
+    "defaultgateway": "0.0.0.0",
+    "mac": "1c:0f:af:70:38:10",
+    "name": "",
+    "version": "1.8.0.0",
+    "dhcp": true,
+    "persistentip": false,
+    "lla": true
+  },
+  "width": 640,
+  "height": 480,
+  "valid_depth_pixels": 181182,
+  "depth_visualization_range_mm": [
+    654.75,
+    3287.095000000001
+  ],
+  "coordinate_c_scale": 0.25,
+  "coordinate_c_offset": 0.0
+}

@@ -700,8 +700,6 @@ class CartesianPathActionServer(Node):
         request = goal_handle.request
         result = CartesianPath.Result()
         received = time.monotonic()
-        # Executing the plan approved before ARC ON: its markers and preview were published when it was planned.
-        # Repeating them here (601 weave waypoints: ~0.8 s, 2026-10-15) parked the torch at the weld start.
         approved_execute = bool(request.execute_requested and request.reuse_approved_plan)
         if not approved_execute:
             self.publish_weld_markers(
@@ -872,9 +870,6 @@ def main(args=None):
     except KeyboardInterrupt:
         pass
     finally:
-        # Stop worker threads before destroying actions, services and
-        # publishers.  Otherwise a reconnect SIGINT can interrupt
-        # destroy_node() while an executor thread still owns an entity.
         executor.shutdown(timeout_sec=2.0)
         executor.remove_node(node)
         try:
