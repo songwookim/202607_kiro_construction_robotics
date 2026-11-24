@@ -1,0 +1,215 @@
+{
+  "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan",
+  "candidate": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/eoat_kiro_handeye_3g_candidate.yaml",
+  "applied": false,
+  "fit_scope": "3G current P1 wire-target XZ residual; Y held; hand-eye rpy unchanged",
+  "validation": "offline raw replay; I/J are fitting data, not held-out ground truth; no robot motion or IK",
+  "baseline_replay_endpoint_change_mm": {
+    "S": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "E": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "scan_seam_u": [
+    -0.020694100197324445,
+    -0.044695361571185345,
+    0.9987863029052031
+  ],
+  "taught_seam_u": [
+    -0.020577313977752188,
+    -0.044593675921224846,
+    0.9987932609991389
+  ],
+  "scan_teaching_direction_difference_deg": 0.008881290769660977,
+  "scan_seam_from_vertical_deg": 2.8231679910623884,
+  "taught_seam_from_vertical_deg": 2.815062151651262,
+  "scan_normal_from_Y_deg": 3.303996410792864,
+  "scan_normal_world": [
+    0.03548965277053617,
+    0.9983377990643038,
+    0.04541061005611585
+  ],
+  "bevel_toward_world": [
+    0.9991557630135797,
+    -0.036386310796596114,
+    0.019073479581998128
+  ],
+  "scan_orientation_spread_deg": 0.11290905826719708,
+  "laser_translation_delta_mm": [
+    -0.09997324368376634,
+    -1.6420630463510086,
+    0.08903620550134
+  ],
+  "world_translation_delta_mm": [
+    1.6424389540944364,
+    3.534109150997872e-16,
+    0.12917981888616054
+  ],
+  "base_xyz_m": [
+    0.030642,
+    0.005546,
+    -0.105533
+  ],
+  "candidate_xyz_m": [
+    0.030542,
+    0.003904,
+    -0.105444
+  ],
+  "wire_model_m": [
+    0.0072324865668785725,
+    -0.02275275936569443,
+    0.029110558921504232
+  ],
+  "target_adjustment": {
+    "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/evidence/scan_teaching/four_pass_adjustment_3g.yaml",
+    "note": "hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99, 1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13, -1.16] mm",
+    "tcp_shift_world_m": [
+      -0.00199,
+      0.00199,
+      0.00467
+    ],
+    "start_shift_world_m": [
+      4e-05,
+      0.00013000000000000002,
+      0.00091
+    ],
+    "goal_shift_world_m": [
+      -4e-05,
+      -0.00013000000000000002,
+      -0.00116
+    ]
+  },
+  "endpoint_comparison": {
+    "start": {
+      "taught_wire_world_m": [
+        -0.016391377782036202,
+        -1.8825803907946526,
+        1.0049920863423167
+      ],
+      "before_wire_world_m": [
+        -0.017962356013445892,
+        -1.8825795407695496,
+        1.004938407580661
+      ],
+      "after_wire_world_m": [
+        -0.016319984884,
+        -1.8825796392439507,
+        1.005067631935057
+      ],
+      "taught_minus_before_mm": [
+        1.5709782314096907,
+        -0.0008500251029719408,
+        0.053678761655628904
+      ],
+      "taught_minus_after_mm": [
+        -0.07139289803620094,
+        -0.0007515507018940326,
+        -0.07554559274036698
+      ]
+    },
+    "goal": {
+      "taught_wire_world_m": [
+        -0.020467276376131605,
+        -1.8914133852850599,
+        1.2028303490378183
+      ],
+      "before_wire_world_m": [
+        -0.022181176052910784,
+        -1.8917786130837866,
+        1.2026256681617016
+      ],
+      "after_wire_world_m": [
+        -0.020538803539128726,
+        -1.8917787596045303,
+        1.202754890394716
+      ],
+      "taught_minus_before_mm": [
+        1.7138996767791792,
+        0.3652277987267194,
+        0.20468087611669183
+      ],
+      "taught_minus_after_mm": [
+        0.07152716299712106,
+        0.3653743194704795,
+        0.07545864310221084
+      ]
+    }
+  },
+  "generated_pass_folder": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/four_pass_3G",
+  "timing_s": {
+    "baseline_estimate_targets_s": 2.3879909310489893,
+    "candidate_estimate_targets_write_s": 2.651906339044217
+  },
+  "timing_note": {
+    "baseline_estimate_reused": true,
+    "candidate_estimate_reused": true,
+    "reused_estimate_runtime_excluded": true
+  },
+  "robot_motion_s": 0,
+  "pass_target_changes_mm": {
+    "1": {
+      "start": [
+        1.6423711294458916,
+        -9.847440107790817e-05,
+        0.1292243543961069
+      ],
+      "goal": [
+        1.6423725137820577,
+        -0.0001465207437600924,
+        0.129222233014481
+      ]
+    },
+    "2": {
+      "start": [
+        1.6423711526050693,
+        -9.853498994516485e-05,
+        0.12922548417693136
+      ],
+      "goal": [
+        1.6423720543058542,
+        -0.00015995932445278527,
+        0.1292207748060381
+      ]
+    },
+    "3": {
+      "start": [
+        1.6423711284591844,
+        -9.849500104408548e-05,
+        0.12922576360019367
+      ],
+      "goal": [
+        1.642372522530763,
+        -0.00014616953936119614,
+        0.1292228208640278
+      ]
+    },
+    "4": {
+      "start": [
+        1.642372655244218,
+        -9.40565003659799e-05,
+        0.12923279670284948
+      ],
+      "goal": [
+        1.6423740395803705,
+        -0.00014210284304816412,
+        0.1292306753213346
+      ]
+    }
+  },
+  "tests": {
+    "command": "python3 -m pytest construct_robot/test/test_scan_calib.py construct_robot/test/test_scan_four_pass.py -q",
+    "result": "42 passed",
+    "initial_attempt": "Disk full; retried successfully after deleting one unused regenerable VS Code C++ index cache."
+  },
+  "application_status": "superseded_by_user_six_landmarks",
+  "later_J_snapshot": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/later_teaching/J_113914.yaml",
+  "active_handeye_unchanged": true,
+  "one_g_handeye_unchanged": true,
+  "superseded_by": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_six_landmarks_20261113_1140/report.json"
+}

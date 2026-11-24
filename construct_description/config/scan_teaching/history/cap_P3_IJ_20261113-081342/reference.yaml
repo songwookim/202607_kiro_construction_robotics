@@ -1,0 +1,108 @@
+schema: cap_3g_taught_reference_observation_v1
+pass: 3
+status: recorded_not_applied
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan
+specimen_condition: Operator reports damaged start region after welding
+operator_intent: I/J are best available cap start/end targets. Next test is a new
+  specimen.
+next_use: Compare after P2 welding/rescan on new specimen; do not transfer this specimen
+  start defect inset blindly.
+wire_model_m:
+- 0.0072324865668785725
+- -0.02275275936569443
+- 0.029110558921504232
+estimator_method: groove interior (the specimen model failed)
+evidence:
+  I_start.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml
+    sha256: 9956bca14d08d79eedf59eec31990b82334f154320377c094d1c8f1692d95665
+  J_goal.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml
+    sha256: 23fc957a1cefeb6fde7d32bb35be315e46accc9d3aec14e47bc4405ebb83df8c
+  estimate.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan/hongik_estimate/estimate.json
+    sha256: d5024047e274e951bac9b090482433470563eb07f82e1852e518ae589370fad0
+  scan.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan/scan.json
+    sha256: 4373a21ccd3d22379e49dfc52998a0f8c34eeaf8666796338e0227c6942f0613
+  four_pass_adjustment_3g.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+    sha256: 3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9
+  wire_tip_offset.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml
+    sha256: e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da
+  existing_cap_posture.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-222023.yaml
+    sha256: 3885b9e98d1e0f1bdee6ec103bab2cbf352c11ea7104db19e4fa834a09335dd5
+comparison:
+  start:
+    taught_tcp_world_m:
+    - 0.002178106428954149
+    - -1.856957141031611
+    - 0.9680443035039114
+    taught_quat_xyzw:
+    - -0.24269184579880418
+    - -0.6373211728814535
+    - 0.7312148922964568
+    - 0.015721700406125458
+    taught_wire_world_m:
+    - -0.021629433658711655
+    - -1.8772053455476683
+    - 0.9890355590705932
+    predicted_wire_world_m:
+    - -0.018813521146793348
+    - -1.872558558898427
+    - 0.9973274439627119
+    taught_minus_predicted_wire_world_mm:
+    - -2.815912511918307
+    - -4.64678664924123
+    - -8.29188489211874
+    taught_position_in_derived_frame_mm:
+    - -0.20442764012952036
+    - 4.936848178625787
+    - 8.281133118307165
+    frame_warning: Derived from groove-interior fallback, not measured wall-root corners;
+      diagnostic only
+    raw_cap_diagnostics:
+      method: cap_rule
+      reason: moved 6.5 mm inward past an end defect
+      aim_across_mm: 7.506351150675874
+      aim_height_mm: 13.216957879884053
+      end_inset_mm: 8.0
+      opening_mm: 10.008468200901165
+  goal:
+    taught_tcp_world_m:
+    - 0.006013965778152941
+    - -1.8650104343320881
+    - 1.166473515630643
+    taught_quat_xyzw:
+    - -0.2426932575279826
+    - -0.6373397960247733
+    - 0.7311978111365048
+    - 0.015739381904692165
+    taught_wire_world_m:
+    - -0.01779371875270253
+    - -1.8852593907336455
+    - 1.187463882072007
+    predicted_wire_world_m:
+    - -0.017190269791777985
+    - -1.8770219754688264
+    - 1.1877682299502665
+    taught_minus_predicted_wire_world_mm:
+    - -0.6034489609245443
+    - -8.237415264819026
+    - -0.3043478782596143
+    taught_position_in_derived_frame_mm:
+    - 1.6163925601189333
+    - 7.201966305216554
+    - 4.95829024143805
+    frame_warning: Derived from groove-interior fallback, not measured wall-root corners;
+      diagnostic only
+    raw_cap_diagnostics:
+      method: cap_rule
+      reason: 'end defect reaches 42 mm in (limit 25): design end'
+      aim_across_mm: 7.506351150675874
+      aim_height_mm: 13.216957879884053
+      end_inset_mm: 1.5
+      opening_mm: 10.008468200901165
+robot_motion_s: 0

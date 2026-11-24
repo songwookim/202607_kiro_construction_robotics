@@ -1,0 +1,32 @@
+--- transit.py
++++ transit.py
+@@ -202,7 +202,8 @@
+ 
+ 
+ def plan_joint_transit(be, names, js_start, q_start, q_goal, *, context="transit", extra_proposers=(), reuse=None, up=None,
+-                       obstacles=(), tool_points_flange=None, T_flange_tcp=None, speed_mps=None, approach_plane_m=None) -> tuple:
++                       obstacles=(), tool_points_flange=None, T_flange_tcp=None, speed_mps=None, approach_plane_m=None,
++                       use_move_to=True) -> tuple:
+     """The validated joint path q_start -> q_goal from the declared start state js_start (the measured state with the arm joints at
+     q_start) -> (W (m, n) names order, record, profile). scan_l0.transit_plan.TransitRefused when no proposal is valid.
+     The path is the one motion function's (scan_l0.move_plan.move_to, planner 'move_to'): the cell reference posture's branch, the
+@@ -211,7 +212,8 @@
+     below (no sampling planner). approach_plane_m (the platform's safety.approach_plane_m, user 2026-11-05): the move leaves the
+     work straight up along `up` (gravity-up) to max(current, goal TCP + it), across at that height, straight down; None = the
+     joint straight line first (no work near: tests).
+-    extra_proposers: [(planner, attempts, propose)] tried FIRST (tests: a proposal the validation must reject).
++    extra_proposers: [(planner, attempts, propose)] tried first among new paths. With use_move_to=False only these paths
++    and any reuse path are considered.
+     reuse: {W (names order), planner, source} - a path validated before (the plan-only check, or this run's plan from the planned
+     retreat end) proposed FIRST from q_start: proposed only when its goal is q_goal and the start deviation |q_start - W[0]| is
+     within move_group's start-state tolerance (the rule every checked command's start obeys at its send; the moving links'
+@@ -316,7 +318,8 @@
+         if not mp.ok:
+             raise MotionError(mp.reason)
+         return mp.check["W"]
+-    proposers.append(("move_to", 1, one_move, move_meta))
++    if use_move_to:
++        proposers.append(("move_to", 1, one_move, move_meta))
+     pin_cm = getattr(be, "validity_world_pinned", None)
+     with (pin_cm() if callable(pin_cm) else contextlib.nullcontext({"changed": False})) as pin:
+         W, rec = TP.plan_transit(q_start, q_goal, proposers, validate, stop=stop, summarize=lambda W_: _profile_summary(profile(W_)))

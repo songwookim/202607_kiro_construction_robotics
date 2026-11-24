@@ -67,7 +67,7 @@ class ScannerConnectionPanel:
             box,
             text=(f"RViz raw: PointCloud2 {RAW_PROFILE_TOPIC} in {SENSOR_FRAME} (all sensor columns; "
                   f"original raw_x_mm/raw_z_mm). Range-valid points: {PROFILE_TOPIC}. Calib YAML publishes "
-                  "hongik_laser_link → optical frame (hongik_v4 model; not in kiro_legacy); otherwise set "
+                  "hongik_laser_link → optical frame (hongik_v4 model); for standalone sensor viewing set "
                   f"Fixed Frame = {SENSOR_FRAME}. The sensor accepts one client: stop live view before a scan. "
                   "Laser ON/OFF is independent of visualization. RViz ON preserves the laser state; "
                   "RViz OFF restores acquisition settings and keeps the last laser command. "

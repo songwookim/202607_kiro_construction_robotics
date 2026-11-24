@@ -5,6 +5,7 @@ from pathlib import Path
 import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
+import pytest
 
 from geometry_msgs.msg import Pose
 
@@ -428,3 +429,306 @@ def test_software_crater_confirms_against_the_first_crater_tx_not_the_latest_rep
         thread.join(1)
     assert ok, message
     assert "HOLD complete" in message
+    assert session["software_crater_control"]["status"] == "COMPLETED"
+
+
+@pytest.mark.parametrize("case", ["extinguished", "off_timeout", "stop_during_off", "off_not_idle",
+                                  "hardware_fault", "unknown_fault_bits", "no_feedback", "current_still_high",
+                                  "motion_incomplete", "disconnected", "1g_unchanged"])
+def test_crater_arc_loss_only_allows_cleanup_after_completed_motion_and_confirmed_off(case):
+    """Replay the 2026-11-13 failure: 0 A / WCR=0 after motion, before crater HOLD.
+    This must not re-weld, mask safety failures, or claim that crater filling succeeded.
+    """
+    import time
+    host, controller, recorder = make_host(welding_position="1G" if case == "1g_unchanged" else "3G")
+    s = settings(current_a=190, voltage=25.0, software_crater_enabled=True,
+                 software_crater_ratio_percent=35.0, software_crater_voltage_v=25.0, software_crater_hold_s=0.6)
+    recorder.begin(s)
+    session = host.active_weld_feedback_session
+    endpoint = pose(0.5)
+    host.node.wait_until_arm_stopped = lambda arm, timeout: True
+    host.node._current_tcp_transform = lambda group: SimpleNamespace(transform=SimpleNamespace(translation=endpoint.position))
+    host.weld_motion_done_event.set()
+    host.weld_motion_success = case != "motion_incomplete"
+    host.hicomm_client.snapshot = lambda: SimpleNamespace(command=1)
+    host.hicomm_client.comm_alive = lambda: case != "disconnected"
+    idle = {key: False for key in ("arc_ack", "forward_ack", "reverse_ack", "gas_ack", "stick_ack", "wcr_detected",
+                                    "welder_error", "db_unavailable", "torch_collision")}
+    idle.update(output_state_name="idle", feedback_current_a=0, wire_feed_m_min=0.0)
+
+    def arc_off(**kwargs):
+        host.calls.append(("arc_off", kwargs))
+        if case == "off_timeout":
+            raise TimeoutError("OFF not acknowledged")
+        if case == "stop_during_off":
+            host.sequence_stop_requested = True
+        return dict(idle, output_state_name="main_weld") if case == "off_not_idle" else idle
+
+    host.hicomm_client.arc_off = arc_off
+    stop = threading.Event()
+    frame = bytearray(55)
+    frame[0], frame[3:5], frame[5:7] = 1, (66).to_bytes(2, "little"), (250).to_bytes(2, "little")
+
+    def feed():
+        while not stop.wait(0.02):
+            if not any(c[0] == "update_setpoints" for c in host.calls):
+                continue
+            now = time.monotonic() - session["started_monotonic"]
+            sample = dict(idle, elapsed_s=now, set_current_a=66, set_voltage_v=25.0)
+            if case == "hardware_fault":
+                sample["torch_collision"] = True
+            if case == "unknown_fault_bits":
+                del sample["welder_error"]
+            if case == "current_still_high":
+                sample.update(wcr_detected=True, feedback_current_a=190)
+            with host.weld_feedback_lock:
+                session["tx_frames"].append({"elapsed_s": now, "raw_hex": bytes(frame).hex()})
+                if case != "no_feedback":
+                    session["samples"].append(sample)
+
+    thread = threading.Thread(target=feed, daemon=True)
+    thread.start()
+    try:
+        ok, message = controller.execute_software_crater({"settings": s, "endpoint": endpoint})
+    finally:
+        stop.set()
+        thread.join(1)
+    # operator 2026-11-24: a crater failure with a confirmed fault-free OFF goes on (warning); STOP, Hi-COMM loss,
+    # fault bits, an incomplete motion or an unconfirmed OFF still end the run
+    continued = {"unknown_fault_bits", "no_feedback", "current_still_high", "1g_unchanged"}
+    assert ok is (case == "extinguished" or case in continued), message
+    assert not any(c[0] in ("arc_on", "arc_set") or c == ("set_arc", True) for c in host.calls)
+    crater = session["software_crater_control"]
+    if case in continued:
+        assert crater["status"] == "SKIPPED_CRATER_FAILED" and crater["arc_off_confirmed"] is True
+        assert "WARNING" in message and "crater failure" in message and crater["failure"]
+        assert ("arc_off", {"timeout": 5.0, "wait_idle": True, "wait_sequence_clear": True}) in host.calls
+    elif ok:
+        assert crater["status"] == "SKIPPED_ARC_EXTINGUISHED"
+        assert crater["actual_hold_s"] == 0 and crater["feedback_confirmed"] is False
+        assert crater["arc_off_confirmed"] is True
+        assert "WARNING" in message and "cleanup only" in message
+        assert ("arc_off", {"timeout": 5.0, "wait_idle": True, "wait_sequence_clear": True}) in host.calls
+    else:
+        assert crater["status"] == "FAILED"
+
+
+@pytest.mark.parametrize("case", ["cleared", "wrong_echo", "missing_tx", "stale_rx", "torch_collision",
+                                  "off_timeout", "current_after_off", "stop_during_off"])
+def test_crater_current_timeout_after_echo_allows_retreat_only_after_confirmed_off(case, monkeypatch):
+    # The 22:55 1G log echoed 84 A / 24.5 V, but the measured current never settled near 84 A.
+    host, controller, recorder = make_host(welding_position="1G")
+    s = settings(current_a=240, software_crater_enabled=True, software_crater_ratio_percent=35.0,
+                 software_crater_voltage_v=24.5, software_crater_hold_s=0.6)
+    recorder.begin(s)
+    session = host.active_weld_feedback_session
+    started = session["started_monotonic"]
+    now, tick = started, 0
+    endpoint = pose(0.5)
+    host.node.wait_until_arm_stopped = Mock(return_value=True)
+    host.node._current_tcp_transform = Mock(return_value=SimpleNamespace(
+        transform=SimpleNamespace(translation=endpoint.position)))
+    host.weld_motion_done_event.set()
+    host.weld_motion_success = True
+    client = host.hicomm_client
+    client.snapshot = lambda: SimpleNamespace(command=1)
+    idle = dict.fromkeys(("arc_ack", "forward_ack", "reverse_ack", "gas_ack", "stick_ack", "wcr_detected",
+                          "welder_error", "db_unavailable", "torch_collision"), False)
+    idle.update(output_state_name="idle", feedback_current_a=0, wire_feed_m_min=0.0)
+    frame = bytearray(55)
+    frame[0], frame[3:5], frame[5:7] = 1, (84).to_bytes(2, "little"), (245).to_bytes(2, "little")
+    def update_setpoints(current, voltage):
+        host.calls.append(("update_setpoints", current, voltage))
+        if current == 84 and case != "missing_tx":
+            session["tx_frames"].append({"elapsed_s": now - started, "raw_hex": frame.hex()})
+
+    client.update_setpoints = update_setpoints
+
+    latest = None
+    currents = (254, 136, 14, 49, 7, 43, 66)
+
+    def advance(seconds):
+        nonlocal now, tick, latest
+        now += seconds
+        tick += 1
+        if case == "stale_rx" and now - started > 0.5:
+            return
+        latest = dict(idle, timestamp_monotonic=now, elapsed_s=now - started, output_state_name="main_weld",
+                      arc_ack=True, wcr_detected=True, set_voltage_v=24.5,
+                      set_current_a=240 if case == "wrong_echo" else 84,
+                      feedback_current_a=currents[(tick - 1) % len(currents)])
+        session["samples"].append(latest)
+
+    def latest_status():
+        return dict(latest, torch_collision=True) if case == "torch_collision" else latest
+
+    def arc_off(**kwargs):
+        host.calls.append(("arc_off", kwargs))
+        if case == "off_timeout":
+            raise TimeoutError("OFF not acknowledged")
+        if case == "stop_during_off":
+            host.sequence_stop_requested = True
+        return dict(idle, feedback_current_a=26) if case == "current_after_off" else idle
+
+    client.latest_status = latest_status
+    client.arc_off = arc_off
+    monkeypatch.setattr(controller_module, "time", SimpleNamespace(monotonic=lambda: now, sleep=advance))
+    ok, message = controller.execute_software_crater({"settings": s, "endpoint": endpoint})
+    crater = session["software_crater_control"]
+
+    continued = {"wrong_echo", "missing_tx", "stale_rx"}           # operator 2026-11-24: confirmed OFF -> go on
+    assert ok is (case == "cleared" or case in continued), message
+    assert not any(c[0] in ("arc_on", "arc_set") or c == ("set_arc", True) for c in host.calls)
+    confirmed_off = ("arc_off", {"timeout": 5.0, "wait_idle": True, "wait_sequence_clear": True})
+    assert (confirmed_off in host.calls) is (case in {"cleared", "off_timeout", "current_after_off", "stop_during_off"}
+                                             | continued)
+    if case in continued:
+        assert crater["status"] == "SKIPPED_CRATER_FAILED" and crater["arc_off_confirmed"] is True
+        assert "WARNING" in message and "crater failure" in message
+    elif ok:
+        assert "WARNING" in message
+        assert crater["status"] == "SKIPPED_SETPOINT_UNCONFIRMED"
+        assert crater["feedback_confirmed"] is False and crater["actual_hold_s"] == 0.0
+        assert crater["arc_off_confirmed"] is True and crater["main_restored"] is True
+    else:
+        assert crater["status"] == "FAILED" and not crater.get("arc_off_confirmed")
+
+
+@pytest.mark.parametrize("status", ["SKIPPED_ARC_EXTINGUISHED", "SKIPPED_SETPOINT_UNCONFIRMED"])
+def test_skipped_crater_completion_is_logged_as_warning_not_good_reference(tmp_path, monkeypatch, status):
+    monkeypatch.setattr(controller_module.subprocess, "Popen", Mock(return_value=Mock(wait=Mock(return_value=0))))
+    host, controller, recorder = make_host(tmp_path)
+    recorder.begin(settings())
+    recorder.record_software_crater(status=status, warning="inspect weld end")
+    path = recorder.finish("completed", STATUS)
+    text = path.read_text()
+    assert "result=completed_with_warning:" in text
+    assert f"status={status}" in text
+    from construct_robot.io.weld_logging import read_weld_pass_reference
+    with pytest.raises(ValueError, match="completed weld"):
+        read_weld_pass_reference(path)
+
+
+def test_confirmed_arc_off_returns_before_slow_analysis_and_save():
+    host, controller, recorder = make_host()
+    entered, release = threading.Event(), threading.Event()
+    saved = []
+
+    def slow_save(session, result, final_status, ended, ended_monotonic):
+        entered.set()
+        assert release.wait(2)
+        saved.append((result, final_status))
+        return 'saved.log'
+
+    recorder._finish_session = slow_save
+    recorder.begin(settings())
+    try:
+        success, message = controller.execute_hicomm_weld('off', settings())
+        assert success and 'background' in message
+        assert entered.wait(1)
+        assert not saved
+        assert host.active_weld_feedback_session is None
+        assert ('arc_off', {'timeout': 5.0, 'wait_idle': True, 'wait_sequence_clear': True}) in host.calls
+    finally:
+        release.set()
+        recorder.shutdown()
+    assert saved[0][0] == 'completed'
+    assert saved[0][1]['output_state_name'] == 'idle'
+
+
+@pytest.mark.parametrize('case', ['zero', 'stale', 'missing_current', 'nan', 'duplicate', 'fault',
+                                  'unknown_fault', 'single', 'nonzero', 'before_completion', '1g'])
+def test_endpoint_zero_requires_two_fresh_distinct_explicit_measurements(case):
+    import time
+    host, controller, recorder = make_host(welding_position='1G' if case == '1g' else '3G')
+    recorder.begin(settings())
+    session = host.active_weld_feedback_session
+    now = time.monotonic()
+    since = now - .02
+    session['samples'] = [dict(elapsed_s=now - session['started_monotonic'] - delta,
+                              feedback_current_a=0, wcr_detected=True, welder_error=0,
+                              db_unavailable=False, torch_collision=False) for delta in (.01, .005)]
+    samples = session['samples']
+    if case == 'stale':
+        since -= 1
+        for s in samples: s['elapsed_s'] -= 1
+    if case == 'missing_current': samples[-1].pop('feedback_current_a')
+    if case == 'nan': samples[-1]['feedback_current_a'] = float('nan')
+    if case == 'duplicate': samples[-1]['elapsed_s'] = samples[0]['elapsed_s']
+    if case == 'fault': samples[-1]['welder_error'] = 1
+    if case == 'unknown_fault': samples[-1].pop('torch_collision')
+    if case == 'single': samples.pop()
+    if case == 'nonzero': samples[-1]['feedback_current_a'] = 2
+    if case == 'before_completion': since = now
+    assert controller._endpoint_zero_current(since) is (case == 'zero')
+
+
+@pytest.mark.parametrize('phase', ['before_tx', 'without_tx_echo', 'during_hold', 'endpoint_wrong'])
+def test_endpoint_zero_sends_off_without_waiting_for_wcr_or_crater_timeout(phase):
+    import time
+    host, controller, recorder = make_host(welding_position='3G')
+    s = settings(current_a=190, voltage=25., software_crater_enabled=True,
+                 software_crater_ratio_percent=35., software_crater_voltage_v=25., software_crater_hold_s=.6)
+    recorder.begin(s)
+    session = host.active_weld_feedback_session
+    host.weld_motion_done_event.set()
+    host.weld_motion_success = True
+    endpoint = pose(.5)
+    host.node._current_tcp_transform = lambda group: SimpleNamespace(transform=SimpleNamespace(
+        translation=pose(.51).position if phase == 'endpoint_wrong' else endpoint.position))
+    host.hicomm_client.snapshot = lambda: SimpleNamespace(command=1)
+    idle = {k: False for k in ('arc_ack','forward_ack','reverse_ack','gas_ack','stick_ack','wcr_detected',
+                               'welder_error','db_unavailable','torch_collision')}
+    idle.update(output_state_name='idle', feedback_current_a=0, wire_feed_m_min=0)
+    host.hicomm_client.arc_off = lambda **kw: host.calls.append(('arc_off', kw)) or idle
+
+    def add_sample(current):
+        session['samples'].append(dict(idle, elapsed_s=time.monotonic()-session['started_monotonic'],
+                                       wcr_detected=True, feedback_current_a=current,
+                                       set_current_a=66, set_voltage_v=25.))
+
+    def stopped(arm, timeout):
+        if phase in ('before_tx', 'endpoint_wrong'):
+            with host.weld_feedback_lock: add_sample(0)
+            time.sleep(.005)
+            with host.weld_feedback_lock: add_sample(0)
+        return True
+
+    host.node.wait_until_arm_stopped = stopped
+    done = threading.Event()
+    frame = bytearray(55)
+    frame[0], frame[3:5], frame[5:7] = 1, (66).to_bytes(2,'little'), (250).to_bytes(2,'little')
+
+    def feed():
+        while not done.wait(.01):
+            if phase in ('before_tx', 'endpoint_wrong') or not any(c[0]=='update_setpoints' for c in host.calls):
+                continue
+            with host.weld_feedback_lock:
+                if phase == 'during_hold':
+                    session['tx_frames'].append(dict(elapsed_s=time.monotonic()-session['started_monotonic'],
+                                                      raw_hex=frame.hex()))
+                holding = 'hold_start_elapsed_s' in session['software_crater_control']
+                add_sample(66 if phase == 'during_hold' and not holding else 0)
+
+    thread = threading.Thread(target=feed, daemon=True)
+    thread.start()
+    try:
+        ok, message = controller.execute_software_crater(dict(settings=s, endpoint=endpoint))
+    finally:
+        done.set(); thread.join(1)
+    crater = session['software_crater_control']
+    if phase == 'endpoint_wrong':                     # operator 2026-11-24: confirmed OFF -> warning, the run goes on
+        assert ok and 'from crater endpoint' in message
+        assert crater['status'] == 'SKIPPED_CRATER_FAILED' and crater['arc_off_confirmed']
+    else:
+        assert ok, message
+        assert crater['status'] == 'SKIPPED_ARC_EXTINGUISHED'
+        assert crater['arc_off_confirmed']
+        assert ('arc_off', dict(timeout=5., wait_idle=True, wait_sequence_clear=True)) in host.calls
+        if phase == 'before_tx':
+            assert ('update_setpoints', 66, 250) not in host.calls
+        if phase == 'during_hold':
+            assert 0 < crater['actual_hold_s'] < .6
+        else:
+            assert crater['actual_hold_s'] == 0
+    assert not any(c[0] == 'arc_on' or c == ('set_arc', True) for c in host.calls)

@@ -1,0 +1,9 @@
+{
+  "P2_hot_start_s": 1.5,
+  "P3_hot_start_s": 0.1,
+  "P3_centre_fraction": 0.5,
+  "P3_taught_height_and_insets_preserved": true,
+  "saved_task_pass": 3,
+  "validation": "Parsed production parameter loader and Apply P2/P3 mapping; all other values unchanged",
+  "in_memory_gui_updated": false
+}

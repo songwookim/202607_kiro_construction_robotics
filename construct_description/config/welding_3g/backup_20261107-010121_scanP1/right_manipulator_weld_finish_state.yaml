@@ -1,0 +1,27 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.163573051073743
+  - 1.6221585265697003
+  - 1.7722274143266092
+  - 0.7925170752372598
+  - -2.7322508499014964
+  - -1.1300585672589802
+tcp_pose_world:
+  position_m:
+    x: -0.019067859579651243
+    y: -1.5648073532136932
+    z: 0.8831719581585589
+  orientation_xyzw:
+    x: 0.3651193867205846
+    y: -0.3935518381217327
+    z: 0.6211845487415315
+    w: 0.5709067704595643

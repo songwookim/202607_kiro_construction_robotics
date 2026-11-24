@@ -28,11 +28,30 @@ CLEANER_KEY_POSES = {
 }
 
 
+# Operator 2026-11-13: the original teaching was made for 3G; 1G has its own (started as a copy of the 3G set).
+TEACHING_FOLDERS = {"3G": "torch_cleaner_teaching", "1G": "torch_cleaner_teaching_1g",
+                    # operator 2026-11-23: the H-beam cell's own set (H-BEAM PARAMS tab; started as a copy of 3G)
+                    "HBEAM": "torch_cleaner_teaching_hbeam"}
+
+
+def with_hbeam_reference_first(steps, velocity_percent, position="1G"):
+    """H-beam cut-only cleaner (operator 2026-11-24): the H-beam 1G scan reference posture first, then '01. start'
+    and the cut as taught. The rows are renumbered (one row per slot)."""
+    from construct_robot.application.hbeam_sense_poses import reference_move_step
+    first = dict(reference_move_step(position, float(velocity_percent) / 100.0), torch_clean_scenario=True,
+                 duration=0.0, pose_label=f"Cleaner · H-beam {position} 기준 자세")
+    out = [first] + [dict(step) for step in steps]
+    for slot, step in enumerate(out, start=1):
+        step["parallel_slot"] = slot
+    return out
+
+
 class TorchCleanerPanel:
-    def __init__(self, gui, parent, save_pose, load_pose):
+    def __init__(self, gui, parent, save_pose, load_pose, folder_name=TEACHING_FOLDERS["3G"], position="3G"):
         self.gui, self.save_pose, self.load_pose = gui, save_pose, load_pose
+        self.position = position
         self.busy = False
-        self.folder = tk.StringVar(value=str(teaching_config_dir() / "torch_cleaner_teaching"))
+        self.folder = tk.StringVar(value=str(teaching_config_dir() / folder_name))
         self.state = CleanerTeachingState(Path(self.folder.get()))
         self.selected = tk.StringVar(value="start")
         self.selected_label = tk.StringVar()
@@ -99,7 +118,7 @@ class TorchCleanerPanel:
             self.positions.current(self.position_names.index(selected))
 
     def send_to_sequence(self):
-        self.gui.build_torch_clean_sequence()
+        self.gui.build_torch_clean_sequence(panel=self)
 
     def plan_or_execute(self, execute):
         try:
@@ -115,7 +134,7 @@ class TorchCleanerPanel:
         self.gui.run_sequence(True, execute, steps_override=steps)
 
     def send_cut_to_sequence(self):
-        self.gui.build_torch_clean_sequence(cut_only=True)
+        self.gui.build_torch_clean_sequence(cut_only=True, panel=self)
 
     def plan_or_execute_cut(self, execute):
         """Run only the cutter part (start -> Cleaner 1 -> wire forward -> DO7 cut -> start)."""
@@ -139,9 +158,12 @@ class TorchCleanerPanel:
             tokens = self.state.tokens
         if cut_only:
             tokens = cleaner_cut_only_tokens(tokens)
-        return build_cleaner_sequence_steps(
+        steps = build_cleaner_sequence_steps(
             self.folder.get(), tokens, self.gui.velocity_percent.get(), self.load_pose
         )
+        if cut_only and self.position == "HBEAM":
+            steps = with_hbeam_reference_first(steps, self.gui.velocity_percent.get())
+        return steps
 
     def idle(self):
         g = self.gui

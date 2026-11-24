@@ -48,8 +48,24 @@ from construct_robot.core.weld_config import (
 from construct_robot.core.weld_quality_metrics import (
     analyze_weld_quality, calculate_weld_production_metrics,
 )
-from construct_robot.io.hicomm_welder import BIT_ARC, PERIOD_SECONDS
+from construct_robot.io.hicomm_welder import BIT_ARC, BIT_GAS, PERIOD_SECONDS
+
+# 3G: shielding gas this long before ARC ON (operator 2026-11-12 22:1x, "1 s"); 1G unchanged (0)
+GAS_PREFLOW_S_3G = 1.0
 from construct_robot.io.weld_logging import save_weld_feedback_log
+
+CRATER_FAULT_FIELDS = ("welder_error", "db_unavailable", "torch_collision")
+CRATER_SKIP_REASONS = {
+    "SKIPPED_ARC_EXTINGUISHED": "arc extinguished at endpoint",
+    "SKIPPED_SETPOINT_UNCONFIRMED": "crater current unconfirmed after the setpoint echo",
+    "SKIPPED_CRATER_FAILED": "software crater failed",
+}
+# Operator 2026-11-24 ("크레이터 failed로 인해 시퀀스가 중간에 중단되는 일은 없었으면"): a crater that fails after a
+# completed weld motion only warns - once ARC OFF / idle is confirmed fault-free the run goes on (retreat, next steps).
+# Still fatal: STOP, Hi-COMM unavailable / disconnected, a welder fault bit, an incomplete weld motion, an OFF that is
+# not confirmed.
+CRATER_FATAL_MARKERS = ("Hi-COMM feedback unavailable", "Hi-COMM disconnected", "hardware fault",
+                        "weld motion did not complete", "interrupted", "feedback lost")
 
 
 def weld_status_snapshot(status):
@@ -523,6 +539,9 @@ class WeldFeedbackRecorder:
 
     def _finish_session(self, session, result, final_status, ended, ended_monotonic):
         host = self.host
+        crater_status = session.get("software_crater_control", {}).get("status")
+        if result == "completed" and crater_status in CRATER_SKIP_REASONS:
+            result = f"completed_with_warning: software_crater skipped ({CRATER_SKIP_REASONS[crater_status]})"
 
         def statistics(values):
             if not values:
@@ -933,6 +952,108 @@ class WeldExecutionController:
             client.update_setpoints(settings["current_a"], settings["voltage_tenths"])
             host._software_crater_record(main_restored=True)
 
+    def _endpoint_zero_current(self, since):
+        """Two distinct, fresh zero-current RXs after confirmed motion completion.
+
+        Called only after endpoint/standstill checks. WCR may lag extinction;
+        it need not clear before sending OFF, but OFF still confirms idle.
+        Missing/stale feedback is never treated as zero current.
+        """
+        host = self.host
+        if getattr(host, "welding_position", "1G") != "3G":
+            return False
+        with host.weld_feedback_lock:
+            session = host.active_weld_feedback_session
+            if session is None:
+                return False
+            samples = list(session["samples"][-2:])
+            started = session["started_monotonic"]
+        if len(samples) != 2:
+            return False
+        now = time.monotonic()
+        times = []
+        for sample in samples:
+            try:
+                stamp = started + float(sample["elapsed_s"])
+                current = float(sample["feedback_current_a"])
+            except (KeyError, TypeError, ValueError):
+                return False
+            if (not since <= stamp <= now or now - stamp > 0.25 or current != 0.0
+                    or any(sample.get(k) not in (False, 0) for k in CRATER_FAULT_FIELDS)):
+                return False
+            times.append(stamp)
+        return times[1] > times[0]
+
+    def _continue_after_crater_failure(self, settings, error):
+        """A crater failure that need not end the run: confirmed fault-free ARC OFF / idle, then (True, WARNING).
+        None = keep the failure (fatal kinds, or the OFF could not be confirmed - then the usual fallback OFF runs)."""
+        host, client = self.host, self.host.hicomm_client
+        text = str(error)
+        if (host.sequence_stop_requested or client is None or not client.connected or not client.comm_alive()
+                or any(marker in text for marker in CRATER_FATAL_MARKERS)):
+            return None
+        try:
+            latest = client.latest_status() if callable(getattr(client, "latest_status", None)) else None
+        except Exception:
+            latest = None
+        if isinstance(latest, dict) and any(latest.get(key) for key in CRATER_FAULT_FIELDS):
+            return None
+        try:
+            host._software_crater_record(failure=text)
+            ok, message = self._finish_skipped_crater(settings, skipped="SKIPPED_CRATER_FAILED")
+        except Exception as cleanup_error:
+            host.post(host.error, f"SOFTWARE CRATER · failed ({text}) and ARC OFF / idle not confirmed: {cleanup_error}")
+            return None
+        message = f"{message} · crater failure: {text}"
+        host.post(host.error, f"SOFTWARE CRATER 실패 → ARC OFF 확인 후 시퀀스 계속 · {text}")
+        return ok, message
+
+    def _finish_skipped_crater(self, settings, *, skipped="SKIPPED_ARC_EXTINGUISHED", actual_hold_s=0.0):
+        """Only after completed weld motion: confirm OFF, then permit normal cleanup.
+
+        Never re-strike the arc or retry welding. An unconfirmed OFF, STOP or
+        hardware/communication fault still fails the sequence.
+        """
+        host, client = self.host, self.host.hicomm_client
+        reason = CRATER_SKIP_REASONS[skipped]
+        host._mark_arc_off_control(fallback=f"software_crater_{skipped.removeprefix('SKIPPED_').lower()}")
+        status = client.arc_off(timeout=5.0, wait_idle=True, wait_sequence_clear=True)
+        if host.sequence_stop_requested or not client.connected or not client.comm_alive():
+            raise RuntimeError("crater cleanup interrupted or Hi-COMM disconnected")
+        clear_bits = ("arc_ack", "forward_ack", "reverse_ack", "gas_ack", "stick_ack", "wcr_detected", *CRATER_FAULT_FIELDS)
+        current, feed = status.get("feedback_current_a"), status.get("wire_feed_m_min")
+        if (status.get("output_state_name") != "idle" or
+                any(status.get(key) not in (False, 0) for key in clear_bits) or
+                current is None or not 0.0 <= float(current) <= 10.0 or
+                feed is None or float(feed) != 0.0):
+            raise RuntimeError("crater cleanup did not confirm fault-free ARC OFF / idle")
+        host._software_crater_restore(settings)
+        host._software_crater_record(
+            status=skipped, feedback_confirmed=False, actual_hold_s=actual_hold_s,
+            arc_off_confirmed=True, warning=f"{reason}; crater HOLD incomplete; inspect weld end",
+        )
+        message = (f"WARNING · software_crater skipped: {reason}; "
+                   "ARC OFF / idle confirmed, continuing cleanup only · inspect weld end")
+        host.post(host.log, message)
+        return True, message
+
+    @staticmethod
+    def _crater_timeout_has_valid_echo(status, target, voltage_tenths, first_tx):
+        if status is None:
+            return False
+        try:
+            received = float(status["timestamp_monotonic"])
+            current = float(status["feedback_current_a"])
+            voltage = float(status["set_voltage_v"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return (received >= first_tx and 0.0 <= time.monotonic() - received <= 0.25
+                and math.isfinite(current) and current >= 0.0
+                and status.get("output_state_name") == "main_weld" and status.get("arc_ack") is True
+                and status.get("wcr_detected") is True
+                and all(status.get(key) in (False, 0) for key in CRATER_FAULT_FIELDS)
+                and status.get("set_current_a") == target and abs(voltage * 10.0 - voltage_tenths) < 0.5)
+
     def execute_software_crater(self, step):
         """Hold at the measured endpoint with reduced ARC-ON setpoints."""
         host = self.host
@@ -959,6 +1080,7 @@ class WeldExecutionController:
                 raise RuntimeError("ARC is not ON before software_crater")
             if host.sequence_stop_requested or not host.weld_motion_done_event.is_set() or not host.weld_motion_success:
                 raise RuntimeError("weld motion did not complete before software_crater")
+            endpoint_feedback_since = time.monotonic()
             endpoint = step.get("endpoint")
             if not pose_is_valid(endpoint):
                 raise RuntimeError("software_crater endpoint is invalid")
@@ -972,22 +1094,28 @@ class WeldExecutionController:
             host._software_crater_record(endpoint_error_mm=error_mm)
             if error_mm > 2.0:
                 raise RuntimeError(f"TCP is {error_mm:.2f} mm from crater endpoint (>2 mm)")
+            if self._endpoint_zero_current(endpoint_feedback_since):
+                return self._finish_skipped_crater(settings)
             with host.weld_feedback_lock:
                 session = host.active_weld_feedback_session
                 sample_count = len(session["samples"]) if session else 0
                 frame_count = len(session["tx_frames"]) if session else 0
+                started = session["started_monotonic"] if session else None
             client.update_setpoints(target, voltage)
             host.post(host.log, f"SOFTWARE CRATER · endpoint HOLD · TX requested {target} A / {voltage / 10:.1f} V")
-            host._software_crater_record(command_elapsed_s=time.monotonic() - session["started_monotonic"] if session else None)
+            host._software_crater_record(command_elapsed_s=time.monotonic() - started if started is not None else None)
             deadline = time.monotonic() + 1.5
             tx_seen = False
             tx_elapsed = None
             consecutive = 0
+            extinguished = 0
             echo = None
             tolerance = max(10.0, target * 0.20)
             while time.monotonic() < deadline:
                 if host.sequence_stop_requested or not client.comm_alive():
                     raise RuntimeError("software_crater interrupted or Hi-COMM disconnected")
+                if self._endpoint_zero_current(endpoint_feedback_since):
+                    return self._finish_skipped_crater(settings)
                 with host.weld_feedback_lock:
                     live = host.active_weld_feedback_session
                     frames = list(live["tx_frames"][frame_count:]) if live else []
@@ -1007,7 +1135,19 @@ class WeldExecutionController:
                     if not tx_seen or float(sample.get("elapsed_s", -1)) < tx_elapsed:
                         continue
                     echo = {"current_a": sample.get("set_current_a"), "voltage_v": sample.get("set_voltage_v")}
+                    if any(sample.get(key) for key in CRATER_FAULT_FIELDS):
+                        raise RuntimeError("Hi-COMM hardware fault during software_crater")
                     current = float(sample.get("feedback_current_a", 0) or 0)
+                    # WCR alone can lag actual extinction. Require both fresh
+                    # electrical feedback and WCR=0, with explicit fault bits.
+                    arc_gone = (sample.get("wcr_detected") is False and
+                                sample.get("feedback_current_a") is not None and 0.0 <= current <= 10.0 and
+                                all(sample.get(key) in (False, 0) for key in CRATER_FAULT_FIELDS))
+                    extinguished = extinguished + 1 if arc_gone else 0
+                    if extinguished >= 2 and getattr(host, "welding_position", "1G") == "3G":
+                        host._software_crater_record(rx_echo=echo, feedback_confirmed=False,
+                                                     arc_extinguished_elapsed_s=sample["elapsed_s"])
+                        return self._finish_skipped_crater(settings)
                     if bool(sample.get("wcr_detected")) and abs(current - target) <= tolerance:
                         consecutive += 1
                     else:
@@ -1021,15 +1161,30 @@ class WeldExecutionController:
                         while time.monotonic() < hold_deadline:
                             if host.sequence_stop_requested or not client.comm_alive():
                                 raise RuntimeError("software_crater HOLD interrupted or feedback lost")
+                            if self._endpoint_zero_current(endpoint_feedback_since):
+                                return self._finish_skipped_crater(
+                                    settings, actual_hold_s=time.monotonic() - confirmed)
                             time.sleep(min(0.02, hold_deadline - time.monotonic()))
                         ended = time.monotonic()
                         host._software_crater_record(hold_end_elapsed_s=ended - live["started_monotonic"],
-                                                     actual_hold_s=ended - confirmed)
+                                                     actual_hold_s=ended - confirmed, status="COMPLETED")
                         return True, f"software_crater HOLD complete · {target} A / {voltage / 10:.1f} V · {ended - confirmed:.3f} s"
                 time.sleep(0.02)
             host._software_crater_record(rx_echo=echo, feedback_confirmed=False)
+            if tx_seen and not host.sequence_stop_requested and client.connected and client.comm_alive():
+                # Use the live RX timestamp, since recorder callbacks may be queued.
+                status = client.latest_status()
+                if self._crater_timeout_has_valid_echo(status, target, voltage, started + tx_elapsed):
+                    host._software_crater_record(
+                        rx_echo={"current_a": status["set_current_a"], "voltage_v": status["set_voltage_v"]},
+                        last_feedback_current_a=status["feedback_current_a"],
+                    )
+                    return self._finish_skipped_crater(settings, skipped="SKIPPED_SETPOINT_UNCONFIRMED")
             raise RuntimeError("software_crater setpoint feedback timeout (1.5 s)")
         except Exception as error:
+            continued = self._continue_after_crater_failure(settings, error)
+            if continued is not None:
+                return continued
             host._software_crater_record(status="FAILED", failure=str(error))
             if client is not None:
                 try:
@@ -1043,6 +1198,23 @@ class WeldExecutionController:
                     except Exception as restore_error:
                         host.post(host.error, f"Software crater main setpoint restore failed: {restore_error}")
             return False, f"software_crater failed: {error}"
+
+    def gas_preflow(self, client):
+        """3G (operator 2026-11-12 22:1x): shielding gas GAS_PREFLOW_S_3G before ARC ON at the weld START (the start
+        sat on a plate edge with the gas only ~0.75 s ahead of the wire: sooty, cold start). The gas bit stays on
+        until arc_on, which clears it and sets ARC in the same frame. STOP during it: gas off, ARC blocked."""
+        host = self.host
+        seconds = GAS_PREFLOW_S_3G if getattr(host, "welding_position", "1G") == "3G" else 0.0
+        if seconds <= 0.0:
+            return
+        client.set_command_bit(BIT_GAS, True)
+        host.post(host.log, f"GAS PREFLOW · {seconds:.1f} s before ARC ON (3G)")
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            if host.sequence_stop_requested:
+                client.set_command_bit(BIT_GAS, False)
+                raise RuntimeError("stopped during the gas preflow; ARC not started")
+            time.sleep(0.02)
 
     def execute_hicomm_weld(
         self, kind, settings, execution_conditions=None, *, finalize_feedback=True,
@@ -1083,6 +1255,7 @@ class WeldExecutionController:
                 # with motion, but it must remain DISARMED until this exact
                 # establishment handshake succeeds.
                 host.weld_arc_on_success = False
+                self.gas_preflow(client)
                 status = client.arc_on(
                     wait_recognition=True,
                     wait_welding=True,
@@ -1157,14 +1330,18 @@ class WeldExecutionController:
                     f"output={status['output_state_name']} · "
                     f"stage={status.get('sequence_stage', 'unknown')}"
                 )
-            feedback_path = host._finish_weld_feedback_record(
-                "completed", status
+            # ARC OFF / idle / sequence-clear are already confirmed. Detach
+            # the record now; analysis and file writing must not park the
+            # robot at GOAL before its retreat. The ordered writer reports
+            # completion/failure independently and is joined on GUI shutdown.
+            host._finish_weld_feedback_record(
+                "completed", status, background=True
             )
             return True, (
                 "ARC OFF sequence clear · "
                 f"output={status['output_state_name']} · "
                 f"stage={status.get('sequence_stage', 'unknown')} · "
-                f"feedback={feedback_path or 'not recorded'}"
+                "feedback save queued in background"
             )
         except Exception as error:
             # Match v5.2: an ARC feedback timeout/error does not itself alter

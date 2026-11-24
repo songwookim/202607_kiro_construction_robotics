@@ -80,12 +80,66 @@ def compute_and_save(path=None, out_path=None):
     return result
 
 
-def load_offset(path=None):
-    """The calibrated wire tip in the TCP frame [m] (np.array 3) or None."""
+# Wire stick-out (operator 2026-11-06): the calibration holds the tip at the stick-out it was measured with
+# (stickout_mm_at_calibration); the operator enters the current stick-out (stickout_mm) and the tip moves along the
+# wire (wire_direction_tcp, TCP frame; the torch axis = tool +z unless measured with two stick-outs).
+DEFAULT_WIRE_DIRECTION_TCP = (0.0, 0.0, 1.0)
+STICKOUT_RANGE_MM = (5.0, 40.0)
+
+
+def load_offset_doc(path=None):
     path = Path(path or offset_path())
-    if not path.is_file():
-        return None
-    return np.asarray(yaml.safe_load(path.read_text())["tip_tcp_m"], float)
+    return (yaml.safe_load(path.read_text()) or {}) if path.is_file() else None
+
+
+def effective_tip(doc):
+    """The wire tip [m] of an offset doc at its current stick-out."""
+    tip = np.asarray(doc["tip_tcp_m"], float)
+    at_cal, now = doc.get("stickout_mm_at_calibration"), doc.get("stickout_mm")
+    if at_cal is None or now is None:
+        return tip
+    d = np.asarray(doc.get("wire_direction_tcp") or DEFAULT_WIRE_DIRECTION_TCP, float)
+    return tip + (float(now) - float(at_cal)) * 1e-3 * d / np.linalg.norm(d)
+
+
+NOMINAL_STICKOUT_MM = 18.0      # the v5 URDF wire (hongik_wire_tip = TCP +z 18 mm)
+
+
+def stickout_mm(path=None):
+    """The current wire stick-out [mm] (Connection tab / Scan tab 'Wire tip (stick-out)'), else the URDF nominal."""
+    doc = load_offset_doc(path) or {}
+    value = doc.get("stickout_mm")
+    return NOMINAL_STICKOUT_MM if value is None else float(value)
+
+
+def stickout_tip_tcp_m(path=None):
+    """The wire end ON THE TORCH AXIS at the current stick-out (TCP frame [m]): the keyboard rotation centre and the
+    RViz wire model (operator 2026-11-24: the calibrated tip sat ~15 mm beyond the visible wire end; rotations must
+    visibly turn about the wire end). Not the calibrated tip used for the scan targets."""
+    return np.array(DEFAULT_WIRE_DIRECTION_TCP, float) * stickout_mm(path) * 1e-3
+
+
+def load_offset(path=None):
+    """The calibrated wire tip in the TCP frame [m] at the current stick-out (np.array 3) or None."""
+    doc = load_offset_doc(path)
+    return None if doc is None else effective_tip(doc)
+
+
+def set_stickout(stickout_mm, path=None):
+    """Store the current wire stick-out [mm]; returns the new tip [m]. A calibration without its stick-out is taken
+    as measured at this one (nothing moves)."""
+    value = float(stickout_mm)
+    if not STICKOUT_RANGE_MM[0] <= value <= STICKOUT_RANGE_MM[1]:
+        raise ValueError(f"wire stick-out must be {STICKOUT_RANGE_MM[0]:.0f}..{STICKOUT_RANGE_MM[1]:.0f} mm")
+    path = Path(path or offset_path())
+    doc = load_offset_doc(path)
+    if doc is None:
+        raise ValueError("no wire-tip calibration yet (run the rotation calibration first)")
+    doc.setdefault("stickout_mm_at_calibration", value)
+    doc.setdefault("wire_direction_tcp", list(DEFAULT_WIRE_DIRECTION_TCP))
+    doc["stickout_mm"] = value
+    path.write_text(yaml.safe_dump(doc, sort_keys=False))
+    return effective_tip(doc)
 
 
 # ---- automatic plane-touch calibration (Scan tab: robot touches a flat surface with the wire, Fastech DI0)

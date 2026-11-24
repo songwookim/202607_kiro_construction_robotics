@@ -1,0 +1,99 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.300729413042777
+  - 1.4105715668195762
+  - 1.6477926487591192
+  - 1.5003181406950008
+  - 4.749937375909931
+  - 0.3342513421373954
+tcp_pose_world:
+  position_m:
+    x: 0.014611407071149204
+    y: -1.7605132333464812
+    z: 0.9140457920222381
+  orientation_xyzw:
+    x: -0.2524026053713606
+    y: -0.5904931305652742
+    z: 0.766366035160433
+    w: 0.01714315342782948
+capture_provenance:
+  capture_source: mapped_to_new_specimen
+  old_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-144832_scan
+  new_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-182002_scan
+  segment_mm:
+  - 0.0
+  - 40.0
+  from_capture:
+    capture_source: mapped_to_new_specimen
+    old_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-144832_scan
+    new_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-144832_scan
+    segment_mm:
+    - 0.0
+    - 40.0
+    from_capture:
+      capture_source: mapped_to_new_specimen
+      old_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan
+      new_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-144832_scan
+      segment_mm:
+      - 10.0
+      - 50.0
+      from_capture:
+        capture_source: shifted_along_scanned_seam
+        shift_mm: 44.99840759768256
+        across_toward_wall_mm: -0.49
+        seam_u:
+        - -0.01089628786056659
+        - 0.010331569264481102
+        - 0.9998872584383666
+        scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+        from_capture:
+          capture_source: shifted_along_scanned_seam
+          shift_mm: 55.00015639722723
+          across_toward_wall_mm: 0.0
+          seam_u:
+          - -0.01089628786056659
+          - 0.010331569264481102
+          - 0.9998872584383666
+          scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+          from_capture:
+            capture_source: shifted_along_scanned_seam
+            shift_mm: -0.002135863300495089
+            across_toward_wall_mm: -1.49
+            seam_u:
+            - -0.01089628786056659
+            - 0.010331569264481102
+            - 0.9998872584383666
+            scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+            from_capture:
+              capture_source: shifted_along_scanned_seam
+              shift_mm: 58.780030427918135
+              seam_u:
+              - -0.010781067599192012
+              - 0.01030855468959268
+              - 0.9998887449519736
+              scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+              from_capture:
+                capture_source: measured_joint_fk
+                tcp_source: moveit_fk
+                joint_state_timestamp: 1794080664.9869258
+                joint_state_age_ms: 5.694275998394005
+                tf_age_ms: 17.945289611816406
+                tf_fresh: true
+                tf_fk_position_error_mm: 0.00248114344646377
+                tf_fk_orientation_error_deg: 0.00030481034480360985
+              written: '2026-11-08 12:33:34'
+            written: '2026-11-08 12:39:34'
+          written: '2026-11-08 13:09:08'
+        written: '2026-11-08 14:07:24'
+      written: '2026-11-08 14:51:28'
+    written: '2026-11-08 15:12:54'
+  written: '2026-11-08 18:26:46'

@@ -1,0 +1,20 @@
+--- kiro_teach.py
++++ kiro_teach.py
+@@ -607,4 +607,17 @@
+         jt_p = pack_file(pack, "job_template")
+         jt = yaml.safe_load(jt_p.read_text(encoding="utf-8"))
++        if (setup.get("assembly") or {}).get("design_model"):
++            from types import SimpleNamespace
++            from scan_l0.kiro_joint_spec import load_design_model
++            from .kiro_case import design_model_path
++
++            model = load_design_model(design_model_path(setup, setup_path, SimpleNamespace(package_share=share)))
++            joints = [(name, joint) for name, joint in model["doc"]["joints"].items() if joint["position"] == a.position]
++            if len(joints) != 1:
++                raise ValueError(f"Expected one teaching joint for welding position {a.position} in {model['path']}")
++            name, joint = joints[0]
++            setup = {"specimen": {"groove": joint["groove"], "weld_length_mm": joint["length_mm"],
++                                   "plate_widths_mm": joint["plate_widths_mm"]}}
++            setup_rec["design_model"] = {"path": model["path"], "sha256": model["sha256"], "joint": name}
+         block = declared_specimen(jt["specimen"], setup, "kiro_declared_teach")
+         from scan_core.specimen import GrooveSpec

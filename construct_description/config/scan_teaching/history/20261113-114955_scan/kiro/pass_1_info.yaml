@@ -1,0 +1,15 @@
+derived:
+  role: root
+  estimator: kiro
+  frames:
+    tcp_frame: right_manipulator_ee_point
+    tcp_to_aim_point_mm: 21.200271
+    aim_point_World_m:
+      start:
+      - -0.011794330423239264
+      - -1.8846663060987439
+      - 0.9993552367571182
+      goal:
+      - -0.015940522973244615
+      - -1.8936115006096217
+      - 1.1991120703886633

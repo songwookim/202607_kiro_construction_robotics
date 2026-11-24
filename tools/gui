@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Launch from a fresh shell without relying on aliases or the working directory.
+source "$(dirname -- "${BASH_SOURCE[0]}")/../setup_env.bash" || exit $?
+gui "$@"

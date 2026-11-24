@@ -1,0 +1,49 @@
+format_version: 1
+note: H-BEAM PARAMS Apply P# gives the taught weld states these ORIENTATIONS (positions
+  kept, joints by MoveIt IK); the newest <name>_*.yaml is used
+weld_position: 1G
+specimen: H-beam
+derived_from: pass1_20261122-201459.yaml
+source: H-beam 1G P1 = Welding 1G J (weld_end) taught on the H-beam 2026-11-22 20:14:59
+  (it was stored in the specimen pass1 posture); every weld state takes its orientation
+states:
+  weld_wait: &id001
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.950091554008584
+      - 0.68042301112925
+      - 1.611427776072072
+      - 1.1975757384670664
+      - -31.59948012034168
+      - -2.1098767236000984
+    tcp_pose_world:
+      position_m:
+        x: 0.09900165378623009
+        y: -2.022077817091479
+        z: 1.1772435098750063
+      orientation_xyzw:
+        x: -0.5418614430473195
+        y: 0.7994888318270602
+        z: -0.25892069115081595
+        w: -0.01280078186925105
+  weld_start_wait: *id001
+  weld_start: *id001
+  weld_goal_wait: *id001
+  weld_end: *id001
+  weld_finish: *id001
+taught:
+  weld_wait: '2026-11-22T20:14:59+09:00'
+  weld_start_wait: '2026-11-22T20:14:59+09:00'
+  weld_start: '2026-11-22T20:14:59+09:00'
+  weld_goal_wait: '2026-11-22T20:14:59+09:00'
+  weld_end: '2026-11-22T20:14:59+09:00'
+  weld_finish: '2026-11-22T20:14:59+09:00'
+saved: '2026-11-22T20:14:59+09:00'

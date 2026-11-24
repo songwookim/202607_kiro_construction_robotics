@@ -1,0 +1,17 @@
+{
+  "spec": {
+    "thickness_mm": 10.0,
+    "bevel_angle_deg": 30.0,
+    "root_gap_mm": 5.0,
+    "weld_length_mm": 200.0,
+    "length_ambiguous_mm": 5.0,
+    "bevel_side": "left"
+  },
+  "tol": {
+    "weld_length_mm": 1.0,
+    "root_gap_mm": 0.5,
+    "groove_depth_mm": 0.5,
+    "bevel_angle_deg": 2.0
+  },
+  "job": "/home/irs/ros2_ws/src/hongik_kiro_delivery_2026-10-14_ec00145/bundle_2026-10-14_kiro-1g-next_ec00145/hongik_fine_sensing_ec00145/hongik_fine_sensing/scan_l0/scan_l0/jobs/groove_10T_1G.yaml"
+}

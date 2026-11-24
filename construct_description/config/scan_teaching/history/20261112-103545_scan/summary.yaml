@@ -1,0 +1,18 @@
+scan_dir: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261112-103545_scan
+archived: '2026-11-12T10:36:01'
+note: KIRO estimate
+ends_m:
+  S:
+    point:
+    - -0.009810244155154012
+    - -1.886023648933526
+    - 0.9742008401448703
+    sigma: 5.834203854670506e-05
+    two_sided: true
+  E:
+    point:
+    - -0.006790470082397539
+    - -1.8950393798269864
+    - 1.1739747062059902
+    sigma: 5.834203854670506e-05
+    two_sided: true

@@ -1,0 +1,82 @@
+{
+  "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-192128_scan",
+  "active_pass": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/pass_2.yaml",
+  "backup": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/generation_backup/pass_2_before_toe040_20261113.yaml",
+  "tolerance_mm": 0.4,
+  "before_sha256": "0995f4f3f678e81d8304667dc51ba656c8303bbdcf14724d167582a217f525cd",
+  "after_sha256": "471f761eb73a40441aafce60573496f5141c72cb7a703860bad0b8c1945aaf1f",
+  "fill_aim_3g": {
+    "start": {
+      "method": "bevel_bead_toe",
+      "reason": "ok",
+      "aim_across_mm": 5.325,
+      "aim_height_mm": 5.360829629104766,
+      "gap_mm": 4.127683655209385,
+      "toe_across_mm": 6.875,
+      "toe_height_mm": 4.7584914936417615,
+      "taught_reference": {
+        "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+        "id": "P2_IJ_20261113_0544",
+        "applied": true,
+        "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan",
+        "raw_aim_world_m": [
+          -0.014619894821166685,
+          -1.8808818111278718,
+          1.0449692661024874
+        ],
+        "corrected_aim_world_m": [
+          -0.015713535945677485,
+          -1.8848154725741082,
+          1.0462071506050012
+        ],
+        "delta_world_m": [
+          -0.0010936411245107995,
+          -0.0039336614462363185,
+          0.0012378845025138299
+        ],
+        "residual_inward_bevel_normal_mm": [
+          1.4066716876081322,
+          -0.9456140658068756,
+          -3.9152509659341574
+        ]
+      }
+    },
+    "goal": {
+      "method": "bevel_bead_toe",
+      "reason": "ok",
+      "aim_across_mm": 5.074999999999999,
+      "aim_height_mm": 4.9783851172699825,
+      "gap_mm": 4.127683655209385,
+      "toe_across_mm": 6.625,
+      "toe_height_mm": 4.325478791749542,
+      "taught_reference": {
+        "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+        "id": "P2_IJ_20261113_0544",
+        "applied": true,
+        "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan",
+        "raw_aim_world_m": [
+          -0.018180845420338623,
+          -1.8889756066963899,
+          1.2447742181630648
+        ],
+        "corrected_aim_world_m": [
+          -0.02000445080236353,
+          -1.8922794074160432,
+          1.2451599731174348
+        ],
+        "delta_world_m": [
+          -0.0018236053820249057,
+          -0.003303800719653384,
+          0.0003857549543698962
+        ],
+        "residual_inward_bevel_normal_mm": [
+          -0.5430208191091701,
+          -1.7086561340781434,
+          -3.342912693274158
+        ]
+      }
+    }
+  },
+  "tests": "14 passed; unrelated cap test deselected",
+  "hardware_commands_sent": false
+}

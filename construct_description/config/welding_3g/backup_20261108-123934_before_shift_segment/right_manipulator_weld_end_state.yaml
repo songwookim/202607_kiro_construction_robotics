@@ -1,0 +1,45 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.282667735276799
+  - 1.3600966985599967
+  - 1.6526405781618319
+  - 1.526193308298306
+  - 4.749174832204911
+  - 0.2876479316951081
+tcp_pose_world:
+  position_m:
+    x: -0.0013287414471530035
+    y: -1.7866379829707506
+    z: 0.96237779299879
+  orientation_xyzw:
+    x: -0.26441849203036094
+    y: -0.5850799182634042
+    z: 0.7659137842891768
+    w: 0.03377018438077634
+capture_provenance:
+  capture_source: shifted_along_scanned_seam
+  shift_mm: 58.780030427918135
+  seam_u:
+  - -0.010781067599192012
+  - 0.01030855468959268
+  - 0.9998887449519736
+  scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+  from_capture:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794080627.8028374
+    joint_state_age_ms: 2.701621997402981
+    tf_age_ms: 37.18233108520508
+    tf_fresh: true
+    tf_fk_position_error_mm: 0.0016141487607275289
+    tf_fk_orientation_error_deg: 0.00021361409804487494
+  written: '2026-11-08 12:33:34'

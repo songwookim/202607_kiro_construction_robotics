@@ -1,0 +1,123 @@
+# KIRO 3G hand-eye (20261113-025140): EOAT shook between scans 02:11 and 02:18 (scan view moved ~17 mm along the seam; P1 vs new
+#   landmarks off ~21 mm). Fitted to the operator's landmarks of 2026-11-13 02:30-02:32 (landmarks_3g.yaml, I/J wall-root + O/K
+#   bevel-root, wire radius 0.6 mm) on scan 20261113-024515 (specimen model). change laser [4.40, 1.08, -1.33] mm = World
+#   [-1.07, -1.10, -4.46] mm (seam along -4.41, across -1.06, normal -1.30); residuals after: along <= 0.75, across <= 0.40,
+#   normal <= 0.73; P/L check <= 0.65 mm. previous xyz [0.026243, 0.004461, -0.104207]
+#   (backup history/eoat_kiro_handeye_3g_before_landmark_fit_20261113-025140.yaml); four_pass_adjustment_3g tcp_shift stays 0
+# KIRO 3G hand-eye (20261112-124436): fitted to the operator's calibration landmarks of 2026-11-12 12:16-12:18 (scan_teaching/landmarks_3g.yaml, I/J wall-root + O/K bevel-root corners, wire radius 0.6 mm) on scan 20261112-114257 (wide-view 3G C/D, specimen model estimate)
+# translation change [-20.83, 1.5, 2.52] mm (laser_link) = World [-1.74, 1.8, 20.89] mm (seam: along +20.8, across -2.1, normal +2.7); residuals after: along +-1.45 (length), across <= 0.8, normal <= 0.6; P/L check <= 0.9 mm
+# previous xyz [0.047078, 0.002959, -0.106724] (backup scan_teaching/history/eoat_kiro_handeye_3g_before_landmark_fit_20261112-124436.yaml); four_pass_adjustment_3g tcp_shift reset to 0 with it
+#
+# 3G hand-eye 20261108-1850 (operator: our value missed the 18:45/18:46 I/J root-centre truths by ~6 mm -> use Hongik):
+#   = Hongik-equivalent [0.047071, 0.001534, -0.106084] (history/eoat_kiro_handeye_3g_HONGIK_EQUIV_ready_20261108-1845.yaml:
+#     Hongik 1G hand-eye + base translation + their 15:10 pivot tip folded at the 3G torch posture)
+#   + across/normal mean residual of the I/J truths (design gap 5 -> centre 2.5 mm wall-ward of the bevel root corner):
+#     World [-1.456, -0.566, -0.013] mm = laser [0.007, 1.425, -0.640] mm; along stays Hongik's (physical end-vertex touch).
+#   I/J vs scan before: ours across -3.0/-3.6 normal -4.4 mm; Hongik-equiv across -1.1/-1.7 normal -0.6 mm.
+#   Truth backup: welding_3g/truth_IJ_root_centre_20261108-1846/. Valid at the 3G torch posture of I / pass P1 only.
+#   Previous (ours) xyz [0.050155, -0.000340, -0.102409]: history/eoat_kiro_handeye_3g_ours_before_IJ1845_hongik_20261108-1850.yaml
+# KIRO 3G hand-eye fix (20261108-1245): the 04:00 I/J were taught at the GROOVE CENTRE (operator: the 04:42 weld_start was
+#   the wall x backing corner, 2.24 mm toward the wall from I by FK), not the bevel root corner as assumed below -> the groove
+#   moved 2.47 mm toward the bevel: World [2.463, -0.183, 0.028] mm = laser [-0.063, -2.469, -0.055] mm; previous xyz
+#   [0.050218, 0.002129, -0.102354] (backup history/eoat_kiro_handeye_3g_before_centre_truth_20261108-1245.yaml)
+# KIRO 3G hand-eye (20261108-043044): translation fitted to the 3G I/J root truths (wire tip on the bevel root corner, taught 2026-11-08 04:00:32 / 04:01:14, tip model of wire_tip_offset.yaml) vs the KIRO root ends of 20261108-035235_scan
+# fix (laser_link) [4.23, -1.28, 4.14] mm = World mean [1.45, 4.23, -4.08] mm; per end World [[1.81, 4.15, -3.32], [1.08, 4.3, -4.85]] mm
+# base: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye.yaml xyz [0.045991, 0.003411, -0.106491] (the 1G file, fitted in the 1G scan attitude; the 3G attitude differs by 82 deg and a flipped wrist)
+#
+# KIRO hand-eye height fix (20261106-134142): World z -3.35 mm = laser [0.37, 0.18, -3.32] mm from the
+#   automatic start touches of pass 1 (0.5 mm/s rising edge at the groove centre): -3.405 mm (13:24, scan 20261106-130616),
+#   -3.287 mm (13:29, scan 20261106-132705); the I/J truths of 13:08 agree (-3.14 / -3.40 mm).
+#   previous xyz [0.045618, 0.003226, -0.103171] (backup history/eoat_kiro_handeye_before_touchz_20261106-134142.yaml)
+#
+# KIRO hand-eye fix (20261106-131600): along-seam + lateral translation [-0.63, 0.26, -0.05] mm (laser_link) from the
+#   I/J root truths of 2026-11-06 13:08 (calibrated wire tip) vs the length-fitted KIRO root ends of 20261106-130616_scan, 20261106-104804_scan
+#   previous xyz [0.046252, 0.002968, -0.103117] (backup history/eoat_kiro_handeye_before_IJ_20261106-131600.yaml); height not fitted (start touch)
+#
+# KIRO wire-tip pivot calibration (20261106-124830): translation shifted by [-9.3, -22.55, -9.91] mm (laser_link) for the new wire tip [7.23, -22.75, 29.11] mm (TCP frame, rms 0.61 mm)
+# previous xyz [0.055554, 0.025522, -0.093206] (backup scan_teaching/history/eoat_kiro_handeye_before_pivot_20261106-124830.yaml)
+# touched bevel corner vs scan corner after the shift: [-0.42, -0.66, -1.61] mm
+#
+# KIRO on-site hand-eye fix (2026-11-06T10:46:44): same as 2026-11-05 but wire stick-out 18 mm (operator).
+# previous xyz [0.055227, 0.025578, -0.09415] (stick-out 19 mm; backup scan_teaching/history/eoat_kiro_handeye_before_20261106_L18.yaml)
+# taught I/J joints of 2026-11-05 (GUI log saved_q, FK) + 18 mm along tool z - KIRO corner1 S/E of 20261105-204409 / -205924.
+#
+# KIRO on-site hand-eye fix (2026-11-05T21:16:57): translation only, for the 0-deg local scan orientation.
+# previous xyz [0.039454, 0.024934, -0.100543] (backup scan_teaching/history/eoat_kiro_handeye_before_20261105_IJfix.yaml)
+# fix (laser_link) [15.77, 0.64, 6.39] mm, std [0.1, 0.49, 0.18] mm over 4 root-end samples:
+#   taught I/J (weld_start / weld_end, wire tip on the root corner, stick-out 19 mm) - KIRO groove estimate corner1 S/E
+#   of scans 20261105-204409 / 20261105-205924 (scan_local_start -> extended scan_local_end, z 0 / +30 mm).
+#   rpy unchanged: tilted scans (roll/yaw/pitch) still disagree by ~0.3 mm/deg; scan in the taught orientation only.
+#
+# KIRO on-site hand-eye fix (2026-10-14T22:41:23, construct_robot application/scan_handeye.py): only xyz differs from the base file below; rpy is not observed.
+# base: /home/irs/hongik_field_ws/install/eoat_description/share/eoat_description/calib/eoat_kiro_01.yaml xyz [0.047463, 0.001382, -0.099097]
+# fix (laser_link) [-8.01, 23.55, -1.45] mm, std [0.96, 1.24, 0.78] mm over 4 root-end samples (measured wire tip on the root corner - Hongik's root aim of the scan):
+#   20261014-211142_scan start: world [-22.57, -7.83, 1.45] mm, laser [-6.87, 22.9, -1.01] mm
+#   20261014-211142_scan goal: world [-21.63, -8.71, -0.31] mm, laser [-7.75, 21.83, -2.7] mm
+#   20261014-221803_scan start: world [-24.36, -8.94, 1.23] mm, laser [-7.9, 24.7, -1.45] mm
+#   20261014-221803_scan goal: world [-24.27, -10.54, 2.09] mm, laser [-9.52, 24.77, -0.62] mm
+# After changing this file: re-run the estimate (it re-bases older recordings) and Compute correction.
+#
+# EOAT calibration file for KIRO's right arm (construct_robot_0528_hongik_v2): the Hongik lab calibration of the same sensor
+# (VC nano 3D-Z), the same 1st bracket and torch (eoat_lab_01.yaml of 2026-10-12, measured on the Hongik RB20-1900ES-U), with KIRO's
+# mounting yaw. A STARTING POINT ONLY: the hand-eye (xyz / rpy) must be verified on KIRO's robot, and the time offset (g1.dt_s) measured
+# with KIRO's /joint_states (README section 5). Until then the delivered geometry carries the lab hand-eye.
+#
+# Storage convention: laser_link -> profiler optical frame (downstream of eoat_yaw). It does not depend on the mounting yaw: the same
+# EOAT on another flange keeps these values; only eoat_yaw changes. Our launch publishes it as the static TF
+# <laser_frame> -> <tool_frame> (config hongik_kiro.yaml: hongik_laser_link -> hongik_profiler_optical_frame); the server reads the
+# flange -> optical / eoat transforms from TF (the v2 model + that static TF), so eoat_yaw below is the record of the mounting.
+
+eoat_serial: lab_01                 # the same physical EOAT / sensor
+platform: kiro                      # the platform this file's eoat_yaw belongs to
+copied_from: eoat_lab_01.yaml (2026-10-12)
+
+parent_frame: laser_link            # the EOAT's laser CAD frame (in the v2 model: hongik_laser_link = config laser_frame)
+child_frame: profiler_optical_frame
+
+# laser_link -> optical frame [m], [rad]: the lab hand-eye (2026-10-04 laser-plane rotation, 10-05 two-direction corrections, 10-06 optical
+# origin -25 mm from box-corner calibrations, 10-12 laser-line tilt w_x -1.432 deg from plate-distance passes). Verify on KIRO's robot.
+xyz: [0.030642, 0.005546, -0.105533]
+rpy: [3.11659954, -0.02107031, 1.57079633]
+
+# flange (rbpodo tcp convention, hongik_flange) -> eoat_base_link yaw [rad]: KIRO mounting -90 deg = the lab's (identified 2026-10-13
+# from KIRO's September weld logs and a photo; the torch is turned 180 deg in its clamp - not a calibration value) =
+# hongik_eoat_base_joint of the v2 model r4. (r1-r3 had +90 deg.)
+eoat_yaw: -1.5707963
+
+# sensor time -> robot pose time offset [s] (legacy paths; 0.0 = not calibrated)
+dt_s: 0.0
+
+# 1G core block. dt_s: the lab value with the lab's /joint_states (3.7 +- 1.0 ms) - measure it again with KIRO's /joint_states.
+# he_sigma_m: the posture-dependent hand-eye residual of the lab (plans the overscan). edge_response: the sensor's depth-step response
+# (sensor property, -5 deg pass pitch). noise_priors: population priors of the estimator's variance components (lab RB20 + this sensor,
+# 25 runs) - KIRO's arm is the same RB20 model; the run's own data update them.
+g1:
+  dt_s: 0.0037
+  dt_sigma_s: 0.001                # record only (the 1G core derives the time-offset prior width from the run's sample periods)
+  he_sigma_m: 0.002
+  edge_response:
+    sigma_l_m: 0.000474
+    sigma_l_log_sd: 0.0271
+    theta_tri_deg: 24.345
+    theta_tri_sigma_deg: 0.107
+    source: 'pooled 27 runs at -5 deg pass pitch, 118 legs, reconstructed with the w_x calibration; scan_l0.calib_edge_response (Hongik lab, copied)'
+    date: '2026-10-12'
+  noise_priors:
+    end_crossing: {static_var_m2: 2.9872e-09, timing_var_s2: 1.0000e-14, dynamic_var_s4_m2: 5.4476e-03, nu0: 144.98}
+    end_reading: {static_var_m2: 1.2193e-09, timing_var_s2: 9.7976e-08, dynamic_var_s4_m2: 8.4589e-05, nu0: 12.13}
+    leg_offset_w: {static_var_m2: 1.7385e-10, timing_var_s2: 5.7470e-10, dynamic_var_s4_m2: 5.1137e-08, nu0: 60.75}
+    leg_offset_n: {static_var_m2: 2.1474e-10, timing_var_s2: 2.5554e-08, dynamic_var_s4_m2: 2.2964e-06, nu0: 47.83}
+    # calibrated speed range (2026-10-13, the lab file's - the priors above are the lab's): the measurement speeds s0^2(v) was fitted
+    # over = the commanded measurement speeds of the 25 lab runs (their run logs; scan_l0.calib_noise_priors.speed_range) - a run-time
+    # measurement speed (a job.speed_mps of the server parameter job_overrides, the AutoTeach goal's measure_speed_mps) must lie in it
+    speed_range_mps: [0.015, 0.06]
+    speed_range_source: 'the commanded measurement speeds of the 25 calibration runs (run_log measure_speed / job_rough speed_mps): lowest 15 mm/s (1 run(s), e.g. ks_v15_01), highest 60 mm/s (13 run(s), e.g. kv_rep5_a)'
+    source: 'scan_l0.calib_noise_priors, 25 runs (Hongik lab RB20, copied)'
+    runs: [kv_first_20261011-210957, kv_rep1_a, kv_rep2_a, kv_rep3_a, kv_rep4_a, kv_rep5_a, kv_offA_a, kv_offB_a, kv_fps100a_a, kv_fps100b_a, ks_v30_01, ks_v15_01, g1d_m5_01, g1c_04, k20_1_a, k20_2_a, k20_3_a, k40_1_a, k40_2_a, k40_3_a, k60_1_a, k60_2_a, k60_3_a, x34_first, x34_1]   # the lab calibration runs (copied: the range's n_runs)
+    date: '2026-10-12'
+
+# sensor +X sign (relative to eoat_base_link -y): -1 = +X_opt = +y_eoat (the rpy yaw states the same fact; the code uses rpy)
+x_sign: -1
+
+sensor_param_hash: ''
+date: '2026-10-12'                  # copied from the lab file of this date; not yet verified on KIRO's robot

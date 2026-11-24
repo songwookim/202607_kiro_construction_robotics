@@ -1,0 +1,31 @@
+{
+  "reference_id": "P2_IJ_1954_rescan_195918_20261113-200345",
+  "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-195918_scan",
+  "active_reference": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+  "active_pass": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-195918_scan_3G/pass_2.yaml",
+  "new_vs_previous_target_mm": {
+    "start": [
+      0.033466437645167726,
+      -0.05278497455196707,
+      0.939758004635527
+    ],
+    "goal": [
+      0.04703120658772122,
+      -0.0033824055074571646,
+      0.9417068046233545
+    ]
+  },
+  "taught_wire_tip_reproduction_error_mm": {
+    "start": 6.518475145011656e-07,
+    "goal": 6.518475068274022e-07
+  },
+  "persistent": true,
+  "protected_sha256": {
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": "ab83b5ca0d54d9748900710958b1f853d86b33a5e36ca33ac2f96fcc79226dd5",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml": "a0e3c3468fe2ca74afc69d203859537bc257d51b4ffcee688ade812bd15b8f06",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml": "e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da"
+  },
+  "robot_commands_sent": false,
+  "requires_reload_of_pass": true
+}

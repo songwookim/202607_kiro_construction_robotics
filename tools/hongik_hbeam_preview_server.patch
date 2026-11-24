@@ -1,0 +1,71 @@
+--- auto_teach_server.py
++++ auto_teach_server.py
+@@ -251,8 +251,9 @@
+         raise ValueError(f"position must be '1G' or '3G' (the specimen's welding position), got {pos!r}")
+     v = goal_measure_speed(goal)
+     confirm = str(getattr(goal, "confirm_mode", "") or confirm_default).strip()
+-    if confirm not in CONFIRM_MODES:
+-        raise ValueError(f"confirm_mode must be one of {CONFIRM_MODES}, got {confirm!r}")
++    modes = (*CONFIRM_MODES, "once")
++    if confirm not in modes:
++        raise ValueError(f"confirm_mode must be one of {modes}, got {confirm!r}")
+     expected = str(getattr(goal, "expected_mode", "") or expected_default).strip()
+     if expected not in ("simulation", "real"):
+         raise ValueError(f"expected_mode must be 'simulation' or 'real', got {expected!r}")
+@@ -709,7 +710,14 @@
+         res.success = True
+         not_ready = self._not_ready() if at is None else []
+         lt = self.platform.latch
+-        res.message = (f"adapter={self.adapter} base_frame={self.base_frame} running={at is not None} goal={self._active or ''} "
++        from construct_robot.application.hbeam_scan_fixture import OPTICAL_KEEPOUT_STATUS
++        from scan_l0.scan_back_forth import ScanBackForth
++
++        constraint_profile_sha256 = (self.constraints_profile or {}).get("sha256", "")
++        teaching = "hbeam_scan_teaching=v1 " if hasattr(ScanBackForth, "_scan_directions") else ""
++        optics = f"{OPTICAL_KEEPOUT_STATUS} " if hasattr(ScanBackForth, "_optical_solids") else ""
++        res.message = (f"constraint_profile_sha256={constraint_profile_sha256} {teaching}{optics}"
++                       f"adapter={self.adapter} base_frame={self.base_frame} running={at is not None} goal={self._active or ''} "
+                        f"phase={self._fb['phase']} "
+                        f"pass={self._fb['pass_index']} ready={not not_ready} not_ready={'; '.join(not_ready)!r} "
+                        f"run_stopped={lt.is_set} stop_reason={lt.reason if lt.is_set else ''!r} "
+@@ -1129,6 +1137,22 @@
+     def _run_back_forth(self, job0, doc, inp: dict, sensor_release=None, replay=None, goal_record=None):
+         """The back-and-forth on the server's platform and sensor (scan_l0.scan_back_forth.ScanBackForth) → BackForthResult."""
+         from scan_l0.scan_back_forth import ScanBackForth
++        once = inp["confirm"] == "once"
++        if once and replay is not None:
++            raise ValueError("whole-scan approval requires a newly checked scan path")
++        if inp["dry_run"] or once:
++            from construct_robot.nodes.hbeam_scan_preview import PREVIEW_READY, PREVIEW_TOPIC, scan_preview_class
++            from moveit_msgs.msg import DisplayTrajectory
++            from rclpy.qos import DurabilityPolicy, QoSProfile
++            if not hasattr(self, "_hbeam_rviz_preview"):
++                qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
++                self._hbeam_rviz_preview = self.create_publisher(DisplayTrajectory, PREVIEW_TOPIC, qos)
++
++            def publish_preview(message):
++                self._hbeam_rviz_preview.publish(message)
++                self._say(f"{PREVIEW_READY}: {PREVIEW_TOPIC}")
++
++            ScanBackForth = scan_preview_class(publish_before_approval=publish_preview if once and not inp["dry_run"] else None)
+         self._fb.update(phase="setup", pass_index=0, text="")
+         self._clear_leftover_scene("before the scan")
+         calib = self._platform_calib("scan")
+@@ -1145,7 +1169,7 @@
+             handover.put(self._bf_handover)
+         self._bf_handover = None
+         bf = ScanBackForth(self.settings, job0, doc, calib, out_dir=str(out_dir), expected_mode=inp["expected_mode"],
+-                           confirm=inp["confirm"], dry_run=inp["dry_run"], measure_speed_mps=inp["measure_speed_mps"],
++                           confirm="each" if once else inp["confirm"], dry_run=inp["dry_run"], measure_speed_mps=inp["measure_speed_mps"],
+                            confirm_source=self._confirm_source, log=self._log, on_event=self._on_event, kill_switch=self.kill_switch,
+                            sensor_ip=self.sensor_ip or None, sensor_port=self.sensor_port or None, sensor_init=self._sensor_init(),
+                            session=session, release_sensor=True, local_speed_mps=self.local_speed if self.local_speed > 0 else None,
+@@ -1160,6 +1184,8 @@
+             self._running = bf
+         try:
+             res = bf.run()
++            if inp["dry_run"] and res.status == "DRY_RUN" and bf.rviz_preview is not None and not self._cancel.is_set():
++                publish_preview(bf.rviz_preview)
+             try:
+                 lat = float((getattr(res, "guard_stats", None) or {}).get("sustained_capture_to_eval_s") or 0.0)
+             except (TypeError, ValueError):

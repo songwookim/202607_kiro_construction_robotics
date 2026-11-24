@@ -1,0 +1,241 @@
+--- scan_back_forth.py
++++ scan_back_forth.py
+@@ -1203,6 +1203,13 @@
+             self._solids, self._solids_world = world_solids(self.world), self.world
+         return self._solids
+ 
++    def _optical_solids(self) -> list:
++        """The magnet pocket protects the swept tool, while only the physical CAD defines the predicted view."""
++        from construct_robot.application.hbeam_scan_fixture import POCKET_ID
++
++        keepout = f"hongik/assembly/{POCKET_ID}"
++        return [solid for solid in self._scene_solids() if solid.id != keepout]
++
+     def _collision_solids(self) -> list:
+         """The platform's MoveIt scene of this world as it was applied (_world: the boxes grown by C, the assembly meshes grown by
+         C + the declared tolerance) - the clearance row's solids."""
+@@ -1274,11 +1281,19 @@
+         vg = CS.view_geometry(ln_ref, calib_m, opening_above_m=float(self.rough_hit["plate_top_above_rough_m"]),
+                               deepest_below_m=hit_face_m(self.spec) + self._rough_normal_m(), retreat_m=float(self.job.safe_clearance_m),
+                               taught_length_m=L_taught)
+-        solids = self._scene_solids()
++        solids = self._optical_solids()
+         near_pl = self._near_placement()
+         si = CS.sensor_interval(vg, solids, z_near_m=near, z_far_m=far, e_m=e, fov_slope=float(SM.fov_slope),
+                                 fov_intercept_m=float(SM.fov_intercept) * 1e-3, camera_offset_m=self._camera_offset(vg, near, far) if self._has_assembly() else None,
+                                 placement=near_pl)
++        if screen and not si["admissible"]:
++            # An observation row can only remove standoffs from this set. No screen candidate can pass an empty set.
++            blocked = sorted(si["forbidden"], key=lambda item: item["interval"][0])[:3]
++            detail = si.get("why") or "; ".join(f"{item['rule']} {item['solid']} ({item['family']})" for item in blocked)
++            out = {"chosen_m": None, "margin_m": None, "why": "no capture standoff in the sensor's window: " + detail}
++            self._cv_compute_s = getattr(self, "_cv_compute_s", 0.0) + (time.monotonic() - t0)
++            cache[key] = out
++            return out
+         # the end rows (exec-pitch): each seam end observed - its end face seen, or a declared surface returning inside the window
+         # behind the data beyond it; an observation row, not a safety row: kept in the admissible set when the view admits it there
+         ef, erec = CS.end_rows(vg, solids, [sp for sp in self._end_spans(ln_ref) if sp["end"] in ends_req], z_far_m=far, e_m=e)
+@@ -2366,6 +2381,13 @@
+         # the whole sequence after the joint-space approach (descend, both legs, retreat): the platform's follow evaluates the robot
+         # model's rows on every sample of it - the samples the backend will plan (2026-10-30: one evaluation, no refusal mid-sequence)
+         domain={} if self.optical_owner is None else dict(configuration_validator=self.optical_owner)
++        if configurations is None:
++            if _takes(self.rs.reach_candidates, "require_reference_branch"):
++                domain["require_reference_branch"] = True
++            teaching = getattr(self, "_scan_teaching", None)
++            if teaching is not None:
++                domain["seed_hints"] = [teaching["poses"][end]["joints_rad"] for end in ("start", "end")]
++                domain["keep_reference_winding"] = True
+         g_ = getattr(self._tl, "gate", None)
+         if g_ is not None:
+             g_[0].before_ik(g_[1])                       # _Pruned when this candidate is pruned; else its turn of the IK requests
+@@ -2556,7 +2578,7 @@
+             return self._scene_bevel
+         out = {"bevel_sign_w": None, "wall_side_w": None, "rule": "no declared solid beside the opening: both bevel-side hypotheses"}
+         try:                                       # a declared assembly's pieces only (a plate's scene: both hypotheses, unchanged)
+-            sol = [x for x in self._scene_solids() if x.role in ("joint", "piece")] if self._has_assembly() else []
++            sol = [x for x in self._optical_solids() if x.role in ("joint", "piece")] if self._has_assembly() else []
+         except Exception:  # noqa: BLE001 - no world yet: the hypotheses stay open
+             sol = []
+         if sol:
+@@ -2603,8 +2625,10 @@
+                 self._check_stop("during the incidence search")
+                 opts[k_] = self._option(mount, direction, sign, float(psi), q_now, T_now, tag=f" across {float(psi):+.2f} deg")
+             return opts[k_]
++        teaching = getattr(self, "_scan_teaching", None)
++        yaws = (1, -1) if teaching is None else (teaching["tool_yaw_along_SE"],)
+         for mount in mounts:
+-            for yaw in (1, -1):
++            for yaw in yaws:
+                 rng = self._across_range(mount, yaw)
+                 g = {"mounting": mount[0], "tool_yaw_along_SE": yaw, "range_deg": None if rng is None else [rng[0], rng[1]], "sides": []}
+                 out["groups"].append(g)
+@@ -2618,7 +2642,7 @@
+                     k_ = round(float(psi), 9)
+                     if k_ not in memo:
+                         why = ""
+-                        for direction in ("S->E", "E->S"):
++                        for direction in self._scan_directions():
+                             row, cands, _cx = option(mount, direction, yaw if direction == "S->E" else -yaw, psi)
+                             if any(c.get("ok") for c in cands):
+                                 memo[k_] = (True, f"{row['key']}: {row['n_ok']} arm configuration(s) follow it")
+@@ -2666,7 +2690,7 @@
+             out = min(out, float(np.min(m)))
+         return out
+ 
+-    def _view_merit(self, mount: tuple, yaw: int, psi_deg: float, tilt_deg: float, n_seen_req) -> tuple:
++    def _view_merit(self, mount: tuple, yaw: int, psi_deg: float, tilt_deg: float, n_seen_req, *, section_scores=None) -> tuple:
+         """The configuration-independent merit of one view (a tool yaw along the taught S->E, the incidence across the seam psi, the
+         incidence tilt along it): the largest smallest margin over the standoff of the sensor and clearance rows (_capture_view),
+         the D2 row's margin [m] - their minimum; -inf when the view is not a view (ScanJob.validate's domain: the optical axis faces
+@@ -2678,7 +2702,12 @@
+         n_seen_robust: the side is not observed before the capture and never a design input, user 2026-11-03) -> (merit, record)."""
+         rec = {"incidence_across_deg": float(psi_deg), "incidence_tilt_deg": float(tilt_deg)}
+         try:
+-            sc = self._view_score(psi_deg, tilt_deg)
++            key = (psi_deg, tilt_deg)
++            sc = section_scores.get(key) if section_scores is not None else None
++            if sc is None:
++                sc = self._view_score(psi_deg, tilt_deg)
++                if section_scores is not None:
++                    section_scores[key] = sc
+             rec["n_seen_design_section"] = sc["n_seen"]
+             rec["n_seen_design_section_robust"] = sc["n_seen_robust"]
+             req_n, req_r = (n_seen_req if isinstance(n_seen_req, tuple) else (int(n_seen_req), int(n_seen_req)))
+@@ -2739,9 +2768,9 @@
+         R_eo = np.asarray(self.calib.T_flange_eoat, float)[:3, :3].T @ np.asarray(self.calib.T_flange_opt, float)[:3, :3]
+         R_opt = np.asarray(fr.R_base_eoat, float) @ R_eo
+         if "_render_pieces" not in self.__dict__:
+-            self._render_pieces = [(x.id, np.asarray(x.N, float), np.asarray(x.c, float)) for x in self._scene_solids()
++            self._render_pieces = [(x.id, np.asarray(x.N, float), np.asarray(x.c, float)) for x in self._optical_solids()
+                                    if x.role in ("joint", "piece")]
+-            self._render_vertices = {x.id: np.asarray(x.V, float) for x in self._scene_solids() if x.role in ("joint", "piece")}
++            self._render_vertices = {x.id: np.asarray(x.V, float) for x in self._optical_solids() if x.role in ("joint", "piece")}
+         near, far = self._sensor_window()
+         ru = getattr(self, "rough_unc", None)
+         sp = float(self.job.speed_mps) / max(float(self.job.profile_fps), 1e-9)
+@@ -2757,7 +2786,7 @@
+             S_d, E_d = r0, r1
+         return EV.expected_end_kl(self._render_pieces, S_d, E_d, R_opt, float(view["standoff_m"]),
+                                   spacing_m=sp, h_m=0.5 * sp, sigma_t_m=5e-5, sigma_place_m=sig_pl, z_window_m=(near, far),
+-                                  joint_ids=[x.id for x in self._scene_solids() if x.role == "joint"],
++                                  joint_ids=[x.id for x in self._optical_solids() if x.role == "joint"],
+                                   walls=self._gap_walls(), sigma_wall_m=self._wall_tol(), vertices=self._render_vertices)
+ 
+     def _gap_walls(self) -> dict:
+@@ -2812,7 +2841,7 @@
+         near, far = self._sensor_window()
+         zm = 0.5 * (near + far)
+         cam = -math.tan(math.radians(THETA_TRI_DEG)) * zm * R_opt[:, 1]
+-        sol = [x for x in self._scene_solids() if x.role not in ("specimen", "under")]
++        sol = [x for x in self._optical_solids() if x.role not in ("specimen", "under")]
+         return EV.end_information(sol, frames, gap_m=float(self.spec.root_gap_mm) * 1e-3, depth_m=float(self.spec.thickness_mm) * 1e-3,
+                                   bevel_deg=float(self.spec.bevel_angle_deg) if str(self.spec.kind) != "square" else 0.0,
+                                   backing=bool(self.spec.backing), z0_m=-float(a) / float(b) * 1e-3, window_m=(near, far),
+@@ -2861,6 +2890,8 @@
+                        "groove opening in sight (the admissible set's sight rule); every view sees at least as many joint "
+                        "faces of the design section as the requested one (scan_core.section_view)"}
+         yaw_req = getattr(self.job, "tool_yaw_along_SE", None)
++        # The finite section score is independent of tool yaw and sensor mounting. Scene clearance is still per view.
++        section_scores = {}
+         for mount in mounts:
+             for yaw in ((1, -1) if yaw_req is None else (int(yaw_req),)):       # the run's tool yaw: the other is not searched
+                 memo: dict = {}
+@@ -2874,7 +2905,7 @@
+                                                           "why": "outside the job's view domain (the optical axis does not face the "
+                                                                  "plate: |incidence across| >= 90 or |pitch| + |incidence tilt| >= 90)"})
+                         else:
+-                            memo[k_] = self._view_merit(mount, yaw, p_, t_, n_req)
++                            memo[k_] = self._view_merit(mount, yaw, p_, t_, n_req, section_scores=section_scores)
+                     return memo[k_][0]
+                 for c_ in [(psi0, tau0)] + grid:
+                     G(*c_)
+@@ -2931,7 +2962,8 @@
+                         continue
+                     out["views"].append({"mounting": mount[0], "tool_yaw_along_SE": yaw, "merit_m": fx[-1], "merit_key": list(fx),
+                                          "view": memo[(round(x[0], 9), round(x[1], 9))][1],
+-                                         "specs": [(mount, "S->E", yaw, x[0], x[1]), (mount, "E->S", -yaw, x[0], x[1])]})
++                                         "specs": [(mount, direction, yaw if direction == "S->E" else -yaw, x[0], x[1])
++                                                   for direction in self._scan_directions()]})
+         out["views"].sort(key=lambda r: tuple(r["merit_key"]), reverse=True)     # ends observed first, then the margin
+         out["specs"] = [sp for v_ in out["views"] for sp in v_["specs"]]
+         out["compute_s"] = time.monotonic() - t0
+@@ -2955,7 +2987,7 @@
+         vg = CS.view_geometry({**line, "job": job_l}, calib_m, opening_above_m=float(self.rough_hit["plate_top_above_rough_m"]),
+                               deepest_below_m=hit_face_m(self.spec) + self._rough_normal_m(), retreat_m=float(requested["lift_m"]),
+                               taught_length_m=float(np.linalg.norm(E_ - S_)))
+-        si = CS.sensor_interval(vg, self._scene_solids(), z_near_m=near, z_far_m=far, e_m=float(self.policy.pose_tol_m),
++        si = CS.sensor_interval(vg, self._optical_solids(), z_near_m=near, z_far_m=far, e_m=float(self.policy.pose_tol_m),
+                                 fov_slope=float(SM.fov_slope), fov_intercept_m=float(SM.fov_intercept) * 1e-3,
+                                 camera_offset_m=self._camera_offset(vg, near, far) if self._has_assembly() else None,
+                                 placement=self._near_placement())
+@@ -3093,12 +3125,48 @@
+                              + (f"; yawed plans refused first: {', '.join(r_['mode'] for r_ in refused)}" if refused else ""),
+                      stripe_yaw=out)
+ 
++    def _bind_scan_teaching(self):
++        """Require the saved winding and view for a goal that carries 3G scan teaching."""
++        teaching = (self.doc.get("meta") or {}).get("hbeam_scan_teaching")
++        self._scan_teaching = teaching
++        if teaching is None:
++            return
++        from .arm_configuration import reference_branch
++
++        try:
++            if self.requested_acquisition is not None:
++                raise ValueError("saved teaching and an exact acquisition cannot be combined")
++            if teaching["first_direction"] not in ("S->E", "E->S"):
++                raise ValueError("invalid first scan direction")
++            yaw, family = teaching["tool_yaw_along_SE"], teaching["wrist_family"]
++            if yaw not in (-1, 1) or yaw != self.job.tool_yaw_along_SE or family != self.arm_configuration:
++                raise ValueError("the requested tool view does not match the saved teaching")
++            ref = reference_branch(self.rs)
++            if teaching["joint_names"] != ref["names"]:
++                raise ValueError("the saved teaching joint order differs from the active robot")
++            for role in ("reference", "start", "end"):
++                q = np.asarray(teaching["poses"][role]["joints_rad"], dtype=float)
++                if q.shape != ref["q_ref"].shape or not np.isfinite(q).all():
++                    raise ValueError(f"invalid joint values in the saved {role} posture")
++            if not np.allclose(teaching["poses"]["reference"]["joints_rad"], ref["q_ref"], rtol=0, atol=1e-8):
++                raise ValueError("the active cell reference differs from the saved reference")
++            if not _takes(self.rs.reach_candidates, "seed_hints", "keep_reference_winding"):
++                raise ValueError("the scan platform needs the saved-teaching IK adapter")
++        except (OSError, KeyError, TypeError, ValueError) as e:
++            raise _Stop(STATUS_REFUSED, f"3G saved scan teaching: {e}", category="input") from e
++        self.res.plan["scan_teaching"] = _jsonable(teaching)
++
++    def _scan_directions(self):
++        teaching = getattr(self, "_scan_teaching", None)
++        return ("S->E", "E->S") if teaching is None else (teaching["first_direction"],)
++
+     def _plan_view(self) -> dict:
+         """Candidates (2 tool yaws x 2 first ends) at the requested incidence across the seam → envelope + arm configurations that
+         follow the whole b&f inside the robot model's limits with the platform's joint margin → none: REFUSED unless the job lets the
+         planner change the view, then the planner's incidence (module docstring: the side the design section is seen better from,
+         then the incidence closest to the requested one) → pooled ranking (the least joint motion) → the plan of the best one;
+         REFUSED with every candidate's reason when none."""
++        self._bind_scan_teaching()
+         if self.requested_acquisition is not None:
+             return self._plan_exact()
+         self._set_phase("plan")
+@@ -3137,7 +3205,10 @@
+                                  "first end and leg looks along " + str(np.round(d_abs, 4).tolist()) + " - " + "; ".join(
+                                      f"{k}: pitch {v[0]:+.1f}, tilt {v[1]:+.1f} deg" for k, v in views.items()),
+                          view_along_seam=self.res.plan["view_along_seam"])
+-        specs = [(m_, d_, s_, psi_req) for m_ in mounts for d_ in ("S->E", "E->S") for s_ in (1, -1)]
++        directions = self._scan_directions()
++        taught_yaw = None if self._scan_teaching is None else self._scan_teaching["tool_yaw_along_SE"]
++        specs = [(m_, d_, s_, psi_req) for m_ in mounts for d_ in directions for s_ in (1, -1)
++                 if taught_yaw is None or taught_yaw == s_ * (1 if d_ == "S->E" else -1)]
+         for row, cands, cx in self._options(specs, q_now, T_now):
+             rows.append(row)
+             pool.extend(cands)
+@@ -3256,7 +3327,7 @@
+                 best = min(f_[0] for f_ in found)
+                 chosen = [f_ for f_ in found if f_[0] <= best + srch["resolution_deg"]]
+                 for _d, psi, m_, yaw in chosen:
+-                    for direction in ("S->E", "E->S"):
++                    for direction in self._scan_directions():
+                         sign = yaw if direction == "S->E" else -yaw
+                         k_ = (m_[0], direction, sign, round(float(psi), 9))
+                         row, cands, cx = srch["options"].get(k_) or self._option(m_, direction, sign, psi, q_now, T_now,

@@ -1,0 +1,6 @@
+{
+  "cap_opening_fraction": 0.5,
+  "P3_hot_start_hold_s": 1.5,
+  "other_arc_and_weave_settings_unchanged": true,
+  "tests": "68 passed in 8.95s"
+}

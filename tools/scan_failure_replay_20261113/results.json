@@ -1,0 +1,168 @@
+[
+  {
+    "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-060451_scan",
+    "output": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/scan_failure_replay_20261113/20261113-060451_scan",
+    "target_generation_and_yaml_s": 2.721147436008323,
+    "robot_motion_s": 0,
+    "note": "Offline generation/loader checks only; no fresh scan, IK or execution.",
+    "passes": {
+      "1": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": null,
+        "requires_ik": true
+      },
+      "2": {
+        "review_required": true,
+        "reasons": [
+          "P2 start: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate",
+          "P2 goal: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate"
+        ],
+        "fill": {
+          "start": {
+            "method": "design_layout",
+            "reason": "no complete KIRO wall-root corners S/E in this estimate",
+            "target_review_required": "P2 start: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate",
+            "taught_reference": {
+              "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+              "id": "P2_IJ_20261113_0544",
+              "applied": false,
+              "reason": "P2 start: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate"
+            }
+          },
+          "goal": {
+            "method": "design_layout",
+            "reason": "no complete KIRO wall-root corners S/E in this estimate",
+            "target_review_required": "P2 goal: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate",
+            "taught_reference": {
+              "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+              "id": "P2_IJ_20261113_0544",
+              "applied": false,
+              "reason": "P2 goal: taught reference not applied; no complete KIRO wall-root corners S/E in this estimate"
+            }
+          }
+        },
+        "cap": null,
+        "requires_ik": true
+      },
+      "3": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": {
+          "start": {
+            "method": "cap_rule",
+            "reason": "moved 6.5 mm inward past an end defect",
+            "aim_across_mm": 5.687904679787973,
+            "aim_height_mm": 11.548347004016506,
+            "end_inset_mm": 8.0,
+            "opening_mm": 7.583872906383964
+          },
+          "goal": {
+            "method": "cap_rule",
+            "reason": "moved 19.5 mm inward past an end defect",
+            "aim_across_mm": 5.687904679787973,
+            "aim_height_mm": 11.548347004016506,
+            "end_inset_mm": 21.0,
+            "opening_mm": 7.583872906383964
+          }
+        },
+        "requires_ik": true
+      },
+      "4": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": null,
+        "requires_ik": true
+      }
+    }
+  },
+  {
+    "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-060733_scan",
+    "output": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/scan_failure_replay_20261113/20261113-060733_scan",
+    "target_generation_and_yaml_s": 3.624285014986526,
+    "robot_motion_s": 0,
+    "note": "Offline generation/loader checks only; no fresh scan, IK or execution.",
+    "passes": {
+      "1": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": null,
+        "requires_ik": true
+      },
+      "2": {
+        "review_required": true,
+        "reasons": [
+          "P2 start: taught reference not applied; the surface never reaches the bevel face line",
+          "P2 goal: taught reference not applied; the surface never reaches the bevel face line"
+        ],
+        "fill": {
+          "start": {
+            "method": "groove_fallback",
+            "reason": "the surface never reaches the bevel face line",
+            "aim_across_mm": 5.8389849962252764,
+            "aim_height_mm": 5.0,
+            "gap_mm": 4.338984996225276,
+            "target_review_required": "P2 start: taught reference not applied; the surface never reaches the bevel face line",
+            "taught_reference": {
+              "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+              "id": "P2_IJ_20261113_0544",
+              "applied": false,
+              "reason": "P2 start: taught reference not applied; the surface never reaches the bevel face line"
+            }
+          },
+          "goal": {
+            "method": "groove_fallback",
+            "reason": "the surface never reaches the bevel face line",
+            "aim_across_mm": 5.8389849962252764,
+            "aim_height_mm": 5.0,
+            "gap_mm": 4.338984996225276,
+            "target_review_required": "P2 goal: taught reference not applied; the surface never reaches the bevel face line",
+            "taught_reference": {
+              "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+              "id": "P2_IJ_20261113_0544",
+              "applied": false,
+              "reason": "P2 goal: taught reference not applied; the surface never reaches the bevel face line"
+            }
+          }
+        },
+        "cap": null,
+        "requires_ik": true
+      },
+      "3": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": {
+          "start": {
+            "method": "cap_rule",
+            "reason": "moved 7.5 mm inward past an end defect",
+            "aim_across_mm": 5.391197110379307,
+            "aim_height_mm": 9.077092939655342,
+            "end_inset_mm": 9.000000000000002,
+            "opening_mm": 7.188262813839076
+          },
+          "goal": {
+            "method": "cap_rule",
+            "reason": "moved 18.5 mm inward past an end defect",
+            "aim_across_mm": 5.391197110379307,
+            "aim_height_mm": 9.077092939655342,
+            "end_inset_mm": 20.0,
+            "opening_mm": 7.188262813839076
+          }
+        },
+        "requires_ik": true
+      },
+      "4": {
+        "review_required": false,
+        "reasons": [],
+        "fill": null,
+        "cap": null,
+        "requires_ik": true
+      }
+    }
+  }
+]

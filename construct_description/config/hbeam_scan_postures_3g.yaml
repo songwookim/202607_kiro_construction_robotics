@@ -1,0 +1,91 @@
+schema: construct_robot.hbeam_scan_postures/1
+welding_position: 3G
+session_joint: web
+saved: '2026-11-23T16:54:23+09:00'
+teach_time: '2026-11-23T01:52:39'
+plate_normal_measured: false
+sources:
+  teach:
+    path: /home/irs/scan_data/hbeam_session/web/kiro_teach.yaml
+    sha256: 54997a4ae5ac087778d0f2ca81aea86bb07ac67642eb87e91cea17ac3143b4bc
+  cell_reference:
+    path: /home/irs/scan_data/hbeam_session/web/cell_reference_posture.yaml
+    sha256: e7117dc31018e8d5618798b251db992f6106b04cfd013e1eaffcad27d71a003f
+poses:
+  reference:
+    recorded: '2026-11-23T16:54:23+09:00'
+    point_source: current robot posture (GUI)
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.789680963404237
+      - 1.2195262402508724
+      - 2.351216097450218
+      - 0.09964256015673206
+      - -1.9759461085670604
+      - -1.442262328219506
+    moved_with_placement: '2026-11-24T14:05:32+09:00'
+  start:
+    recorded: '2026-11-23T01:52:19'
+    point_source: line centre
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.4713974563447785
+      - 1.557382768806836
+      - 1.7913187438842328
+      - -0.2305116591811411
+      - -1.7504043344738471
+      - -1.531662935235239
+    moved_with_placement: '2026-11-24T14:05:32+09:00'
+  end:
+    recorded: '2026-11-23T01:52:36'
+    point_source: line centre
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.478840052499849
+      - 1.2091639069927929
+      - 2.0567806974040885
+      - -0.22039275580693252
+      - -1.670021158478251
+      - -1.5117499974302424
+    moved_with_placement: '2026-11-24T14:05:32+09:00'
+moved_with_placement:
+  time: '2026-11-24T14:05:32+09:00'
+  dT_base:
+  - - 0.999956357125454
+    - -0.007854795792135466
+    - 0.005058263284503948
+    - -0.024170965693818214
+  - - 0.008129097146085442
+    - 0.9983576818778217
+    - -0.05670852506574058
+    - 0.07672635198855315
+  - - -0.004604522122981202
+    - 0.05674716925632579
+    - 0.9983779630768168
+    - -0.006476016769961013
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  note: 'operator 2026-11-24: moved with the 13:26 H-beam placement'

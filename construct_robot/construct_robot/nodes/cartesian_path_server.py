@@ -7,7 +7,8 @@ import rclpy
 from geometry_msgs.msg import Point, Pose, PoseArray
 from moveit_msgs.action import ExecuteTrajectory
 from moveit_msgs.msg import DisplayTrajectory, RobotState
-from moveit_msgs.srv import GetCartesianPath
+from moveit_msgs.srv import GetCartesianPath, GetPositionFK, GetPositionIK
+from trajectory_msgs.msg import JointTrajectoryPoint
 from rcl_interfaces.srv import GetParameters
 from rclpy.action import ActionClient, ActionServer, CancelResponse, GoalResponse
 from rclpy.callback_groups import ReentrantCallbackGroup
@@ -30,6 +31,7 @@ from construct_robot.core.cartesian_path_common import (
     PLANNING_GROUP_TIPS,
     cartesian_path_length,
     pose_is_valid,
+    resample_uniform_progress,
     retime_trajectory_constant_velocity,
     tcp_progress,
     scale_trajectory_speed,
@@ -38,12 +40,25 @@ from construct_robot.core.cartesian_path_common import (
     tip_link_for_group,
     trajectory_duration_seconds,
 )
-from construct_robot.core.trajectory_limits import limit_trajectory_derivatives
+from construct_robot.core.trajectory_limits import (SERVO_LAG_REALIZED_TOLERANCE, SERVO_LAG_TAU_PER_JOINT_S,
+                                                   SHORT_PATH_MAX_LENGTH_M, SHORT_PATH_START_OFFSET_MAX_M,
+                                                   joint_spline_peaks,
+                                                   limit_trajectory_derivatives, servo_lag_check, servo_lag_lead,
+                                                   MAX_WEAVE_ACCELERATION_FACTOR, smoothstep_knot_path,
+                                                   speed_up_to_duration)
 
 
 PLANNING_TIMEOUT = 30.0
 EXECUTION_TIMEOUT = 120.0
 LINEAR_TCP_RAMP_DURATION_S = 1.0
+
+
+def weave_acceleration_factor(request):
+    """The request's dwell-leg acceleration factor; 0 (unset, older clients) means 1 = joint limits as configured."""
+    factor = float(getattr(request, "weave_acceleration_factor", 0.0) or 1.0)
+    if not math.isfinite(factor) or not 1.0 <= factor <= MAX_WEAVE_ACCELERATION_FACTOR:
+        raise ValueError(f"weave_acceleration_factor must be 0 or 1..{MAX_WEAVE_ACCELERATION_FACTOR:g}")
+    return factor
 
 
 def interpolate_pose(start: Pose, goal: Pose, ratio: float) -> Pose:
@@ -191,6 +206,9 @@ class CartesianPathActionServer(Node):
         # Every complete plan is checked against the requested Cartesian path
         # (see construct_robot.core.path_fidelity); disable only to diagnose.
         self.declare_parameter("path_fidelity_check", True)
+        # dwell (weave) paths: lead the JTC command by the measured RB Servo-J lag so the robot reaches the planned
+        # peaks and holds them: one value or one per joint (joint1..6) [s]; [0.0] = off
+        self.declare_parameter("hold_path_servo_lag_s", list(SERVO_LAG_TAU_PER_JOINT_S))
         self.declare_parameter("path_deviation_limit_mm", PATH_DEVIATION_LIMIT_MM)
         self.declare_parameter("path_orientation_limit_deg", PATH_ORIENTATION_LIMIT_DEG)
         self._approved_plan_lock = threading.Lock()
@@ -217,6 +235,8 @@ class CartesianPathActionServer(Node):
             "/compute_cartesian_path",
             callback_group=callback_group,
         )
+        self._ik_client = self.create_client(GetPositionIK, "/compute_ik", callback_group=callback_group)
+        self._fk_client = self.create_client(GetPositionFK, "/compute_fk", callback_group=callback_group)
         self._execute_client = ActionClient(
             self,
             ExecuteTrajectory,
@@ -231,6 +251,11 @@ class CartesianPathActionServer(Node):
             goal_callback=self.goal_callback,
             cancel_callback=self.cancel_callback,
             callback_group=callback_group,
+        )
+        self._plate_server = ActionServer(
+            self, CartesianPath, "cartesian_path_plate",
+            execute_callback=lambda handle: self.execute_callback(handle, plate_joint_path=True),
+            goal_callback=self.goal_callback, cancel_callback=self.cancel_callback, callback_group=callback_group,
         )
         self.get_logger().info(
             "Cartesian path action server ready "
@@ -331,14 +356,18 @@ class CartesianPathActionServer(Node):
         cached[planning_group] = limits
         return limits
 
-    def _retime_constant_tcp_speed(self, planning_group, trajectory, ramp, target_speed):
+    def _retime_constant_tcp_speed(self, planning_group, trajectory, ramp, target_speed, spacing=0.005):
         """Return the retimed copy, uniform slowdown and actual ramp duration."""
         chain = self._arm_chain(planning_group)
         try:
             candidate = copy.deepcopy(trajectory)
-            progress = tcp_progress(candidate, lambda q: tuple(chain.fk(q)[0]), chain.joint_names)
+            fk_position = lambda q: tuple(chain.fk(q)[0])
+            progress = tcp_progress(candidate, fk_position, chain.joint_names)
+            resample_uniform_progress(candidate, progress, spacing)
+            progress = tcp_progress(candidate, fk_position, chain.joint_names)
             retime_trajectory_constant_velocity(
                 candidate, ramp_duration_s=ramp, progress=progress, target_speed=target_speed,
+                smooth_ramp=True,
             )
             stretch = limit_trajectory_derivatives(candidate, self._joint_motion_limits(planning_group))
         except (ValueError, IndexError) as error:
@@ -398,6 +427,9 @@ class CartesianPathActionServer(Node):
         )
         if response is None:
             raise RuntimeError("MoveIt Cartesian service returned no response")
+        if (response.fraction >= 0.999 and len(response.solution.joint_trajectory.points) < 2
+                and 1e-5 < cartesian_path_length(effective_waypoints) <= SHORT_PATH_MAX_LENGTH_M):
+            self._rebuild_short_path(request, effective_waypoints, response)
         if request.tcp_speed_m_s > 0.0:
             applied_scale, achieved_speed = scale_trajectory_to_tcp_speed(
                 response.solution,
@@ -412,6 +444,7 @@ class CartesianPathActionServer(Node):
             if request.tcp_speed_m_s > 0.0:
                 response.solution, stretch, ramp = self._retime_constant_tcp_speed(
                     request.planning_group, response.solution, ramp, achieved_speed,
+                    request.interpolation_step,
                 )
                 achieved_speed /= stretch
                 applied_scale /= stretch
@@ -482,6 +515,8 @@ class CartesianPathActionServer(Node):
             raise ValueError("Waypoint holds must match poses and be 0..10 s")
         if len(holds) < 2 or holds[0] != 0:
             raise ValueError("Hold paths require two poses and no initial hold")
+        factor = weave_acceleration_factor(request)
+        speedups, slow_legs = [], 0
         combined = None
         offset = 0.0
         state = start_state
@@ -508,6 +543,20 @@ class CartesianPathActionServer(Node):
                 ) from error
             if response.fraction < 0.999 or not response.solution.joint_trajectory.points:
                 raise RuntimeError(f"Capping leg {index} is incomplete; execution inhibited")
+            desired = (cartesian_path_length(leg.waypoints) / request.tcp_speed_m_s
+                       if request.tcp_speed_m_s > 0.0 else 0.0)
+            if desired > 1e-9:      # a zero-length leg (repeated pose) has no speed target
+                if factor > 1.0:
+                    try:
+                        speedup = speed_up_to_duration(response.solution, desired,
+                                                       self._joint_motion_limits(request.planning_group), factor)
+                    except (RuntimeError, ValueError) as error:
+                        speedup = 1.0       # keep the planner's slower, in-limit timing
+                        self.get_logger().warning(f"Weave leg {segment_start}->{index} speed-up skipped: {error}")
+                    if speedup > 1.0:
+                        speedups.append(speedup)
+                if trajectory_duration_seconds(response.solution) > desired * 1.01:
+                    slow_legs += 1
             first_leg = combined is None
             if first_leg:
                 combined = copy.deepcopy(response)
@@ -543,13 +592,159 @@ class CartesianPathActionServer(Node):
             state.is_diff = False
             segment_start = index
             legs += 1
+        legs_finished = time.monotonic()
         self.get_logger().info(
             f"Planned {legs} dwell-to-dwell legs ({len(request.waypoints)} waypoints) in "
-            f"{time.monotonic() - started:.2f} s"
+            f"{legs_finished - started:.2f} s"
+        )
+        if speedups or slow_legs:
+            self.get_logger().warning(
+                f"Weave legs vs requested TCP speed: acceleration factor {factor:g} · "
+                + (f"{len(speedups)} legs shortened x{min(speedups):.3f}..x{max(speedups):.3f} · "
+                   if speedups else "")
+                + f"{slow_legs}/{legs} legs still >1% slower than requested (joint limits)")
+        self._lead_servo_lag(combined, request.planning_group)
+        self.get_logger().info(
+            f"Dwell path preparation: legs={legs_finished - started:.3f} s, "
+            f"servo lead/check={time.monotonic() - legs_finished:.3f} s, "
+            f"total={time.monotonic() - started:.3f} s (planning only; no robot motion)"
         )
         if publish:
             self.publish_trajectories(combined.start_state, [combined.solution])
         return combined
+
+    def _rebuild_short_path(self, request, waypoints, response):
+        """A short complete path MoveIt returned as one point at t = 0 (its time parameterization drops joint motion
+        below ~1 mrad; 2026-11-08 14:13 a 1.4 mm weave leg): IK every waypoint (collision-checked, seeded from the
+        previous knot), a smoothstep along the knots by Cartesian length at the requested TCP speed (or 10 mm/s),
+        stretched only as the joint velocity / acceleration limits need (as MoveIt's own time-optimal legs; 14:28:
+        the jerk limit stretched a 1.4 mm leg 39x - a 2.3 s stop at the weld start). The caller's path-fidelity check
+        verifies the TCP path as for any plan."""
+        trajectory = response.solution.joint_trajectory
+        names = list(trajectory.joint_names)
+        state = response.start_state.joint_state
+        by_name = dict(zip(state.name, state.position))
+        if not names or any(n not in by_name for n in names):
+            raise RuntimeError("short path: the start state lacks the planning joints")
+        if not self._ik_client.wait_for_service(timeout_sec=2.0):
+            raise RuntimeError("short path: /compute_ik unavailable")
+        knots = [[float(by_name[n]) for n in names]]
+        lengths = [0.0]
+        for index, pose in enumerate(waypoints):
+            ik = GetPositionIK.Request()
+            ik.ik_request.group_name = request.planning_group
+            ik.ik_request.robot_state = copy.deepcopy(response.start_state)
+            ik.ik_request.robot_state.joint_state.name = list(names)
+            ik.ik_request.robot_state.joint_state.position = list(knots[-1])
+            ik.ik_request.robot_state.is_diff = True
+            ik.ik_request.ik_link_name = tip_link_for_group(request.planning_group)
+            ik.ik_request.pose_stamped.header.frame_id = self.get_parameter("planning_frame").value
+            ik.ik_request.pose_stamped.pose = copy.deepcopy(pose)
+            ik.ik_request.avoid_collisions = True
+            ik.ik_request.timeout.nanosec = 500_000_000
+            result = self._wait_for_future(self._ik_client.call_async(ik), PLANNING_TIMEOUT, "short path IK")
+            if result is None or result.error_code.val != 1:
+                raise RuntimeError(f"short path: IK failed at waypoint {index} "
+                                   f"({None if result is None else result.error_code.val})")
+            solved = dict(zip(result.solution.joint_state.name, result.solution.joint_state.position))
+            q = [float(solved[n]) + 2 * math.pi * round((knots[-1][j] - float(solved[n])) / (2 * math.pi))
+                 for j, n in enumerate(names)]
+            if max(abs(a - b) for a, b in zip(q, knots[-1])) > 0.05:
+                raise RuntimeError(f"short path: IK jumps {max(abs(a - b) for a, b in zip(q, knots[-1])):.3f} rad "
+                                   f"at waypoint {index}")
+            step = cartesian_path_length([waypoints[index - 1], pose]) if index else 0.0
+            if index == 0:
+                # a leg's first waypoint is normally the start state itself; after the start-touch smooth stop the
+                # robot can sit a fraction of a mm off it (19:33: 0.2 mm, the wrist > 1 mrad) - then, as MoveIt
+                # plans start -> every waypoint, that offset is the leg's first step
+                if max(abs(a - b) for a, b in zip(q, knots[0])) <= 1e-3:
+                    continue
+                step = self._start_offset_m(request, response.start_state, pose)
+                if step > SHORT_PATH_START_OFFSET_MAX_M:
+                    raise RuntimeError(f"short path: the start state is {step * 1e3:.2f} mm off the first waypoint "
+                                       f"(limit {SHORT_PATH_START_OFFSET_MAX_M * 1e3:.1f} mm)")
+            if step > 1e-9:
+                knots.append(q)
+                lengths.append(lengths[-1] + step)
+        if len(knots) < 2:
+            raise RuntimeError("short path: no motion after the start")
+        speed = request.tcp_speed_m_s if request.tcp_speed_m_s > 0.0 else 0.010
+        limits = self._joint_motion_limits(request.planning_group)
+        nominal = lengths[-1] / speed
+        times, positions, velocities, accelerations = smoothstep_knot_path(
+            knots, lengths, nominal, limits=[limits[n] for n in names])
+        template = trajectory.points[0] if trajectory.points else JointTrajectoryPoint()
+        points = []
+        for t, p, v, a in zip(times, positions, velocities, accelerations):
+            point = copy.deepcopy(template)
+            point.positions, point.velocities = [float(x) for x in p], [float(x) for x in v]
+            point.accelerations, point.effort = [float(x) for x in a], []
+            point.time_from_start.sec, point.time_from_start.nanosec = divmod(int(round(t * 1e9)), 1_000_000_000)
+            points.append(point)
+        trajectory.points = points
+        stretch = float(times[-1]) / nominal
+        self.get_logger().warning(
+            f"Short path ({lengths[-1] * 1e3:.3f} mm, {len(waypoints)} waypoints) came back as one point from MoveIt; "
+            f"rebuilt from IK knots (smooth spline) over {trajectory_duration_seconds(response.solution):.3f} s "
+            f"(velocity / acceleration limit stretch {stretch:.3f})")
+
+    def _start_offset_m(self, request, start_state, pose):
+        """TCP distance [m] between a start state (FK on move_group) and a waypoint pose."""
+        if not self._fk_client.wait_for_service(timeout_sec=2.0):
+            raise RuntimeError("short path: /compute_fk unavailable")
+        fk = GetPositionFK.Request()
+        fk.header.frame_id = self.get_parameter("planning_frame").value
+        fk.fk_link_names = [tip_link_for_group(request.planning_group)]
+        fk.robot_state = copy.deepcopy(start_state)
+        result = self._wait_for_future(self._fk_client.call_async(fk), PLANNING_TIMEOUT, "short path FK")
+        if result is None or result.error_code.val != 1 or not result.pose_stamped:
+            raise RuntimeError("short path: FK of the start state failed")
+        return cartesian_path_length([result.pose_stamped[0].pose, pose])
+
+    def _lead_servo_lag(self, plan, planning_group):
+        """Lead a dwell path's command by the RB Servo-J lag (preview and execution use this same trajectory).
+
+        The planned trajectory is time-optimal (its accelerations sit on the limits), so the leading command itself
+        always shows larger accelerations than the planned one - that is the point: the Servo-J lag filters them
+        back. The gate is therefore on the motion the robot makes of the command (first-order lag tau at 125 Hz):
+        its velocity / acceleration within the joint limits or the planned trajectory's own peaks, whichever is
+        higher (SERVO_LAG_REALIZED_TOLERANCE for the discretization; 13:30: the planned weave itself showed ~0.7
+        rad/s^2 on joint 1 against the 0.5 limit at 8 ms),
+        the command's velocity within the limits, and the tracking error smaller than without the lead; otherwise
+        the uncompensated plan is kept (2026-11-08 12:53: the old command-side jerk gate skipped every weave)."""
+        tau = [float(v) for v in self.get_parameter("hold_path_servo_lag_s").value]
+        if not tau or max(tau) <= 0.0:
+            return
+        label = (f"{tau[0] * 1e3:.0f} ms" if len(set(tau)) == 1
+                 else "(" + "/".join(f"{v * 1e3:.0f}" for v in tau) + ") ms")
+        candidate = copy.deepcopy(plan.solution)
+        try:
+            change = servo_lag_lead(candidate, tau)
+            limits = self._joint_motion_limits(planning_group)
+            command = joint_spline_peaks(candidate)
+            check = servo_lag_check(plan.solution, candidate, tau)
+        except (RuntimeError, ValueError) as error:
+            self.get_logger().warning(f"Servo-lag lead {label} skipped: {error}")
+            return
+        over = [f"command {name} velocity" for name, values in command.items()
+                if values["velocity"] > limits.get(name, {}).get("velocity", float("inf")) * (1.0 + 1e-6)]
+        for name, values in check["realized"].items():
+            for d in ("velocity", "acceleration"):
+                # the bound: the joint limit, or the planned trajectory's own peak (same 8 ms evaluation) when that
+                # is higher - the robot may follow the plan, not move harder than it
+                bound = max(limits.get(name, {}).get(d, float("inf")), check["planned"][name][d])
+                if values[d] > bound * (1.0 + SERVO_LAG_REALIZED_TOLERANCE):
+                    over.append(f"robot {name} {d} {values[d]:.3f} > {bound:.3f} (limit "
+                                f"{limits.get(name, {}).get(d, float('inf')):.3f}, planned {check['planned'][name][d]:.3f})")
+        if check["error_lead_rad"] >= check["error_raw_rad"]:
+            over.append(f"no tracking gain ({check['error_lead_rad'] * 1e3:.2f} >= {check['error_raw_rad'] * 1e3:.2f} mrad)")
+        if over:
+            self.get_logger().warning(f"Servo-lag lead {label} skipped: {', '.join(over)}")
+            return
+        plan.solution = candidate
+        self.get_logger().info(
+            f"Servo-lag lead {label} applied to the dwell path (max joint lead {change * 1e3:.2f} mrad; "
+            f"modelled tracking error {check['error_raw_rad'] * 1e3:.2f} -> {check['error_lead_rad'] * 1e3:.2f} mrad)")
 
     def publish_trajectories(self, start_state, trajectories):
         display = DisplayTrajectory()
@@ -583,6 +778,7 @@ class CartesianPathActionServer(Node):
             tuple(request.waypoint_hold_s),
             tuple(pose_values),
             tuple(request.start_joint_positions),
+            weave_acceleration_factor(request),
         )
 
     def _requested_start_state(self, request):
@@ -688,15 +884,17 @@ class CartesianPathActionServer(Node):
                 )
         return CancelResponse.ACCEPT
 
-    def execute_callback(self, goal_handle):
+    def execute_callback(self, goal_handle, *, plate_joint_path=False):
         key = bytes(goal_handle.goal_id.uuid)
         try:
+            if plate_joint_path:
+                return self._execute_callback(goal_handle, plate_joint_path=True)
             return self._execute_callback(goal_handle)
         finally:
             with self._execute_handle_lock:
                 self._canceled_execute_goals.discard(key)
 
-    def _execute_callback(self, goal_handle):
+    def _execute_callback(self, goal_handle, *, plate_joint_path=False):
         request = goal_handle.request
         result = CartesianPath.Result()
         received = time.monotonic()
@@ -708,7 +906,13 @@ class CartesianPathActionServer(Node):
             )
 
         moveit_plan = None
-        if self.get_parameter("use_moveit").value:
+        use_moveit = self.get_parameter("use_moveit").value
+        if plate_joint_path and not use_moveit:
+            goal_handle.abort()
+            result.success = False
+            result.message = "평판 관절 연속성 검사는 MoveIt 계획이 필요합니다."
+            return result
+        if use_moveit:
             try:
                 if request.reuse_approved_plan:
                     moveit_plan = self.approved_plan(request)
@@ -717,7 +921,8 @@ class CartesianPathActionServer(Node):
                     )
                 else:
                     moveit_plan = self.plan_with_moveit(
-                        request, start_state=self._requested_start_state(request))
+                        request, start_state=self._requested_start_state(request),
+                        **({"publish": False} if plate_joint_path else {}))
                 if moveit_plan.fraction < 0.999:
                     goal_handle.abort()
                     result.success = False
@@ -727,6 +932,13 @@ class CartesianPathActionServer(Node):
                     )
                     result.final_pose = request.waypoints[-1]
                     return result
+                if plate_joint_path:
+                    from construct_robot.core.plate_motion import check_plate_joint_path
+
+                    trajectory = moveit_plan.solution.joint_trajectory
+                    check_plate_joint_path(trajectory.joint_names, [p.positions for p in trajectory.points])
+                    if not approved_execute:
+                        self.publish_trajectories(moveit_plan.start_state, [moveit_plan.solution])
                 if not request.execute_requested:
                     self.approve_plan(request, moveit_plan)
             except (RuntimeError, ValueError) as error:

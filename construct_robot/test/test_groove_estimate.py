@@ -108,3 +108,26 @@ def test_qc_compares_against_the_specimen_design():
     rows = {r["name"]: r for r in groove_qc(estimate_groove(P, fi, o))}
     assert rows["weld_length_mm"]["ok"] is False and rows["weld_length_mm"]["diff"] == pytest.approx(-10.0, abs=1.0)
     assert rows["groove_depth_mm"]["ok"] and rows["bevel_angle_deg"]["ok"]
+
+
+def test_known_specimen_length_moves_both_ends_out_alike():
+    """2026-11-06: the scan read the 200 mm root line as 198.7 mm (each plate end ~0.65 mm inward)."""
+    import numpy as np
+    from construct_robot.core.groove_estimate import fit_ends_to_length
+    u = np.array([0.0, -1.0, 0.0])
+    S, E = np.array([0.0, -1.55, 0.57]), np.array([0.0, -1.7487, 0.57])
+    g = {"u": u, "S": S, "E": E, "corner1_S": S, "corner1_E": E, "length_mm": 198.7}
+    out = fit_ends_to_length(g, 200.0)
+    assert out["length_mm"] == 200.0 and out["length_scanned_mm"] == 198.7
+    assert out["end_correction_mm"] == pytest.approx(0.65)
+    np.testing.assert_allclose(out["corner1_S"], S - 0.00065 * u)
+    np.testing.assert_allclose(out["corner1_E"], E + 0.00065 * u)
+    np.testing.assert_allclose(np.linalg.norm(out["corner1_E"] - out["corner1_S"]), 0.2, atol=1e-6)
+    far = fit_ends_to_length(dict(g, length_mm=190.0), 200.0)        # a plate end was not read: not "corrected"
+    assert far["end_correction_mm"] == 0.0 and far["length_mm"] == 190.0
+
+
+@pytest.mark.parametrize("scanned,length", [(198.7, 200.0), (201.5, 200.0), (378.4, 380.0), (381.0, 380.0)])
+def test_the_specimen_length_is_recognised_from_the_scan(scanned, length):
+    from construct_robot.application.kiro_estimate import specimen_length_for
+    assert specimen_length_for(scanned, {"weld_length_mm": 200.0}) == length

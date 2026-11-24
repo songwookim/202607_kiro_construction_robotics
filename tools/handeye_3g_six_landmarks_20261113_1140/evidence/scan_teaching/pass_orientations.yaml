@@ -1,0 +1,98 @@
+format_version: 1
+frame: World
+tcp_frame: right_manipulator_ee_point
+note: only the orientation is used; joint_state = IK seed; seam_frame = the scanned
+  specimen the orientation belongs to (it turns with the specimen; 2026-11-06 the
+  current P1/P3/P4 and P2 defaults on scan 20261106-132705_scan)
+passes:
+  1:
+    orientation_xyzw: &id002
+      x: 0.7079236105113451
+      y: -0.6709569647015868
+      z: 0.15010028452010032
+      w: 0.16165029472908413
+    captured_at_m: &id003
+      x: 0.0008287687075681262
+      y: -1.742307870917224
+      z: 0.586949519037516
+    joint_state: &id004
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.016576837990194
+      - 1.2134661549012968
+      - 1.6716859236348045
+      - 3.4871295492281953
+      - 0.7234656198783559
+      - 1.432973479325552
+    captured_for: &id005
+    - 1
+    - 3
+    - 4
+    source: I/J root truth attitude 2026-11-05 (weld_start saved_q from the GUI log;
+      the 1G hand-eye fix was made with it)
+    saved: '2026-11-06T09:19:58'
+    seam_frame: &id001
+      u:
+      - -0.008424355894432176
+      - -0.9999299324683254
+      - 0.00831627210077588
+      n:
+      - -0.017172789514439832
+      - 0.00846001056470698
+      - 0.9998167449695659
+      scan: 20261106-132705_scan
+  2:
+    orientation_xyzw:
+      x: -0.6614912109671243
+      y: 0.6828406231471064
+      z: -0.256169819003496
+      w: -0.17474291122971214
+    captured_at_m:
+      x: -0.021108025429487157
+      y: -1.726679459118119
+      z: 0.5841617297439481
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.043235080501888
+      - 1.2537255605741882
+      - 1.9799857019633913
+      - 3.402498550843221
+      - 1.2364606867013679
+      - 1.7273345388247732
+    captured_for:
+    - 2
+    source: "keyboard O capture 2026-10-14T23:08:41 (Scan tab, saved as P2 start reference;\
+      \ joints = earlier seed) \xB7 IK seed = P2 goal correct capture joints (ts 1791996666)"
+    saved: '2026-10-14T23:59:09'
+    seam_frame: *id001
+  3:
+    orientation_xyzw: *id002
+    captured_at_m: *id003
+    joint_state: *id004
+    captured_for: *id005
+    source: I/J root truth attitude 2026-11-05 (weld_start saved_q from the GUI log;
+      the 1G hand-eye fix was made with it)
+    saved: '2026-11-06T09:19:58'
+    seam_frame: *id001
+  4:
+    orientation_xyzw: *id002
+    captured_at_m: *id003
+    joint_state: *id004
+    captured_for: *id005
+    source: I/J root truth attitude 2026-11-05 (weld_start saved_q from the GUI log;
+      the 1G hand-eye fix was made with it)
+    saved: '2026-11-06T09:19:58'
+    seam_frame: *id001

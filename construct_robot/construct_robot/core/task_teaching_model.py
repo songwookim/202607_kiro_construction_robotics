@@ -77,3 +77,25 @@ def cleaner_output_step(name):
         if not math.isfinite(duration) or not 0 < duration <= 30:
             raise ValueError("Pulse duration must be 0..30 seconds")
     return int(channel[2:]), value
+
+
+# Operator 2026-11-12: a second J pressed 16 s after the first, with the torch already pulled back 14.4 mm, overwrote
+# the cap's weld goal and the cap ran away from the plate. A repeat I/J capture within this window that moves the
+# reference by more than this distance asks first.
+RECAPTURE_CONFIRM_WINDOW_S = 60.0
+RECAPTURE_CONFIRM_DISTANCE_M = 0.003
+
+
+def recapture_needs_confirmation(previous, now_s, position_m,
+                                 window_s=RECAPTURE_CONFIRM_WINDOW_S, distance_m=RECAPTURE_CONFIRM_DISTANCE_M):
+    """Displacement (m, per axis) of a repeat I/J capture that must be confirmed, else None.
+
+    ``previous``: (capture time s, (x, y, z) m) of the same key's last capture, or None.
+    """
+    if previous is None:
+        return None
+    when, xyz = previous
+    if not 0.0 <= now_s - when <= window_s:
+        return None
+    delta = tuple(float(a) - float(b) for a, b in zip(position_m, xyz))
+    return delta if math.sqrt(sum(v * v for v in delta)) > distance_m else None

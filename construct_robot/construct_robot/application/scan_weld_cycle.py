@@ -13,11 +13,15 @@ from pathlib import Path
 import yaml
 
 from construct_robot.application.weld_sequence_builder import build_weld_scenario
-from construct_robot.application.scan_start_touch import configure_start_touch
+from construct_robot.application.scan_start_touch import (
+    CENTRE_PROBE_CLEARANCE_M, MAX_CENTRE_PROBE_OFFSET_M, configure_start_touch,
+)
 from construct_robot.core.precision_sensing_inspection import finite_values, seam_tilt_deg, MAX_1G_SEAM_TILT_DEG
 from construct_robot.core.scan_reference import plate_weave_direction, tcp_from_aim
 from construct_robot.core.sequence_model import validate_managed_weld_sequence
 from construct_robot.core.weld_config import validate_digital_weld_settings
+
+ROOT_PASS = 1   # the root pass touches the groove bottom at the scanned groove centre
 
 
 CYCLE_ID = "scan_four_pass_clean_v1"
@@ -26,7 +30,7 @@ NO_SCAN_CYCLE_ID = "scan_four_pass_saved_v1"
 LOCAL_1G = "local_1g"        # scan source: KIRO local 1G scan (C -> D -> C) + offline estimate + correction
 PASS_PROFILES = ((190, 24.5, 5.0), (230, 26.5, 7.0),
                  (230, 26.5, 7.0), (220, 26.0, 5.0))
-PASS4_WEAVE = dict(weave_pattern="sine", weave_amplitude_mm=4.0, weave_pitch_mm=4.0,
+PASS4_WEAVE = dict(weave_pattern="sine", weave_amplitude_mm=5.5, weave_pitch_mm=4.0,       # amplitude: operator 2026-11-11, the 1G cap weave of 10-23 evening..10-29 (±5.5 / 4.0)
                    weave_left_dwell_s=0.2, weave_right_dwell_s=0.2)
 
 
@@ -298,6 +302,43 @@ def local_pass_input(scenario, targets, number):
     )
 
 
+def _pass_steps(row, scan_source, inspection=None, run_dir=None, local_row=None):
+    """The executable steps of one scan_weld_pass row (local_row = its four_pass_targets row, if local)."""
+    k = row["scan_cycle_pass"]
+    scenario = copy.deepcopy(row["scenario"])
+    if local_row is not None:
+        scenario = local_pass_input(scenario, local_row, k)
+    elif inspection is not None:
+        scenario = measured_pass_input(scenario, inspection, run_dir, k)
+    steps = build_weld_scenario(scenario, row["motion"], base_slot=1,
+                                scenario_id=f"scan_cycle_pass_{k}").steps
+    if row.get("start_touch_probe"):
+        policy = dict(row["start_touch_probe"])
+        offset = (local_row.get("start_touch_centre_offset_m")
+                  if local_row is not None and k == ROOT_PASS else None)
+        if offset is not None:
+            # root pass: touch the flat groove bottom at the scanned groove centre, starting a little above it
+            if math.hypot(offset[0], offset[1]) > MAX_CENTRE_PROBE_OFFSET_M:
+                raise ValueError(f"pass {k}: groove centre is {math.hypot(offset[0], offset[1]) * 1e3:.1f} mm "
+                                 "from the START aim; check the scan before welding")
+            policy.update(lateral_offset_m=[float(v) for v in offset],
+                          approach_clearance_m=CENTRE_PROBE_CLEARANCE_M)
+        configure_start_touch(steps, policy)
+    for step in steps:
+        if step["type"] == "named_pose":
+            step["resolve_target_tcp_ik"] = True
+        step.update(scan_cycle_phase="weld", scan_cycle_pass=k)
+        weaving = row.get("weld_weave_enabled", k == 4)
+        if weaving and scan_source.get("source") in (LOCAL_1G, "saved_scan"):
+            geometry = (local_row.get("weave_geometry") or {}) if local_row is not None else {}
+            step["weld_weave_reference"] = "scan_plate_plane"
+            step["weld_plate_normal_world"] = geometry.get("normal_world", scan_source.get("plate_normal_world"))
+        elif weaving and inspection is not None:
+            step["weld_weave_reference"] = "scan_plate_plane"
+            step["weld_plate_normal_world"] = inspection.sections["frame"]["n"]
+    return steps
+
+
 def expand_scan_weld_cycle(rows, inspection=None, local=None):
     """Plan uses frozen teaching; Execute requires the fresh action inspection (Hongik server) or the local scan's
     targets (local = {"scan_dir", "targets": {k: four_pass_targets row}})."""
@@ -305,36 +346,24 @@ def expand_scan_weld_cycle(rows, inspection=None, local=None):
     run_dir = result_run_dir(inspection) if inspection is not None else None
     if local is not None:
         run_dir = Path(local["scan_dir"])
+    pass_rows = {row["scan_cycle_pass"]: row for row in rows if row["type"] == "scan_weld_pass"}
     expanded = []
     for row in rows[1:]:
         if row["type"] == "scan_weld_pass":
             k = row["scan_cycle_pass"]
-            scenario = copy.deepcopy(row["scenario"])
-            if local is not None:
-                scenario = local_pass_input(scenario, local["targets"][k], k)
-            elif inspection is not None:
-                scenario = measured_pass_input(scenario, inspection, run_dir, k)
-            steps = build_weld_scenario(scenario, row["motion"], base_slot=1,
-                                        scenario_id=f"scan_cycle_pass_{k}").steps
-            if row.get("start_touch_probe"):
-                configure_start_touch(steps, row["start_touch_probe"])
-            for step in steps:
-                if step["type"] == "named_pose":
-                    step["resolve_target_tcp_ik"] = True
-                step.update(scan_cycle_phase="weld", scan_cycle_pass=k)
-                weaving = row.get("weld_weave_enabled", k == 4)
-                if weaving and rows[0]["scan"].get("source") in (LOCAL_1G, "saved_scan"):
-                    geometry = (local["targets"][k].get("weave_geometry") or {}) if local is not None else {}
-                    step["weld_weave_reference"] = "scan_plate_plane"
-                    step["weld_plate_normal_world"] = geometry.get("normal_world", rows[0]["scan"].get("plate_normal_world"))
-                elif weaving and inspection is not None:
-                    step["weld_weave_reference"] = "scan_plate_plane"
-                    step["weld_plate_normal_world"] = inspection.sections["frame"]["n"]
+            steps = _pass_steps(row, rows[0]["scan"], inspection, run_dir,
+                                local["targets"][k] if local is not None else None)
         else:
             steps = [copy.deepcopy(row)]
             if row["type"] == "hongik_post_weld_scan":
+                k = row["scan_cycle_pass"]
                 steps[0]["scan"] = dict(row["scan"], run_dir=str(run_dir or ""),
-                                         after_pass=row["scan_cycle_pass"], dry_run=False)
+                                         after_pass=k, dry_run=False)
+                if local is not None and k + 1 in pass_rows:
+                    # the next pass's targets follow this rescan (apply_rescan_update)
+                    steps[0]["next_pass"] = dict(pass_number=k + 1, row=pass_rows[k + 1],
+                                                 targets=local["targets"][k + 1], reference_scan=str(run_dir),
+                                                 scan_source=rows[0]["scan"])
         # Retain only intentional parallelism *within* each generated template.
         # Cleaner rows are already globally ordered, so each keeps its own slot.
         slot_map = {}
@@ -348,3 +377,29 @@ def expand_scan_weld_cycle(rows, inspection=None, local=None):
             expanded.append(step)
     validate_managed_weld_sequence(expanded, require_complete=True)
     return expanded
+
+
+RUNTIME_KEYS = ("parallel_slot", "scan_weld_cycle_id", "scan_cycle_run_dir", "execution_conditions")
+
+
+def apply_rescan_update(steps, scan_step):
+    """Rebuild the next pass's steps in place from scan_step["rescan_update"] (its new four_pass_targets row).
+    The step list keeps its length, order, slots and log fields; returns the number of steps replaced."""
+    update, info = scan_step.get("rescan_update"), scan_step.get("next_pass")
+    if not update or not info:
+        return 0
+    k = info["pass_number"]
+    current = [s for s in steps if s.get("scan_cycle_phase") == "weld" and s.get("scan_cycle_pass") == k]
+    fresh = _pass_steps(info["row"], info["scan_source"], local_row=update)
+    shape = [(s["type"], s.get("weld_scenario_stage"), s.get("parallel_slot")) for s in fresh]
+    if [(s["type"], s.get("weld_scenario_stage")) for s in current] != [x[:2] for x in shape]:
+        raise ValueError(f"pass {k}: the rebuilt steps differ in structure; keeping the initial-scan targets")
+    base = current[0]["parallel_slot"] - fresh[0]["parallel_slot"]
+    for old, new in zip(current, fresh):
+        if old["parallel_slot"] - new["parallel_slot"] != base:
+            raise ValueError(f"pass {k}: the rebuilt steps use other slots; keeping the initial-scan targets")
+    for old, new in zip(current, fresh):
+        kept = {key: old[key] for key in RUNTIME_KEYS if key in old}
+        old.clear()
+        old.update(new, **kept)
+    return len(current)

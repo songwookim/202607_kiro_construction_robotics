@@ -1,0 +1,24 @@
+KIRO estimate: 2057405 points, 3617 profiles - specimen 10T bevel 30 deg gap 5.0 length 200 mm (/home/irs/ros2_ws/src/hongik_kiro_delivery_2026-10-14_ec00145/bundle_2026-10-14_kiro-1g-next_ec00145/hongik_fine_sensing_ec00145/hongik_fine_sensing/scan_l0/scan_l0/jobs/groove_10T_1G.yaml) - fitting the groove...
+bevel plate outer edge: 150.28 mm from the root line (+0.03 deg, rms 0.19) - the reference once beads cover the opening
+specimen model: opening 11.28 mm (root gap 5.51) from [1420, 1502] edge profiles (rms 0.08 / 0.09 mm, 100 % of the seam), bevel side right (groove wall), seam 1.04 deg off the scan line
+groove interior check: model - interior root corner (along, across, normal) S [0.0, -0.18, -0.15] E [0.03, 0.01, -0.04] mm
+specimen: the 200 mm groove (scanned root line 198.1 mm)
+groove: 1420 sections, bevel side right, scan line 1.0 deg off the seam
+root line straightness: 0.26 mm off a straight line (lateral 0.26, height 0.00)
+  weld_length_mm: 198.14 (design 200.0 +/- 1.0) OUT OF TOLERANCE
+  root_gap_mm: 5.51 (design 5.0 +/- 0.5) OUT OF TOLERANCE
+  groove_depth_mm: 10.00 (design 10.0 +/- 0.5) OK
+  bevel_angle_deg: 30.00 (design 30.0 +/- 2.0) OK
+seam length 198.14 mm scanned -> 200.00 mm (each end +0.93 mm along the seam)
+OSError: [Errno 28] No space left on device
+
+During handling of the above exception, another exception occurred:
+
+Traceback (most recent call last):
+  File "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/fit_and_replay.py", line 93, in <module>
+    ke.run_kiro_estimate(baseline, weld_direction="S->E", calib_path=base_path, log=lambda s: print(s, flush=True))
+  File "/home/irs/ros2_ws/src/construct_robot_ros2/construct_robot/construct_robot/application/kiro_estimate.py", line 328, in run_kiro_estimate
+    (out / "kiro" / f"pass_{k}.yaml").write_text(yaml.safe_dump({"pass": k, **poses}, sort_keys=False))
+  File "/usr/lib/python3.10/pathlib.py", line 1154, in write_text
+    with self.open(mode='w', encoding=encoding, errors=errors, newline=newline) as f:
+OSError: [Errno 28] No space left on device

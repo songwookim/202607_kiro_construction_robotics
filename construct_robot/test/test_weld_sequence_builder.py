@@ -2,6 +2,7 @@
 
 import ast
 import copy
+import math
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -43,9 +44,9 @@ def stored(p, group="right_manipulator"):
 
 def teaching():
     return {
-        "weld_start_wait": stored(pose(0.50, 0.20, 0.30)),
+        "weld_start_wait": stored(pose(0.50, 0.25, 0.15)),
         "weld_start": stored(pose(0.50, 0.25, 0.10)),
-        "weld_goal_wait": stored(pose(0.70, 0.20, 0.30)),
+        "weld_goal_wait": stored(pose(0.70, 0.25, 0.15)),
         "weld_end": stored(pose(0.70, 0.25, 0.10)),
         "weld_finish": stored(pose(0.75, 0.10, 0.40)),
     }
@@ -281,9 +282,10 @@ def test_gui_build_delegates_and_updates_sequence_model(traverse_enabled):
         scan_cycle_traverse_enabled=traverse_enabled,
         corner_touch_count=5, weld_lead_in_mm=0.0, weld_lead_out_mm=0.0,
         weld_safe_approach_mm=20.0, weld_pre_start_lead_mm=0.0,
-        weld_arc_off_delay_ms=120.0, weld_tcp_speed_mm_s=6.0,
+        weld_arc_off_delay_ms=120.0, weld_arc_on_delay_s=0.0, weld_tcp_speed_mm_s=6.0,
         weld_weave_enabled=False, weave_pattern="sine", weave_amplitude_mm=2.0,
         weave_pitch_mm=4.0, weave_left_dwell_s=0.0, weave_right_dwell_s=0.0,
+        weave_start_side="left",
         weave_axis="tool_y", weld_approach_mode="corner_geometry", show_path=True,
         sequence_parallel_slot=1, velocity_percent=35.0, speed_mode="scale",
         tcp_speed_mm_s=12.0, interpolation_step_mm=2.0,
@@ -385,3 +387,81 @@ def test_a_held_cleaner_output_needs_its_off():
     from construct_robot.application.weld_sequence_builder import build_cleaner_sequence_steps
     with pytest.raises(ValueError, match="later DO7:OFF"):
         build_cleaner_sequence_steps("/x", ["DO7:ON", "WIRE_FORWARD:0.5"], 30.0, Mock())
+
+
+@pytest.mark.parametrize("approach_mode", ["corner_geometry", "taught_wait"])
+def test_arc_on_delay_inserts_a_sleep_right_before_arc_on(approach_mode):
+    plain = dict(custom_hot_start_enabled=False, software_crater_enabled=False)
+    steps = build_weld_scenario(
+        scenario(settings=plain, arc_on_delay_s=0.75, approach_mode=approach_mode),
+        MOTION, scenario_id="weld-d",
+    ).steps
+    index = next(i for i, s in enumerate(steps) if s.get("weld_scenario_stage") == "arc_on")
+    assert steps[index - 1]["type"] == "sleep" and steps[index - 1]["seconds"] == 0.75
+    assert steps[index - 2]["weld_scenario_stage"] == "touch_output_off"
+    assert validate_managed_weld_sequence(steps, require_complete=True)
+
+
+def test_arc_on_delay_is_bounded():
+    with pytest.raises(ValueError, match="ARC ON delay"):
+        build_weld_scenario(scenario(arc_on_delay_s=11.0), MOTION, scenario_id="weld-e")
+
+
+def test_weave_first_side_reaches_the_executed_path_and_survives_a_motion_edit():
+    from construct_robot.core.sequence_model import update_weld_scenario_motion_values
+    built = {}
+    for side in ("left", "right"):
+        result = build_weld_scenario(
+            scenario(weave_enabled=True, weave_left_dwell_s=0.2, weave_right_dwell_s=0.1,
+                     weave_start_side=side),
+            MOTION, scenario_id=f"weld-{side}",
+        )
+        index, motion = next((i, step) for i, step in enumerate(result.steps)
+                             if step["weld_scenario_stage"] == "weld_motion")
+        assert motion["weld_weave_start_side"] == side
+        assert result.path.preview[-len(result.path.usable_weld_points):] == result.path.usable_weld_points
+        edited = update_weld_scenario_motion_values(
+            result.steps, index, tcp_speed_mm_s=motion["weld_tcp_speed_mm_s"],
+            lead_in_mm=motion["lead_in_mm"], lead_out_mm=motion["lead_out_mm"])
+        # editing the row rebuilds the weave; it must keep the chosen side
+        assert edited[index]["usable_weld_points"] == result.path.usable_weld_points
+        assert edited[index]["waypoint_hold_s"] == motion["waypoint_hold_s"]
+        built[side] = result.path
+    left, right = built["left"], built["right"]
+    assert left.weave_cycles == right.weave_cycles
+    # mirror images about the same seam centreline: each midpoint lies on start→goal,
+    # and the first peak is on the other side
+    start, goal = left.usable_weld_points[0].position, left.usable_weld_points[-1].position
+    axis = [getattr(goal, k) - getattr(start, k) for k in "xyz"]
+    norm = math.sqrt(sum(v * v for v in axis))
+    for a, b in zip(left.usable_weld_points, right.usable_weld_points):
+        mid = [(getattr(a.position, k) + getattr(b.position, k)) / 2 - getattr(start, k) for k in "xyz"]
+        along = sum(m * v for m, v in zip(mid, axis)) / norm
+        assert math.sqrt(max(0.0, sum(m * m for m in mid) - along * along)) < 1e-7
+    off = [getattr(left.usable_weld_points[3].position, k) - getattr(right.usable_weld_points[3].position, k)
+           for k in "xyz"]
+    assert math.sqrt(sum(v * v for v in off)) == pytest.approx(2 * 0.001 * scenario().weave_amplitude_mm, rel=1e-6)
+    # the left dwell (0.2 s) is reached first on "left", the right dwell (0.1 s) first on "right"
+    assert left.weave_holds[3] == 0.2 and right.weave_holds[3] == 0.1
+
+def test_weave_first_side_is_validated():
+    with pytest.raises(ValueError, match="first side"):
+        build_weld_scenario(scenario(weave_enabled=True, weave_start_side="up"), MOTION, scenario_id="weld-x")
+
+
+def test_weave_acceleration_factor_is_stamped_only_on_weave_motion():
+    def motion_of(**kwargs):
+        result = build_weld_scenario(scenario(**kwargs), MOTION, scenario_id="weld-f")
+        return next(step for step in result.steps if step["weld_scenario_stage"] == "weld_motion")
+    assert motion_of(weave_enabled=True)["weave_acceleration_factor"] == 1.0      # default: 1G behaviour
+    assert motion_of(weave_enabled=True, weave_acceleration_factor=2.0)["weave_acceleration_factor"] == 2.0
+    assert motion_of(weave_enabled=False, weave_acceleration_factor=2.0)["weave_acceleration_factor"] == 1.0
+    with pytest.raises(ValueError, match="acceleration factor"):
+        motion_of(weave_enabled=True, weave_acceleration_factor=3.5)
+
+
+def test_gui_gives_the_raised_weave_acceleration_to_3g_only():
+    source = (Path(builder.__file__).parents[1] / "gui" / "weld_action_gui.py").read_text()
+    assert ('weave_acceleration_factor=WEAVE_ACCELERATION_FACTOR_3G if position == "3G" else 1.0'
+            in source)
+    assert builder.WEAVE_ACCELERATION_FACTOR_3G == 3.0

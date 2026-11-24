@@ -75,6 +75,7 @@ class KeyboardServoBridge:
         self.stop_clients = {}
         self.parameter_clients = {}
         self.servo_j_clients = {}
+        self.jog_parameter_client = node.create_client(SetParameters, "/keyboard_jog_node/set_parameters")
         for arm in KEYBOARD_SERVO_ARMS:
             prefix = keyboard_jog_prefix(arm)
             controller = self.controller_names[arm]
@@ -156,8 +157,9 @@ class KeyboardServoBridge:
             with self.lock:
                 self.references[arm] = None
 
-    def enable(self, arm):
-        """Switch the JTC to open-loop starts, then start the jog stream."""
+    def enable(self, arm, pivot_offset=None):
+        """Switch the JTC to open-loop starts, then start the jog stream. pivot_offset: rotation centre in the TCP
+        frame [m] (the calibrated wire tip; None / zero = the TCP)."""
         if not self.available(arm):
             return False, (
                 f"{keyboard_jog_prefix(arm)} or "
@@ -168,6 +170,11 @@ class KeyboardServoBridge:
         if not ok:
             self._watch_references(arm, False)
             return False, message
+        # A jog node older than the rotation centre (stack not restarted) keeps rotating about the TCP, as before;
+        # the message says so.
+        pivot_ok, pivot_message = self.set_pivot_offset(arm, pivot_offset)
+        if not pivot_ok:
+            pivot_message = f"rotation centre NOT set, rotations turn about the TCP ({pivot_message})"
         ok, message = self._trigger(self.start_clients[arm], "jog start")
         if not ok:
             self.set_open_loop(arm, False)
@@ -180,8 +187,26 @@ class KeyboardServoBridge:
         )
         return True, (
             f"{arm} keyboard jog started · "
-            f"{self.controller_names[arm]} stays active · {profile_message}"
+            f"{self.controller_names[arm]} stays active · {profile_message} · {pivot_message}"
         )
+
+    def set_pivot_offset(self, arm, offset):
+        """Rotation centre of the arm's keyboard jog (TCP frame [m]) on keyboard_jog_node."""
+        values = [0.0, 0.0, 0.0] if offset is None else [float(v) for v in offset]
+        if len(values) != 3 or not all(abs(v) < 0.2 for v in values):
+            return False, f"invalid rotation centre {values}"
+        request = SetParameters.Request()
+        request.parameters = [Parameter(
+            name=f"{arm}_pivot_offset_m",
+            value=ParameterValue(type=ParameterType.PARAMETER_DOUBLE_ARRAY, double_array_value=values))]
+        response, error = self._call(self.jog_parameter_client, request)
+        if error is not None:
+            return False, f"keyboard_jog_node {arm}_pivot_offset_m: {error}"
+        results = list(response.results)
+        if not results or not results[0].successful:
+            return False, f"keyboard_jog_node {arm}_pivot_offset_m rejected: {results[0].reason if results else 'no result'}"
+        centre = "TCP" if not any(values) else "wire tip (" + ", ".join(f"{v * 1e3:.1f}" for v in values) + ") mm"
+        return True, f"rotation centre {centre}"
 
     def disable(self, arm):
         """Stop the jog stream, then restore the JTC's closed-loop start state."""

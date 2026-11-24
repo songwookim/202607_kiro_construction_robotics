@@ -83,7 +83,9 @@ class SeamFrame:
         u = unit(u)
         n = np.asarray(n_plate, float)
         n = unit(n - float(n @ u) * u)        # exactly orthogonal to u
-        if n[2] < 0.0:                       # the torch side of a 1G plate is up
+        # the torch side of a lying (1G) plate is up; a standing (3G) plate's normal is horizontal (z ~ 0, either
+        # sign), there the estimate's own sign (toward the sensor) is kept
+        if abs(n[2]) > 0.5 and n[2] < 0.0:
             n = -n
         return cls(u=u, w=unit(np.cross(n, u)), n=n)
 
@@ -137,3 +139,48 @@ def offset_report(offsets):
     lines.append(f"goal - start: along {diff[0]:+.1f} / lateral {diff[1]:+.1f} / normal {diff[2]:+.1f} mm "
                  "(lateral / normal: seam direction error; along: end position / length difference)")
     return lines
+
+
+def _frame_matrix(u, n):
+    n = unit(n)
+    u = unit(np.asarray(u, float) - float(np.asarray(u, float) @ n) * n)
+    return np.c_[u, np.cross(n, u), n]
+
+
+def seam_rotation(reference, current):
+    """World rotation that carries the specimen from the `reference` seam frame to the `current` one (both with u,
+    n; u's sign follows the scan direction, so it is aligned to the reference first). Returns (R 3x3, angle deg)."""
+    u_ref, n_ref = np.asarray(reference["u"], float), np.asarray(reference["n"], float)
+    u_now, n_now = np.asarray(current["u"], float), np.asarray(current["n"], float)
+    if u_now @ u_ref < 0.0:
+        u_now = -u_now
+    R = _frame_matrix(u_now, n_now) @ _frame_matrix(u_ref, n_ref).T
+    angle = float(np.degrees(np.arccos(np.clip((np.trace(R) - 1.0) / 2.0, -1.0, 1.0))))
+    return R, angle
+
+
+def rotate_quat(R, quat_xyzw):
+    """quat_xyzw of R @ (the rotation of quat_xyzw)."""
+    q = matrix_quat(np.asarray(R, float) @ quat_matrix(quat_xyzw))
+    return q if float(q @ np.asarray(quat_xyzw, float)) >= 0.0 else -q
+
+
+def matrix_quat(M):
+    """quat_xyzw of a rotation matrix (Shepperd: the largest of w, x, y, z first - exact near 180 deg as well)."""
+    M = np.asarray(M, float)
+    trace = M[0, 0] + M[1, 1] + M[2, 2]
+    i = int(np.argmax([trace, M[0, 0], M[1, 1], M[2, 2]]))
+    if i == 0:
+        r = np.sqrt(1.0 + trace) * 2.0
+        q = [(M[2, 1] - M[1, 2]) / r, (M[0, 2] - M[2, 0]) / r, (M[1, 0] - M[0, 1]) / r, 0.25 * r]
+    elif i == 1:
+        r = np.sqrt(1.0 + M[0, 0] - M[1, 1] - M[2, 2]) * 2.0
+        q = [0.25 * r, (M[0, 1] + M[1, 0]) / r, (M[0, 2] + M[2, 0]) / r, (M[2, 1] - M[1, 2]) / r]
+    elif i == 2:
+        r = np.sqrt(1.0 + M[1, 1] - M[0, 0] - M[2, 2]) * 2.0
+        q = [(M[0, 1] + M[1, 0]) / r, 0.25 * r, (M[1, 2] + M[2, 1]) / r, (M[0, 2] - M[2, 0]) / r]
+    else:
+        r = np.sqrt(1.0 + M[2, 2] - M[0, 0] - M[1, 1]) * 2.0
+        q = [(M[0, 2] + M[2, 0]) / r, (M[1, 2] + M[2, 1]) / r, 0.25 * r, (M[1, 0] - M[0, 1]) / r]
+    q = np.asarray(q, float)
+    return q / np.linalg.norm(q)

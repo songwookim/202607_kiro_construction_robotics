@@ -1,0 +1,43 @@
+{
+  "baseline_P1_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-191211_scan",
+  "precomputed_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-192128_scan",
+  "candidate": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/p3_common_calibration_20261113/candidate/pass_3.yaml",
+  "active_P3": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/pass_3.yaml",
+  "active_P3_existed": false,
+  "P3_delta_world_mm": {
+    "start": [
+      -0.053653185851277804,
+      -1.1014248475982313,
+      1.1584506984294585
+    ],
+    "goal": [
+      0.06978641493585527,
+      2.403601801866051,
+      0.5742620673105936
+    ]
+  },
+  "cap_aim_3g": {
+    "start": {
+      "method": "cap_rule",
+      "reason": "moved 1.5 mm inward past an end defect",
+      "aim_across_mm": 4.9505931735528215,
+      "aim_height_mm": 11.0,
+      "end_inset_mm": 3.0,
+      "opening_mm": 9.901186347105643
+    },
+    "goal": {
+      "method": "cap_rule",
+      "reason": "moved 1.5 mm inward past an end defect",
+      "aim_across_mm": 4.9505931735528215,
+      "aim_height_mm": 11.0,
+      "end_inset_mm": 3.0,
+      "opening_mm": 9.901186347105643
+    }
+  },
+  "cap_orientation_unchanged": true,
+  "applied": true,
+  "hardware_commands_sent": false,
+  "execution_policy": "Automatic P3 stage rescans and computes a fresh selected pass; this preview is not the post-P2 scan.",
+  "config_backup": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/history/cap_aim_reference_3g_before_P1_common_20261113.yaml",
+  "tests": "87 passed: test_cap_target_reference.py, test_scan_four_pass.py, test_multipass_3g_steps.py"
+}

@@ -1,0 +1,33 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.11188983244575
+  - 1.2361522394484359
+  - 1.6598055426519394
+  - 3.7541983608067753
+  - 0.8150476770363729
+  - 1.083064803864666
+tcp_pose_world:
+  position_m:
+    x: -0.004874329954361545
+    y: -1.7315011136289666
+    z: 0.5886973823711881
+  orientation_xyzw:
+    x: 0.7229298663516246
+    y: -0.6365171288150007
+    z: 0.07876155113982578
+    w: 0.2569337874316622
+capture_provenance:
+  capture_source: snu_welding_path_yaml
+  source: ~/Downloads/welding_path.yaml
+  source_frame: right_manipulator_base_link
+  orientation_source: right_manipulator_weld_start_state.yaml
+  tcp_source: urdf_fk_numeric_ik_hongik_v4

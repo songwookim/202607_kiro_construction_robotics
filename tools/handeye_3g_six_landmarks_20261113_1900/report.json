@@ -1,0 +1,536 @@
+{
+  "applied": true,
+  "source_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan",
+  "candidate": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_six_landmarks_20261113_1900/eoat_kiro_handeye_3g_candidate.yaml",
+  "scope": "3G operational translation after existing common target correction; rpy unchanged",
+  "landmark_convention": "I/J wall TOP; O/K bevel-root; P/L bevel TOP; not the older Scan landmark convention",
+  "endpoint_mapping": {
+    "I": "S",
+    "O": "S",
+    "P": "S",
+    "J": "E",
+    "K": "E",
+    "L": "E"
+  },
+  "wire_model_m": [
+    0.0072324865668785725,
+    -0.02275275936569443,
+    0.029110558921504232
+  ],
+  "existing_target_adjustment_preserved": {
+    "root_aim": "wall_nominal",
+    "note": "hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99, 1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13, -1.16] mm",
+    "tcp_shift_world_mm": [
+      -1.99,
+      1.99,
+      4.67
+    ],
+    "start_shift_world_mm": [
+      0.04,
+      0.13,
+      0.91
+    ],
+    "goal_shift_world_mm": [
+      -0.04,
+      -0.13,
+      -1.16
+    ],
+    "end_inset_mm": 0.5
+  },
+  "additional_world_translation_mm": [
+    0.41983608753050006,
+    1.4069743453687018,
+    -1.690169424607572
+  ],
+  "additional_laser_translation_mm": [
+    1.7494588529471256,
+    -0.31966908594715104,
+    1.360043098630163
+  ],
+  "base_xyz_m": [
+    0.034265,
+    0.005061,
+    -0.106228
+  ],
+  "candidate_xyz_m": [
+    0.036014,
+    0.004741,
+    -0.104868
+  ],
+  "raw_geometry_mean_teaching_difference_mm": [
+    -1.5701639124694993,
+    3.3969743453686383,
+    2.97983057539238
+  ],
+  "before": {
+    "rms_3d_mm": 2.6223589898698574,
+    "max_3d_mm": 3.5343426655928813,
+    "max_abs_xyz_mm": [
+      1.1345960048570123,
+      2.0374549732764535,
+      2.887946225366367
+    ]
+  },
+  "after": {
+    "rms_3d_mm": 1.3653648476104745,
+    "max_3d_mm": 2.0215913136491324,
+    "max_abs_xyz_mm": [
+      0.7325514512741688,
+      1.371857083828809,
+      1.8772911705624562
+    ]
+  },
+  "after_with_existing_work_insets": {
+    "rms_3d_mm": 1.021686305719868,
+    "max_3d_mm": 1.620206667610263,
+    "max_abs_xyz_mm": [
+      0.7725514512741688,
+      1.501857083828809,
+      0.9672911705624562
+    ]
+  },
+  "rigid_fit_comparison_only": {
+    "rms_3d_mm": 1.2833484943982587,
+    "max_3d_mm": 1.990367751131287,
+    "max_abs_xyz_mm": [
+      0.6774086056198901,
+      0.8694224736108813,
+      1.8941687493029546
+    ],
+    "rotation_deg": 1.0676188319755604,
+    "full_rotation_deg": 1.0907875890899288,
+    "singular_values": [
+      0.05939433470235261,
+      0.00012815336790727782,
+      0.00011280335190269791
+    ],
+    "applied": false
+  },
+  "leave_one_feature_pair_out": {
+    "wall_top_IJ": {
+      "rms_3d_mm": 1.9142035036851515,
+      "max_3d_mm": 2.287165865520603,
+      "max_abs_xyz_mm": [
+        1.0175737310918058,
+        0.7477979120585898,
+        2.047863446808129
+      ]
+    },
+    "bevel_root_OK": {
+      "rms_3d_mm": 0.980798902354223,
+      "max_3d_mm": 1.0652000674937299,
+      "max_abs_xyz_mm": [
+        0.3926585687072121,
+        0.5165292693867785,
+        0.8447886990698983
+      ]
+    },
+    "bevel_top_PL": {
+      "rms_3d_mm": 1.547951072443254,
+      "max_3d_mm": 1.6576258881905246,
+      "max_abs_xyz_mm": [
+        0.9035374905146508,
+        1.6355748345746046,
+        1.106950895470138
+      ]
+    }
+  },
+  "landmarks": {
+    "I": {
+      "feature": "wall_top",
+      "end": "start",
+      "scan_end": "S",
+      "wire_world_m": [
+        -0.022583472490387183,
+        -1.8752580479955556,
+        1.0577567662653593
+      ],
+      "raw_scan_world_m": [
+        -0.020281008561530013,
+        -1.8784938108496199,
+        1.0528990895723687
+      ],
+      "raw_scan_after_world_m": [
+        -0.019860921039113015,
+        -1.8770868720929337,
+        1.051209475094797
+      ],
+      "operational_before_world_m": [
+        -0.022271008561530012,
+        -1.87650381084962,
+        1.0575690895723686
+      ],
+      "operational_after_world_m": [
+        -0.021850921039113014,
+        -1.8750968720929337,
+        1.0558794750947968
+      ],
+      "residual_before_mm": [
+        -0.31246392885717067,
+        1.2457628540643029,
+        0.18767669299069034
+      ],
+      "residual_after_mm": [
+        -0.7325514512741688,
+        -0.16117590262187953,
+        1.8772911705624562
+      ],
+      "residual_after_across_normal_along_mm": [
+        -0.7152323352675448,
+        -0.10291579781648903,
+        1.8880366745823556
+      ],
+      "residual_to_work_inset_mm": [
+        -0.7725514512741688,
+        -0.29117590262187953,
+        0.9672911705624562
+      ]
+    },
+    "O": {
+      "feature": "bevel_root",
+      "end": "start",
+      "scan_end": "S",
+      "wire_world_m": [
+        -0.017530048181566036,
+        -1.8849458757592212,
+        1.0563389689749552
+      ],
+      "raw_scan_world_m": [
+        -0.016049706407969308,
+        -1.8885581384564305,
+        1.052560178275362
+      ],
+      "raw_scan_after_world_m": [
+        -0.015629554557950946,
+        -1.8871512008996372,
+        1.0508705639451086
+      ],
+      "operational_before_world_m": [
+        -0.018039706407969307,
+        -1.8865681384564306,
+        1.057230178275362
+      ],
+      "operational_after_world_m": [
+        -0.017619554557950945,
+        -1.8851612008996372,
+        1.0555405639451085
+      ],
+      "residual_before_mm": [
+        0.5096582264032707,
+        1.6222626972093313,
+        -0.8912093004067589
+      ],
+      "residual_after_mm": [
+        0.08950637638490896,
+        0.2153251404160006,
+        0.7984050298466272
+      ],
+      "residual_after_across_normal_along_mm": [
+        0.09211529892586898,
+        0.24637407447021673,
+        0.789076350125271
+      ],
+      "residual_to_work_inset_mm": [
+        0.049506376384908964,
+        0.08532514041600057,
+        -0.1115949701533728
+      ]
+    },
+    "P": {
+      "feature": "bevel_top",
+      "end": "start",
+      "scan_end": "S",
+      "wire_world_m": [
+        -0.01164475793058653,
+        -1.876636719569515,
+        1.0562603332332543
+      ],
+      "raw_scan_world_m": [
+        -0.010114944393543072,
+        -1.8786617998887054,
+        1.052977809833572
+      ],
+      "raw_scan_after_world_m": [
+        -0.00969479219477773,
+        -1.8772548624856862,
+        1.0512881941913261
+      ],
+      "operational_before_world_m": [
+        -0.012104944393543073,
+        -1.8766717998887055,
+        1.057647809833572
+      ],
+      "operational_after_world_m": [
+        -0.01168479219477773,
+        -1.8752648624856862,
+        1.055958194191326
+      ],
+      "residual_before_mm": [
+        0.4601864629565425,
+        0.035080319190416986,
+        -1.387476600317683
+      ],
+      "residual_after_mm": [
+        0.04003426419119972,
+        -1.371857083828809,
+        0.3021390419282177
+      ],
+      "residual_after_across_normal_along_mm": [
+        0.06503227121035453,
+        -1.3588049531721016,
+        0.352565602904273
+      ],
+      "residual_to_work_inset_mm": [
+        3.426419119971941e-05,
+        -1.501857083828809,
+        -0.6078609580717823
+      ]
+    },
+    "J": {
+      "feature": "wall_top",
+      "end": "goal",
+      "scan_end": "E",
+      "wire_world_m": [
+        -0.023930345355924042,
+        -1.8818986406682783,
+        1.2545360181436325
+      ],
+      "raw_scan_world_m": [
+        -0.021951386601025673,
+        -1.8859260956415547,
+        1.2527539643689989
+      ],
+      "raw_scan_after_world_m": [
+        -0.021531266435956747,
+        -1.8845191500438465,
+        1.251064350418657
+      ],
+      "operational_before_world_m": [
+        -0.023941386601025672,
+        -1.8839360956415547,
+        1.2574239643689988
+      ],
+      "operational_after_world_m": [
+        -0.023521266435956745,
+        -1.8825291500438466,
+        1.2557343504186569
+      ],
+      "residual_before_mm": [
+        0.011041245101629793,
+        2.0374549732764535,
+        -2.887946225366367
+      ],
+      "residual_after_mm": [
+        -0.409078919967297,
+        0.6305093755683,
+        -1.1983322750244163
+      ],
+      "residual_after_across_normal_along_mm": [
+        -0.4287055974972325,
+        0.5786619761533668,
+        -1.2174767779432025
+      ],
+      "residual_to_work_inset_mm": [
+        -0.369078919967297,
+        0.7605093755683,
+        -0.0383322750244163
+      ]
+    },
+    "K": {
+      "feature": "bevel_root",
+      "end": "goal",
+      "scan_end": "E",
+      "wire_world_m": [
+        -0.018994085932743262,
+        -1.8922232831578554,
+        1.2545592606632885
+      ],
+      "raw_scan_world_m": [
+        -0.01772008444746498,
+        -1.8959904232483653,
+        1.2524150530719922
+      ],
+      "raw_scan_after_world_m": [
+        -0.017299899954794674,
+        -1.89458347885055,
+        1.2507254392689686
+      ],
+      "operational_before_world_m": [
+        -0.019710084447464978,
+        -1.8940004232483654,
+        1.2570850530719921
+      ],
+      "operational_after_world_m": [
+        -0.019289899954794673,
+        -1.89259347885055,
+        1.2553954392689686
+      ],
+      "residual_before_mm": [
+        0.7159985147217156,
+        1.7771400905099988,
+        -2.525792408703653
+      ],
+      "residual_after_mm": [
+        0.29581402205141116,
+        0.370195692694697,
+        -0.8361786056800824
+      ],
+      "residual_after_across_normal_along_mm": [
+        0.28317468408255053,
+        0.3435043357765921,
+        -0.8517994580443895
+      ],
+      "residual_to_work_inset_mm": [
+        0.3358140220514112,
+        0.500195692694697,
+        0.32382139431991763
+      ]
+    },
+    "L": {
+      "feature": "bevel_top",
+      "end": "goal",
+      "scan_end": "E",
+      "wire_world_m": [
+        -0.012640726428181731,
+        -1.8823799395426786,
+        1.2548664159243605
+      ],
+      "raw_scan_world_m": [
+        -0.011785322433038743,
+        -1.8860940846806402,
+        1.2528326846302023
+      ],
+      "raw_scan_after_world_m": [
+        -0.011365137591621454,
+        -1.884687140436599,
+        1.2511430695151862
+      ],
+      "operational_before_world_m": [
+        -0.013775322433038743,
+        -1.8841040846806403,
+        1.2575026846302022
+      ],
+      "operational_after_world_m": [
+        -0.013355137591621455,
+        -1.882697140436599,
+        1.2558130695151861
+      ],
+      "residual_before_mm": [
+        1.1345960048570123,
+        1.7241451379617079,
+        -2.63626870584166
+      ],
+      "residual_after_mm": [
+        0.7144111634397234,
+        0.31720089392051065,
+        -0.9466535908255747
+      ],
+      "residual_after_across_normal_along_mm": [
+        0.7017223951559886,
+        0.2932239124067799,
+        -0.9637209948433975
+      ],
+      "residual_to_work_inset_mm": [
+        0.7544111634397235,
+        0.44720089392051066,
+        0.21334640917442535
+      ]
+    }
+  },
+  "scan_seam_u": [
+    -0.008351890197478343,
+    -0.0371614239596751,
+    0.9992743739831511
+  ],
+  "teaching_mean_seam_u": [
+    -0.00641133886158485,
+    -0.03310673218013874,
+    0.9994312577753182
+  ],
+  "scan_teaching_seam_angle_deg": 0.2577094582859387,
+  "scan_from_vertical_deg": 2.182832030175007,
+  "teaching_from_vertical_deg": 1.9324842011592702,
+  "scan_normal_world": [
+    0.016222042728035995,
+    0.9991726881072028,
+    0.037293225528993265
+  ],
+  "bevel_toward_world": [
+    0.9998335317740942,
+    -0.016521740516514047,
+    0.007742146372082123
+  ],
+  "scan_normal_from_Y_deg": 2.330784975554434,
+  "taught_pair_distances_mm": {
+    "IJ": 196.89587478495787,
+    "OK": 198.3592400217104,
+    "PL": 198.69160176216528
+  },
+  "scan_attitude_spread_deg": 0.1257175458122759,
+  "replay_scan": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_six_landmarks_20261113_1900/replay/20261113-185255_scan",
+  "four_pass_folder": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_six_landmarks_20261113_1900/four_pass_3G",
+  "target_delta_mm": {
+    "1": {
+      "start": [
+        0.4200872627849288,
+        1.4069386957864527,
+        -1.6896145193250334
+      ],
+      "goal": [
+        0.4201197405280313,
+        1.4069455022533983,
+        -1.689613994898309
+      ]
+    },
+    "2": {
+      "start": [
+        0.42008829338542264,
+        1.4069960301088535,
+        -1.6896122489249432
+      ],
+      "goal": [
+        0.4200851470026537,
+        1.4048065473177829,
+        -1.6896945127169438
+      ]
+    },
+    "3": {
+      "start": [
+        0.42012030660768496,
+        1.4069381601604647,
+        -1.6896151291856398
+      ],
+      "goal": [
+        0.42015180464101237,
+        1.4069447835936,
+        -1.689614490968383
+      ]
+    },
+    "4": {
+      "start": [
+        0.4201517353461751,
+        1.4069352159733484,
+        -1.6896174606282344
+      ],
+      "goal": [
+        0.42018421308928977,
+        1.406942022440294,
+        -1.68961693620151
+      ]
+    }
+  },
+  "validation": "frozen raw replay and parser checks; no IK, robot motion, or independent physical validation",
+  "duration_s": {
+    "estimate": 22.418456950981636,
+    "targets_and_write": 5.5948282679892145
+  },
+  "active_file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+  "backup": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/history/eoat_kiro_handeye_3g_before_six_landmarks_20261113-1900.yaml",
+  "applied_at": "2026-11-13T10:01:52.735769+00:00",
+  "active_sha256": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811",
+  "tests": {
+    "command": "python3 -m pytest construct_robot/test/test_scan_calib.py construct_robot/test/test_scan_four_pass.py -q",
+    "result": "51 passed in 9.74s"
+  },
+  "gui_state": "Existing loaded paths were not replaced. Next 3G estimate/scan reads this calibration; rebuild/load passes before using the new targets."
+}

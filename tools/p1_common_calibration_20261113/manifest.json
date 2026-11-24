@@ -1,0 +1,8 @@
+{
+  "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml": "0fddb538b1d11729c08807485bcdbe27358893bc6888f296d0faf868f4180781",
+  "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811",
+  "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": "b8ab9e7beb2fe7c768a25e820f8d7fc8ff84a25c5df03b4cd186ce229c123adb",
+  "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml": "e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da",
+  "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye.yaml": "0b9e6c2d9c6c5d09ba39dd82c1956b878bffaed543c605a0ca62f883201105c3",
+  "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/pass_2.yaml": "471f761eb73a40441aafce60573496f5141c72cb7a703860bad0b8c1945aaf1f"
+}

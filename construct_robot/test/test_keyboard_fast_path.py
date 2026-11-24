@@ -370,7 +370,7 @@ def test_v_updates_speed_and_stops_a_held_jog_before_tk_runs():
 
 def test_rapid_v_presses_use_the_latest_speed_until_gui_acknowledges():
     node = fast_node()
-    for expected in (0.015, 0.045, 0.005, 0.015):
+    for expected in (0.015, 0.045, 0.080, 0.005):
         selection(node, "v")
         node.set_keyboard_fast_context(context())
         assert node.keyboard_fast_context["linear_m_s"] == pytest.approx(expected)

@@ -1,0 +1,48 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.20563198061383
+  - 0.4262792473997637
+  - 2.134074871054831
+  - -4.362041350553168
+  - -0.32343831780806065
+  - 3.330234207296139
+tcp_pose_world:
+  position_m:
+    x: 0.08950125591220674
+    y: -1.3704786975692664
+    z: 1.0394426285143856
+  orientation_xyzw:
+    x: -0.6585606242039274
+    y: 0.7523884714004717
+    z: -0.013028361189141023
+    w: -0.006305089731450675
+capture_provenance:
+  capture_source: measured_joint_fk
+  tcp_source: moveit_fk
+  joint_state_timestamp: 1795443869.96943
+  joint_state_age_ms: 0.7203059940366074
+  tf_age_ms: 11.625051498413086
+  tf_fresh: true
+  tf_fk_position_error_mm: 8.163159687020606e-13
+  tf_fk_orientation_error_deg: 0.0
+  j2_offset_correction:
+    time: '2026-11-24T14:52:01+09:00'
+    j2_added_deg: 3.58
+    recorded_positions_rad:
+    - 5.20563198061383
+    - 0.3637964601783667
+    - 2.134074871054831
+    - -4.362041350553168
+    - -0.32343831780806065
+    - 3.330234207296139
+    note: 'right arm J2 reads ~+3.58 deg since 11-24 ~12:00; same physical pose (operator:
+      re-correct the cleaner)'

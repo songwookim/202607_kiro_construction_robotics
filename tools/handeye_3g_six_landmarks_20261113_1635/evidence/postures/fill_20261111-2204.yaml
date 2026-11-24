@@ -1,0 +1,264 @@
+format_version: 1
+note: 3G MULTIPASS PARAMS Apply P# gives the taught weld states these ORIENTATIONS
+  (positions kept, joints by MoveIt IK); the newest <name>_*.yaml is used
+pass: P2/P3 Fill (22:04; same posture since 20:16)
+weld_position: 3G
+source_log: weld_feedback/3g/weld_feedback_20261111_220403_865.log
+saved: '2026-11-11T23:34:12+09:00'
+weld_start_torch_axis_world:
+- -0.3892
+- -0.9194
+- 0.056
+states:
+  robot_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.51148271600398
+      - 1.2743735811377905
+      - 1.9946647795757992
+      - 1.6924553843441144
+      - 4.752789134121191
+      - 0.5427937754711539
+    tcp_pose_world:
+      position_m:
+        x: 0.02948065834550684
+        y: -1.4971732036674912
+        z: 1.0382150766522154
+      orientation_xyzw:
+        x: -0.24665447528383425
+        y: -0.5905771435197357
+        z: 0.768233770401621
+        w: 0.014038567912586297
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794151830.5811658
+      joint_state_age_ms: 3.5380100007387227
+      tf_age_ms: 16.436338424682617
+      tf_fresh: true
+      tf_fk_position_error_mm: 8.082545620880531e-13
+      tf_fk_orientation_error_deg: 0.0
+  weld_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.348064759930101
+      - 1.0640890498845887
+      - 1.977859434149072
+      - 1.5426986457140155
+      - 4.834135389617662
+      - 0.2242193884989868
+    tcp_pose_world:
+      position_m:
+        x: 0.011127406800811285
+        y: -1.6797282387737331
+        z: 1.1456843801402226
+      orientation_xyzw:
+        x: -0.24867192013684772
+        y: -0.6404137875498135
+        z: 0.7263299448566503
+        w: 0.021846465528592672
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402137.0150137
+      joint_state_age_ms: 3.665400989120826
+      tf_age_ms: 13.484716415405273
+      tf_fresh: true
+      tf_fk_position_error_mm: 0.004491701288622901
+      tf_fk_orientation_error_deg: 0.00021742247349395693
+  weld_start_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.24753575510179
+      - 1.0719602222233997
+      - 1.8026021291331376
+      - 1.4662844313983174
+      - 4.8636267028969815
+      - 0.05691296340105147
+    tcp_pose_world:
+      position_m:
+        x: 0.011176900751180677
+        y: -1.8500555902923994
+        z: 1.1665042755867527
+      orientation_xyzw:
+        x: -0.2486310920486193
+        y: -0.6404724204754445
+        z: 0.726291508005845
+        w: 0.02187016405134521
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402104.2953775
+      joint_state_age_ms: 1.26081399503164
+      tf_age_ms: 18.53203773498535
+      tf_fresh: true
+      tf_fk_position_error_mm: 0.0036414087905254524
+      tf_fk_orientation_error_deg: 0.00021360727320428327
+  weld_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.240082099842876
+      - 1.076083727697224
+      - 1.7848056883067376
+      - 1.4611926005521405
+      - 4.867078159669724
+      - 0.04347544732764945
+    tcp_pose_world:
+      position_m:
+        x: 0.011155438266048659
+        y: -1.8650040832111974
+        z: 1.166594547028664
+      orientation_xyzw:
+        x: -0.2486640027135522
+        y: -0.6404386058714765
+        z: 0.726310512734731
+        w: 0.02185508990800589
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402100.9272373
+      joint_state_age_ms: 3.662664006697014
+      tf_age_ms: 7.391691207885742
+      tf_fresh: true
+      tf_fk_position_error_mm: 1.1743757631932376e-12
+      tf_fk_orientation_error_deg: 0.0
+  weld_goal_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.244949825683324
+      - 1.0121425615049664
+      - 1.825566300896782
+      - 1.4694662431106897
+      - 4.868133836725832
+      - 0.01983543393896493
+    tcp_pose_world:
+      position_m:
+        x: 0.011173498138592683
+        y: -1.8551959508899947
+        z: 1.2213790569885954
+      orientation_xyzw:
+        x: -0.24861559964126712
+        y: -0.6404881769397038
+        z: 0.7262824103804242
+        w: 0.02188696387053078
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402127.2078712
+      joint_state_age_ms: 0.7525690016336739
+      tf_age_ms: 12.228727340698242
+      tf_fresh: true
+      tf_fk_position_error_mm: 0.004605787787893804
+      tf_fk_orientation_error_deg: 0.00031020546917451513
+  weld_end:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.239766781569811
+      - 1.0153510048282395
+      - 1.8129944494968993
+      - 1.465980697875994
+      - 4.870631881828326
+      - 0.010737865515199488
+    tcp_pose_world:
+      position_m:
+        x: 0.011170898437293908
+        y: -1.865668113655968
+        z: 1.2215352013425453
+      orientation_xyzw:
+        x: -0.2486574699446628
+        y: -0.6404314612025873
+        z: 0.7263190665459868
+        w: 0.0218545124495025
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402124.215075
+      joint_state_age_ms: 13.229701988166198
+      tf_age_ms: 18.13483238220215
+      tf_fresh: true
+      tf_fk_position_error_mm: 0.0015927205052791128
+      tf_fk_orientation_error_deg: 0.00021360727320428327
+  weld_finish:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.348056770446831
+      - 0.9705314018417781
+      - 2.0218473985061287
+      - 1.5487699872091238
+      - 4.8353274205215815
+      - 0.17428528450756922
+    tcp_pose_world:
+      position_m:
+        x: 0.011137245307009783
+        y: -1.67974757274387
+        z: 1.221560579130529
+      orientation_xyzw:
+        x: -0.24865255932338437
+        y: -0.6404045970299085
+        z: 0.7263444373367579
+        w: 0.021854409048083105
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794402132.9511511
+      joint_state_age_ms: 4.7701430157758296
+      tf_age_ms: 20.23172378540039
+      tf_fresh: true
+      tf_fk_position_error_mm: 8.419826675941384e-13
+      tf_fk_orientation_error_deg: 0.0

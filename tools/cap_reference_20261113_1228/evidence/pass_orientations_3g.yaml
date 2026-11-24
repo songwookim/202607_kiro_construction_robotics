@@ -1,0 +1,51 @@
+format_version: 1
+frame: World
+tcp_frame: right_manipulator_ee_point
+note: only the orientation is used; joint_state = IK seed
+passes:
+  1: &id001
+    orientation_xyzw:
+      x: -0.26199495089733826
+      y: -0.6359452749352005
+      z: 0.7247292594586345
+      w: 0.04122806661041335
+    captured_at_m:
+      x: 0.005224142000102128
+      y: -1.853643188435524
+      z: 0.985260685946305
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.253413351627595
+      - 1.2778705779651736
+      - 1.6564714174852362
+      - 1.5103711990318163
+      - 4.844926518354663
+      - 0.10953913626394327
+    captured_for:
+    - 1
+    - 2
+    - 3
+    - 4
+    source: Welding 3G I (weld_start) 2026-11-13T11:40:15
+    saved: '2026-11-13T11:50:18'
+    weld_position: 3G
+    seam_frame:
+      u:
+      - -0.020730962750026827
+      - -0.0447259725543869
+      - 0.9987841681577263
+      n:
+      - 0.03503280909108275
+      - 0.9983528792215728
+      - 0.04543380720546937
+      scan: 20261113-114955_scan
+  2: *id001
+  3: *id001
+  4: *id001

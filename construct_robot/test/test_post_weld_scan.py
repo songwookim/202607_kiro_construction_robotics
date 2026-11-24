@@ -96,7 +96,7 @@ def test_cycle_records_refused_estimate_ends_and_does_not_generate_weld_targets(
     p, module = panel(monkeypatch)
     p.host.log, p.host.error = Mock(), Mock()
     p.host._scan_cycle_journal = ScanCycleLog(tmp_path / "cycles", [], {}, False)
-    p._post_weld_sensor = lambda: {"calib_file": "calib.yaml"}
+    p._sensor = lambda *a: {"calib_file": "calib.yaml"}
     p.direct = SimpleNamespace(run=lambda **kw: kw["on_finished"](
         {"status": "OK", "folder": str(tmp_path / "scan"), "message": "recorded"}))
     result = {"status": "REFUSED", "message": "PlanContractError: end uncertainty unknown",

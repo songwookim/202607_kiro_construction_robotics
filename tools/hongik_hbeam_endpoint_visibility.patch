@@ -1,0 +1,31 @@
+--- reference_visibility.py
++++ reference_visibility.py
+@@ -10,6 +10,7 @@
+ import numpy as np
+ 
+ from . import measured_joint as M
++from .hbeam_lateral_native import blocked_intervals, segment_box_hits
+ 
+ 
+ def observed_solids(pieces, model):
+@@ -72,6 +73,9 @@
+         lo = np.maximum(-reach,ends.min(1)-axial_hi)
+         hi = np.minimum(reach,ends.max(1)-axial_lo); hi[bad] = -np.inf
+         return lo,hi
++    native = blocked_intervals(start, end, piece['N'], piece['c'], along, reach)
++    if native is not None:
++        return native
+     a = V@piece['N'].T
+     c = piece['c']-start@piece['N'].T
+     b = -(piece['N']@axis)
+@@ -128,7 +132,9 @@
+                 continue
+             if rays is None:
+                 rays = np.unique(ids)
+-            intersect = M._box_mask(origin[rays],P[rays]-origin[rays],swept,1.)
++            intersect = segment_box_hits(origin, P, rays, swept)
++            if intersect is None:
++                intersect = M._box_mask(origin[rays],P[rays]-origin[rays],swept,1.)
+             candidates = rays[intersect]
+             if not len(candidates):
+                 continue

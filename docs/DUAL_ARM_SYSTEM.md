@@ -210,7 +210,7 @@ RB Control Box의 상태 TCP 5001
 
 ## 7. MoveIt planning group
 
-정의는 [construct_robot_0528.srdf](../construct_moveit_config/config/construct_robot_0528.srdf)에 있다.
+정의는 [construct_robot_0528_hongik_v4.srdf](../construct_moveit_config/config/construct_robot_0528_hongik_v4.srdf)에 있다.
 
 | 그룹 | 포함 관절 | 용도 |
 | --- | --- | --- |
@@ -304,7 +304,7 @@ RViz의 일반 Plan/Execute 경로는 `/cartesian_path`와 Hi-COMM을 거치지 
 
 Joint limit은 한 곳에만 있지 않다.
 
-1. [construct_robot_0528.urdf](../construct_description/urdf_0528/construct_robot_0528.urdf)의 `<limit>`은 관절 position, velocity, effort의 기본 한계다.
+1. [construct_robot_0528_hongik_v4.urdf](../construct_description/urdf_0528/construct_robot_0528_hongik_v4.urdf)의 `<limit>`은 관절 position, velocity, effort의 기본 한계다.
 2. [joint_limits.yaml](../construct_moveit_config/config/joint_limits.yaml)은 MoveIt의 velocity/acceleration 제한과 기본 scaling을 덮어쓴다.
 3. RViz MotionPlanning panel의 velocity/acceleration scaling은 각 planning 요청에 적용하는 비율이다.
 4. RB 펜던트/제어기의 joint, TCP, tool, payload, safety limit은 별도다.

@@ -1,0 +1,56 @@
+{
+  "increment_from_previous_plus7p9_mm": {
+    "start": [
+      1.3674974344722235,
+      -3.1860818984390527,
+      0.018681398244124736
+    ],
+    "goal": [
+      1.4117143596614274,
+      -0.2632970858991168,
+      0.4837942381417104
+    ]
+  },
+  "local_residual_mm": {
+    "start": [
+      0.11989405591881783,
+      1.47130864364599,
+      -3.144762204269386
+    ],
+    "goal": [
+      -0.47027214428258907,
+      1.4266707578896267,
+      -0.191123684834526
+    ]
+  },
+  "reproduced_teaching_wire_tip_error_mm": {
+    "start": 1.8852117037661465e-07,
+    "goal": 1.8852117037661465e-07
+  },
+  "desired_tcp": {
+    "start": [
+      0.008596763822947696,
+      -1.8617230570540269,
+      1.0379289694587024
+    ],
+    "goal": [
+      0.005017085196818597,
+      -1.867176042101134,
+      1.2351274916586426
+    ]
+  },
+  "baseline_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-193700_scan",
+  "p2_world_z_translation_mm": 7.9,
+  "active_pass_file": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-193700_scan_3G/pass_2.yaml",
+  "active_reference": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+  "reload_preserved": true,
+  "common_sync_idempotent": true,
+  "requires_ik": true,
+  "protected_sha256": {
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": "ab83b5ca0d54d9748900710958b1f853d86b33a5e36ca33ac2f96fcc79226dd5",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml": "a0e3c3468fe2ca74afc69d203859537bc257d51b4ffcee688ade812bd15b8f06"
+  },
+  "robot_commands_sent": false,
+  "gui_restart_required_for_persistent_translation_code": true
+}

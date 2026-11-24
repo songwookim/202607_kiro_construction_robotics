@@ -1,0 +1,8 @@
+{
+  "construct_description/config/scan_teaching/cap_aim_reference_3g.yaml": "c42c4a817c60d58a560cbaf3ae7a5d775e384b9486711665339ff15a958a1535",
+  "construct_description/config/scan_four_pass_parameters_3g.yaml": "80b73d61be76126808ad1b5e8f334b352aa088bef99a8ef1595f9177f19b209f",
+  "construct_description/config/welding_3g/task_settings.yaml": "3562f798575a6a0f0af0a1e294dc7942b71dab70ef05f8d14942d996c665ace6",
+  "construct_robot/construct_robot/application/kiro_estimate.py": "74a0aed35f42aa70ce67b1c14c5d2336a2387babb7ca2c5215157965a9847fd5",
+  "construct_robot/construct_robot/application/scan_cycle_params.py": "3d09041ab26bb97be93c85a952e550d219f00eff0f75a5dc08e7deca35b26804",
+  "construct_robot/test/test_cap_target_reference.py": "91f941aff6c9a2c0652593206d89e0d31416ea51747e0fdf801a2e3cda51ba6c"
+}

@@ -1,0 +1,19 @@
+{
+  "base_bundle": "45098eeec4315dbd3d28668c9382068a7ef0fd47",
+  "original_sha256": "5046f260681379c29abe126ccb7ddc567e432945c0f8ed5e3a656504cb21f6c0",
+  "patched_sha256": "763b39d40f5865ee44a0c719d410e55d7917ac92e0401964d5108612b8e0ab79",
+  "change": "Reference-branch admission before ranking; checked approach via taught i; opt-in seal diagnostics. Execution byte seal remains unchanged.",
+  "overlay_files": {
+    "check_reference_approach.py": "25c404b891cdc881df14160bddcf1cfbd11739a8c249da2e88631ef607127220",
+    "check_reference_branch.py": "d2482bf03171b819c33eaf218532c253e4096f55c337e6ed7c9c224364562e89",
+    "hongik_kiro_dense.yaml": "ab8f94e26119a125a2c1dd2119c0b05ece2188ec73aeab0c3a72fd3368edf215",
+    "run_guarded_sensing.py": "df72fab77ed976e23c518289351acae67a8956c9432f6eb2686d0dc026222cd2",
+    "scan_l0/__init__.py": "3fbd56fcf297646a485a1216c813cebc06eb1c6822d0023431ec5a2f41d27a9e",
+    "scan_l0/approach_diagnostic.py": "9c492942fae2b3ba9874c8dc66f00eb6bb312b7296e81cd820b291d30fdc022b",
+    "scan_l0/reference_approach.py": "cf9166abb3d1cc77ddd7ee082b95c7a3bb481c95a50770a9fa2d5ffc58e8447d",
+    "scan_l0/reference_branch_filter.py": "19492bd28c987cc522b27d7444b0529615c17810f0385ac082e39f824026f60d",
+    "scan_l0/scan_back_forth.py": "763b39d40f5865ee44a0c719d410e55d7917ac92e0401964d5108612b8e0ab79"
+  },
+  "dense_config_sha256": "ab8f94e26119a125a2c1dd2119c0b05ece2188ec73aeab0c3a72fd3368edf215",
+  "approach_fallback": "Existing move_to geometry via taught i; backend validates prefixes from live measured start plus final concatenated path."
+}

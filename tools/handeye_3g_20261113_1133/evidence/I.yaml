@@ -1,0 +1,36 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.251351532311656
+  - 1.281333353172549
+  - 1.6420694417842512
+  - 1.5098699921146632
+  - 4.84604664390915
+  - 0.09842916888781085
+tcp_pose_world:
+  position_m:
+    x: 0.008626896295492847
+    y: -1.8634884179304159
+    z: 0.9843280089192007
+  orientation_xyzw:
+    x: -0.2619887307231517
+    y: -0.635981376616575
+    z: 0.7246974741560849
+    w: 0.04126941388909792
+capture_provenance:
+  capture_source: measured_joint_fk
+  tcp_source: moveit_fk
+  joint_state_timestamp: 1794537186.4213674
+  joint_state_age_ms: 2.5848940131254494
+  tf_age_ms: 2.9861927032470703
+  tf_fresh: true
+  tf_fk_position_error_mm: 1.159106867033638e-12
+  tf_fk_orientation_error_deg: 0.0

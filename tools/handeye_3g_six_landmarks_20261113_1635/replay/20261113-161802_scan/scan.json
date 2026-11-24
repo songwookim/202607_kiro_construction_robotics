@@ -1,0 +1,102 @@
+{
+  "scan_start_tcp": {
+    "position_m": [
+      0.06596641112231333,
+      -1.6773210978492903,
+      0.714636443336013
+    ],
+    "orientation_xyzw": [
+      -0.6001047391239844,
+      0.6375606384521237,
+      -0.33758086029822415,
+      -0.34558630924526945
+    ],
+    "joints_rad": {
+      "right_manipulator_joint1": 5.205745963908485,
+      "right_manipulator_joint2": 1.2461354183094078,
+      "right_manipulator_joint3": 1.9085341551810016,
+      "right_manipulator_joint4": 0.5443695345986402,
+      "right_manipulator_joint5": 4.74008425782486,
+      "right_manipulator_joint6": -1.5483372235319859
+    }
+  },
+  "scan_end_tcp": {
+    "position_m": [
+      0.06593691182713031,
+      -1.67716102262865,
+      1.031463256389141
+    ],
+    "orientation_xyzw": [
+      -0.6001627464315513,
+      0.6375389267687569,
+      -0.3375338331284916,
+      -0.345571564431838
+    ],
+    "joints_rad": {
+      "right_manipulator_joint1": 5.205783780795964,
+      "right_manipulator_joint2": 0.8497722264248981,
+      "right_manipulator_joint3": 2.1073820074489666,
+      "right_manipulator_joint4": 0.555992102227964,
+      "right_manipulator_joint5": 4.908704432772099,
+      "right_manipulator_joint6": -1.6522302002912306
+    }
+  },
+  "line_length_m": 0.31682685486506107,
+  "line_tilt_deg": 89.9705641375661,
+  "end_orientation_change_deg": 0.009070273916719128,
+  "tcp_speed_m_s": 0.03,
+  "line_orientation": "scan start orientation (constant)",
+  "sensor": {
+    "ip": "192.168.3.15",
+    "port": 1096,
+    "calib_file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+    "gain": 0
+  },
+  "stamp_source": "sensor frame receive time (no latency correction)",
+  "recorder": "separate process (construct_robot.nodes.scan_record_process)",
+  "passes": 2,
+  "task": "3G",
+  "status": "OK",
+  "sensor_process": {
+    "driver_stats": {
+      "frames": 2594,
+      "string_replies": 5,
+      "bytes_rx": 29367702,
+      "counter_gaps": 0,
+      "result_counter_gaps": 0,
+      "error_nonzero": 0,
+      "checksum_mismatch_hdr": 0,
+      "checksum_mismatch_data": 0,
+      "format_errors": 0,
+      "resyncs": 0,
+      "n_points_changes": 0,
+      "queue_drops": 0,
+      "unmatched_replies": 0,
+      "unknown_cmd_type": 0
+    },
+    "restore": "restored"
+  },
+  "calib": {
+    "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+    "xyz": [
+      0.030504,
+      0.004531,
+      -0.10533
+    ],
+    "rpy": [
+      3.11659954,
+      -0.02107031,
+      1.57079633
+    ]
+  },
+  "frames": 2594,
+  "points": 2048691,
+  "tf_failures": 0,
+  "unresolved_frames": 0,
+  "world_frame": "World",
+  "sensor_frame": "kiro_profiler_optical_frame",
+  "pose_source": "TF World <- hongik_laser_link @ calib laser_link -> optical (local)",
+  "files": {
+    "scan.npz": "stamp_ns, x_mm, z_mm (raw sensor columns), T_world_optical, points_world_m (valid samples in World), points_frame_index"
+  }
+}

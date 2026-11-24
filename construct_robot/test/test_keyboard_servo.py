@@ -34,7 +34,7 @@ def fake_client(response, name="srv"):
     )
 
 
-def bridge_with(start_ok=True, parameter_ok=True, profile_ok=True):
+def bridge_with(start_ok=True, parameter_ok=True, profile_ok=True, pivot_ok=True):
     bridge = object.__new__(KeyboardServoBridge)
     bridge.node = SimpleNamespace(
         get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=Time)),
@@ -52,6 +52,8 @@ def bridge_with(start_ok=True, parameter_ok=True, profile_ok=True):
     bridge.parameter_clients = {"right": fake_client(SimpleNamespace(
         results=[SimpleNamespace(successful=parameter_ok, reason="read-only")]))}
     bridge.servo_j_clients = {"right": fake_client(SimpleNamespace(success=profile_ok))}
+    bridge.jog_parameter_client = fake_client(SimpleNamespace(
+        results=[SimpleNamespace(successful=pivot_ok, reason="rejected")]))
     return bridge
 
 
@@ -395,3 +397,31 @@ def test_failed_enable_stops_watching_references():
     assert not bridge.enable("right")[0]
     bridge.node.destroy_subscription.assert_not_called()
     assert "right" not in bridge.watched_arms
+
+
+def test_enable_sets_the_rotation_centre_before_the_jog_starts():
+    """2026-11-06: keyboard rotations turn about the calibrated wire tip (TCP frame offset on keyboard_jog_node)."""
+    bridge = bridge_with()
+    order = []
+    bridge.jog_parameter_client.call_async.side_effect = lambda request: (
+        order.append(("pivot", request.parameters[0].name, list(request.parameters[0].value.double_array_value))),
+        FakeFuture(SimpleNamespace(results=[SimpleNamespace(successful=True, reason="")])))[1]
+    bridge.start_clients["right"].call_async.side_effect = lambda request: (
+        order.append("start"), FakeFuture(SimpleNamespace(success=True, message="")))[1]
+    success, message = bridge.enable("right", [0.0072, -0.0228, 0.0291])
+    assert success and "wire tip (7.2, -22.8, 29.1) mm" in message
+    assert order == [("pivot", "right_pivot_offset_m", [0.0072, -0.0228, 0.0291]), "start"]
+
+
+def test_a_rejected_rotation_centre_still_jogs_about_the_tcp_and_says_so():
+    """An old keyboard_jog_node (stack not restarted) has no rotation-centre parameter: teaching works as before."""
+    bridge = bridge_with(pivot_ok=False)
+    success, message = bridge.enable("right", [0.0, 0.0, 0.018])
+    assert success and "rotation centre NOT set" in message and "pivot_offset_m rejected" in message
+    bridge.start_clients["right"].call_async.assert_called_once()
+
+
+def test_no_wire_tip_rotates_about_the_tcp():
+    bridge = bridge_with()
+    success, message = bridge.enable("right")
+    assert success and "rotation centre TCP" in message

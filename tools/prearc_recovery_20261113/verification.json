@@ -1,0 +1,67 @@
+{
+  "created_at": "2026-11-13T18:28:48.396483+09:00",
+  "change": "One guarded pre-ARC 3G approach recovery after confirmed DI0 stop; unchanged final targets",
+  "eligible_stages": [
+    "weld_wait",
+    "start_wait",
+    "start_safe"
+  ],
+  "retreat_mm": 10,
+  "retreat_speed_mm_s": 10,
+  "reapproach_speed_mm_s": 5,
+  "attempts_per_scenario": 1,
+  "excluded": [
+    "operator STOP",
+    "previous ARC attempt in scenario",
+    "weld motion interruption",
+    "planning failure",
+    "parallel slots",
+    "preview",
+    "fake ARC",
+    "1G",
+    "missing/stale/active/faulted welder feedback"
+  ],
+  "route": [
+    "10 mm outward keeping measured orientation",
+    "original target offset 10 mm outward",
+    "original target"
+  ],
+  "checks": [
+    "confirmed original stop",
+    "fresh ARC OFF / zero current / zero wire feed / idle / clear faults",
+    "touch input freshness",
+    "collision checks",
+    "touch guard",
+    "standstill + target reached + new touch OFF after each leg"
+  ],
+  "tests": [
+    {
+      "files": [
+        "test_prearc_recovery.py",
+        "test_sequence_executor.py"
+      ],
+      "passed": 75,
+      "seconds": 1.7
+    },
+    {
+      "files": [
+        "test_scan_start_touch.py",
+        "test_multipass_3g_steps.py",
+        "test_weld_execution_controller.py",
+        "test_sequence_touch_output.py",
+        "test_weld_sequence_builder.py"
+      ],
+      "passed": 134,
+      "seconds": 35.72
+    }
+  ],
+  "hardware_commands_sent": false,
+  "gui_restarted": false,
+  "load_requirement": "Restart GUI to load updated Python; normal ROS environment resolves new module through existing build source links",
+  "files_sha256": {
+    "construct_robot/construct_robot/application/prearc_recovery.py": "995b69f2f0eb8fd353f196aaf36cc443d21b839e258231a76ca8ab678fb6f25c",
+    "construct_robot/construct_robot/application/sequence_executor.py": "0d347c512c0b4f9db53d8dfdddc18b4b6e967df4e341402de256be7f00ee7c7f",
+    "construct_robot/construct_robot/gui/multipass_3g_auto.py": "97f0c56d652926d437cda90f026531982a3f119771276df7628f2eccc72d5af5",
+    "construct_robot/test/test_prearc_recovery.py": "949114d8dea5192223598b6ce07f03d2f7879ad34a388759a3848dc0ecb39c60"
+  }
+}

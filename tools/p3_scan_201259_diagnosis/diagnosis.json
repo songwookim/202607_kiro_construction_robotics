@@ -1,0 +1,46 @@
+{
+  "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-201259_scan",
+  "reference": {
+    "offset_mm": 150.4921639433401,
+    "turn_deg": 0.10479089932915162,
+    "bevel_world": [
+      0.9990385929861277,
+      -0.03329548782997385,
+      0.028518418863297753
+    ],
+    "root_gap_mm": 5.4556641818937806,
+    "source": "20261113-160921_scan"
+  },
+  "logs": [
+    "specimen model: groove opening 12.2 mm, the specimen's is 10.8 mm: not this groove - trying the groove interior",
+    "the bevel plate's outer edge is not seen along the seam (scan pose?)"
+  ],
+  "outer_edge_checks": [
+    {
+      "points_beyond_min": 1573976,
+      "min_lat": -37.35837020703302,
+      "side": 1.0,
+      "contiguous_profiles": 1483,
+      "profiles_inside_FOV_3mm": 795,
+      "margin_mm_quantiles": [
+        0.20582544220664545,
+        0.21044633787412578,
+        3.322224591027151,
+        7.6096037968406165,
+        79.67321994493257
+      ],
+      "accepted": false
+    }
+  ],
+  "interior_failure": "the root corner was found in only 1 sections (skipped: {'no groove': 1, 'plate tops': 1, 'depth': 6, 'bottom': 1})",
+  "outer_detail": [
+    {
+      "rms": 1.6332576412627549,
+      "coverage": 0.9483823353482737,
+      "idx": 1573976,
+      "chosen": 795,
+      "along": 771,
+      "returned_none": true
+    }
+  ]
+}

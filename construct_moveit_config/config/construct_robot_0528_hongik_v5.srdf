@@ -1,0 +1,190 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Hongik v5: preserved v4 arm groups and unchanged-body collision exemptions; changed EOAT/workpiece exceptions removed. -->
+<robot name="construct_robot_0528_hongik_v5">
+    <group name="left_manipulator">
+        <chain base_link="left_manipulator_base_link" tip_link="left_manipulator_ee_point" />
+    </group>
+    <group name="right_manipulator">
+        <chain base_link="right_manipulator_base_link" tip_link="right_manipulator_ee_point" />
+    </group>
+    <group name="left_tool">
+        <link name="left_manipulator_ee_point" />
+    </group>
+    <group name="right_tool">
+        <link name="right_manipulator_ee_point" />
+    </group>
+    <group name="head_tool">
+        <link name="robot_head_rev_link1" />
+    </group>
+    <group name="robot_head">
+        <joint name="robot_head_rev_joint1" />
+        <joint name="robot_head_rev_joint2" />
+    </group>
+    <group name="dual_arm">
+        <group name="left_manipulator" />
+        <group name="right_manipulator" />
+    </group>
+    <group name="whole_robot">
+        <group name="dual_arm" />
+        <group name="robot_head" />
+    </group>
+    <end_effector name="left_end_effector" parent_link="left_manipulator_ee_point" group="left_tool" parent_group="left_manipulator" />
+    <end_effector name="right_end_effector" parent_link="right_manipulator_ee_point" group="right_tool" parent_group="right_manipulator" />
+    <end_effector name="head_end_effector" parent_link="robot_head_rev_link1" group="head_tool" parent_group="robot_head" />
+    <disable_collisions link1="left_manipulator_link1" link2="right_manipulator_link2" reason="Never" />
+    <disable_collisions link1="base_link" link2="controlbox_link" reason="Adjacent" />
+    <disable_collisions link1="base_link" link2="helios_link" reason="Never" />
+    <disable_collisions link1="base_link" link2="left_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="base_link" link2="left_manipulator_link1" reason="Never" />
+    <disable_collisions link1="base_link" link2="left_manipulator_link2" reason="Never" />
+    <disable_collisions link1="base_link" link2="left_manipulator_link3" reason="Never" />
+    <disable_collisions link1="base_link" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="base_link" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="base_link" link2="right_manipulator_link2" reason="Never" />
+    <disable_collisions link1="base_link" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="base_link" link2="robot_base_link" reason="Adjacent" />
+    <disable_collisions link1="base_link" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="base_link" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="base_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="base_link" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="base_link" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="helios_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="left_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="left_manipulator_link1" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="robot_base_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="controlbox_link" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="helios_link" link2="left_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="helios_link" link2="left_manipulator_link1" reason="Never" />
+    <disable_collisions link1="helios_link" link2="left_manipulator_link3" reason="Never" />
+    <disable_collisions link1="helios_link" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="helios_link" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="helios_link" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="helios_link" link2="robot_head_rev_link2" reason="Adjacent" />
+    <disable_collisions link1="helios_link" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="helios_link" link2="zed_bracket_link" reason="Adjacent" />
+    <disable_collisions link1="hongik_torch_cable" link2="right_manipulator_link6" reason="Never" />
+    <!-- operator 2026-11-23: the torch cable is a flexible hose modelled rigid; for now no collision check of it
+         against the arm links (torch-cleaner / 1G postures: model inside right_manipulator_link4) -->
+    <disable_collisions link1="hongik_torch_cable" link2="right_manipulator_link3" reason="User" />
+    <disable_collisions link1="hongik_torch_cable" link2="right_manipulator_link4" reason="User" />
+    <disable_collisions link1="hongik_torch_cable" link2="right_manipulator_link5" reason="User" />
+    <disable_collisions link1="left_D435_link" link2="left_manipulator_link3" reason="Never" />
+    <disable_collisions link1="left_D435_link" link2="left_manipulator_link5" reason="Never" />
+    <disable_collisions link1="left_D435_link" link2="left_manipulator_link6" reason="Never" />
+    <disable_collisions link1="left_D435_link" link2="left_manipulator_link_ee" reason="Adjacent" />
+    <disable_collisions link1="left_D435_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="left_manipulator_link1" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_base_link" link2="left_manipulator_link2" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="left_manipulator_link3" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="robot_base_link" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_base_link" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_base_link" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="left_manipulator_link2" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_link1" link2="left_manipulator_link3" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="robot_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link1" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link2" link2="left_manipulator_link3" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_link3" link2="left_manipulator_link4" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_link3" link2="left_manipulator_link5" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="left_manipulator_link6" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="left_manipulator_link_ee" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="right_manipulator_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="right_manipulator_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link3" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="left_manipulator_link4" link2="left_manipulator_link5" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_link4" link2="left_manipulator_link6" reason="Never" />
+    <disable_collisions link1="left_manipulator_link5" link2="left_manipulator_link6" reason="Adjacent" />
+    <disable_collisions link1="left_manipulator_link5" link2="left_manipulator_link_ee" reason="Never" />
+    <disable_collisions link1="left_manipulator_link6" link2="left_manipulator_link_ee" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_base_link" link2="right_manipulator_link1" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_base_link" link2="right_manipulator_link2" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="robot_base_link" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_base_link" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_base_link" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="right_manipulator_link2" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_link1" link2="right_manipulator_link3" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="robot_base_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link1" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link2" link2="right_manipulator_link3" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_link3" link2="right_manipulator_link4" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_link3" link2="right_manipulator_link5" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="robot_head_base_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link3" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="right_manipulator_link4" link2="right_manipulator_link5" reason="Adjacent" />
+    <disable_collisions link1="right_manipulator_link4" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="right_manipulator_link5" link2="right_manipulator_link6" reason="Adjacent" />
+    <disable_collisions link1="robot_base_link" link2="robot_head_base_link" reason="Adjacent" />
+    <disable_collisions link1="robot_base_link" link2="robot_head_rev_link1" reason="Never" />
+    <disable_collisions link1="robot_base_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="robot_head_base_link" link2="robot_head_rev_link1" reason="Adjacent" />
+    <disable_collisions link1="robot_head_base_link" link2="robot_head_rev_link2" reason="Never" />
+    <disable_collisions link1="robot_head_rev_link1" link2="robot_head_rev_link2" reason="Adjacent" />
+    <disable_collisions link1="robot_head_rev_link1" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="robot_head_rev_link1" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="robot_head_rev_link2" link2="zed2i_link" reason="Never" />
+    <disable_collisions link1="robot_head_rev_link2" link2="zed_bracket_link" reason="Never" />
+    <disable_collisions link1="zed2i_link" link2="zed_bracket_link" reason="Adjacent" />
+    <!-- EOAT2: delivery 01659f8 rigid tool/link6 pairs only. Cable versus link4/link5 and all H-beam versus robot collisions remain checked. -->
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_eoat_bracket_link" reason="Never" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_eoat_scanner_link" reason="Never" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_gas_nozzle_link" reason="Never" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_torch_body_link" reason="Adjacent" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_torch_cable" reason="Never" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_contact_tip_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="hongik_eoat_scanner_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="hongik_gas_nozzle_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="hongik_torch_body_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="hongik_torch_cable" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_bracket_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="hongik_eoat_scanner_link" link2="hongik_gas_nozzle_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_scanner_link" link2="hongik_torch_body_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_scanner_link" link2="hongik_torch_cable" reason="Never" />
+    <disable_collisions link1="hongik_eoat_scanner_link" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_eoat_scanner_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="hongik_gas_nozzle_link" link2="hongik_torch_body_link" reason="Adjacent" />
+    <disable_collisions link1="hongik_gas_nozzle_link" link2="hongik_torch_cable" reason="Never" />
+    <disable_collisions link1="hongik_gas_nozzle_link" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_gas_nozzle_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="hongik_torch_body_link" link2="hongik_torch_cable" reason="Never" />
+    <disable_collisions link1="hongik_torch_body_link" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_torch_body_link" link2="right_manipulator_link6" reason="Never" />
+    <disable_collisions link1="hongik_torch_cable" link2="hongik_welding_wire_link" reason="Never" />
+    <disable_collisions link1="hongik_welding_wire_link" link2="right_manipulator_link6" reason="Never" />
+</robot>

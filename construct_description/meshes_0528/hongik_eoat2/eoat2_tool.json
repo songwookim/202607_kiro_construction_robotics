@@ -1,0 +1,210 @@
+{
+ "schema": "hongik.eoat_tool/1",
+ "generator": "eoat_description/scripts/make_eoat2_meshes.py",
+ "tool": "lab EOAT 2: DIVUS EOAT Bracket ver2.0 (KIRO Revision-1), VC nano 3D-Z large with its guard, the torch turned 180 deg in its clamp",
+ "cad": {
+  "step": {
+   "name": "261118_DIVUS_EOAT_Bracket_ver2.0.stp",
+   "sha256": "8b7c225b07d26dc47c0cb1fdf6a6449b76b28e8501607794888744aa73a48dd1",
+   "bytes": 14550520
+  },
+  "parts": "meshes/cad2/cad_parts.json",
+  "parts_sha256": "44c9147c4667edde947e2ec676f7d0e69a5aad4dddec173294a13708ef8fe436",
+  "groups": {
+   "bracket": "e1c3c1037866bbd115003079a2b6a7fe46eb0c79b8edf9bf8d8dddae8d58613d",
+   "scanner": "e4a7cf3fcd8c893f98bf40f4b170249dc502b1a3a9fbcebb9e13dfbec77b5df9",
+   "torch": "017eb817aea943f280ccae6533df51bf3853fedaab433488e8504b57cd64d646"
+  }
+ },
+ "frame": {
+  "name": "eoat_base_link",
+  "units": "m",
+  "from_cad_mm": "p = (-x_cad, +y_cad, z_face - z_cad) / 1000: the origin on the flange face, +z away from the flange, the torch at -x, the profiler at +x",
+  "flange_face_z_cad_mm": 19.0000001,
+  "flange_face_solid": "ISO 9409-1-80-6-M8-KIRO-Revision-1"
+ },
+ "dust_plate_mm": 5.0,
+ "dust_plate_box_m": [
+  -0.007000047414,
+  -0.017500047414,
+  0.057000047514,
+  0.158000047414,
+  0.017500047414,
+  0.062000047514
+ ],
+ "torch": {
+  "same_torch_as_the_1st_eoat": {
+   "vertices": 3144,
+   "median_mm": 0.034,
+   "max_mm": 0.104,
+   "rule": "the 1st EOAT's torch vertices (turned back, moved by D) against points of the CAD torch's surface no farther apart than 0.2 mm (a point is at most half that from the surface's nearest sample)"
+  },
+  "translation_from_the_1st_eoat_m": [
+   0.000554923964,
+   0.000702069473,
+   0.129078810777
+  ],
+  "body_axis_xy_m": [
+   -0.141651007915,
+   0.000249999953
+  ],
+  "turn_deg": 180.0,
+  "torch_clamp_joint": {
+   "xyz": [
+    -0.283856939793,
+    -0.000202069566,
+    0.129078810777
+   ],
+   "rpy": [
+    0.0,
+    0.0,
+    3.14159265359
+   ]
+  },
+  "tcp_in_frame": {
+   "xyz_m": [
+    -0.237301943113,
+    0.00024995555,
+    0.426250814105
+   ],
+   "z_axis": [
+    -0.499999328279,
+    1.18207e-07,
+    0.866025791602
+   ],
+   "x_axis": [
+    0.866025791602,
+    9.0903e-08,
+    0.499999328279
+   ]
+  },
+  "rear_end_z_m": 0.106578811746,
+  "cable_joint_xyz": [
+   -0.141651007915,
+   0.000249999953,
+   0.006578811746
+  ]
+ },
+ "optical": {
+  "laser_window_solid": "25-1玻璃",
+  "origin_in_frame_m": [
+   0.01,
+   0.0,
+   0.1281000002
+  ],
+  "opt_xyz": [
+   0.047293999999,
+   -4.24667e-07,
+   -0.1051000002
+  ],
+  "opt_rpy": [
+   3.14159265,
+   0.0,
+   1.57079633
+  ],
+  "parent": "laser_link",
+  "laser_joint": {
+   "xyz": [
+    0.057294,
+    0.0,
+    0.023
+   ],
+   "rpy": [
+    3.1416,
+    0.0,
+    3.1416
+   ]
+  },
+  "rule": "nominal: the origin on the laser window's outer face at the window's centre (the CAD's window moved by the dust plate); axes (X, Y, Z)_opt = (+y, -x, +z)_eoat"
+ },
+ "lab_flange_from_tcp": {
+  "eoat_yaw_rad": -1.5707963,
+  "xyz_m": [
+   0.000249949192,
+   0.23730194312,
+   0.426250814105
+  ],
+  "quat_xyzw": [
+   -0.183012483242,
+   -0.183012390773,
+   -0.68301274349,
+   0.683012802246
+  ]
+ },
+ "profiler_beyond_the_tcp_plane_m": -0.2285609317,
+ "profiler_farthest_point_from_the_torch_axis_m": 0.125226024925,
+ "parts": {
+  "bracket": {
+   "file": "eoat2_bracket_collision.STL",
+   "triangles": 37742,
+   "sha256": "cc474ec5b99df458c8fee7b96abbcd91c498f3a7f9c3610ed2a714d2fe5c28d2",
+   "bbox_m": [
+    -0.166651000977,
+    -0.05,
+    -0.0149999999,
+    0.158000047414,
+    0.05,
+    0.157578811746
+   ]
+  },
+  "scanner": {
+   "file": "eoat2_scanner_collision.STL",
+   "triangles": 72262,
+   "sha256": "66b3950d5cb93be3b6b0b84e77291f610bf7108932dc1a4effbf6314287c8212",
+   "bbox_m": [
+    -0.016,
+    -0.0315,
+    0.043899999719,
+    0.2005,
+    0.031499979019,
+    0.290100006204
+   ]
+  },
+  "torch_body": {
+   "file": "eoat2_torch_body_collision.STL",
+   "triangles": 744,
+   "sha256": "ed425d9613fc716382dd1a6fbde9039da6c5f2d2369b72d1fa97bbd9b9ee21fc",
+   "bbox_m": [
+    -0.209811772156,
+    -0.021749999974,
+    0.106578811746,
+    -0.119651014852,
+    0.022249999788,
+    0.368636702861
+   ]
+  },
+  "gas_nozzle": {
+   "file": "eoat2_gas_nozzle_collision.STL",
+   "triangles": 164,
+   "sha256": "b2c098040a791e6c07e3de519de7eb3caf5391b59de01287283dba46a5ff0a89",
+   "bbox_m": [
+    -0.24656226759,
+    -0.009648214694,
+    0.358637576665,
+    -0.19249176507,
+    0.010148214508,
+    0.432290440168
+   ]
+  },
+  "contact_tip": {
+   "file": "eoat2_contact_tip_collision.STL",
+   "triangles": 140,
+   "sha256": "ed06934f92a130ef01909de10e6c904f2e89fe61d32741211d6adbcd3a59ebc3",
+   "bbox_m": [
+    -0.239986683178,
+    -0.00422642114,
+    0.389371996488,
+    -0.213425318646,
+    0.004726420954,
+    0.427801197137
+   ]
+  }
+ },
+ "visual": {
+  "file": "eoat2_visual.STL",
+  "triangles": 111100,
+  "wire_triangles": 48,
+  "sha256": "8d5a1da8ff3d4b387b349953c139a288742b6fe63605ec6535a5def24c033aa6"
+ },
+ "wire": "collision: the URDF cylinder link (welding_wire_link) from the contact-tip end along +z_TCP; the visual mesh carries the same wire as a prism (what is shown is the whole tool)"
+}

@@ -270,34 +270,21 @@ def test_cancel_stops_before_the_next_motion(monkeypatch):
     scan.host.node.cancel_active_motion.assert_called()
 
 
-def test_local_scan_button_skips_the_lift(monkeypatch, tmp_path):
-    import tkinter as tk
-    from construct_robot.gui import precision_sensing_test_panel as panel_module
-    from test_precision_sensing_test import panel_state
-    for which in ("start", "end", "local_start", "local_end"):
-        (tmp_path / f"scan_{which}.yaml").write_text("x: 1\n")
-    interp = tk.Tcl()
-    panel = panel_state()
-    panel.capturing, panel.scan_folder = False, tmp_path
-    panel.direct_clearance = tk.StringVar(interp, "50")
-    panel.direct_status = tk.StringVar(interp, "")
-    panel.direct = SimpleNamespace(run=Mock())
-    panel.scan_speed_mm_s = tk.StringVar(interp, "8")
-    panel.host.velocity_percent = tk.DoubleVar(interp, 30.0)
-    panel.host.scanner_connection_panel = SimpleNamespace(
-        ip=tk.StringVar(interp, "192.168.3.15"), port=tk.StringVar(interp, "1096"),
-        calib=tk.StringVar(interp, "c.yaml"), gain=tk.StringVar(interp, "0"),
-        sensor_status=tk.StringVar(interp, ""), _stopped=Mock(), _set_busy=Mock())
-    monkeypatch.setattr(panel_module.threading, "Thread",
-                        lambda target, kwargs, **kw: SimpleNamespace(start=lambda: target(**kwargs)))
-    for local, clearance in ((True, 0.0), (False, 0.05)):
-        panel.direct.run.reset_mock()
-        panel.start_direct_scan(local=local)
-        sent = panel.direct.run.call_args.kwargs
-        assert sent["clearance_m"] == pytest.approx(clearance)
-        assert sent["tcp_speed_m_s"] == pytest.approx(0.008) and sent["velocity_scale"] == pytest.approx(0.3)
-        expected = ("scan_local_start.yaml", "scan_local_end.yaml") if local else ("scan_start.yaml", "scan_end.yaml")
-        assert (sent["start_path"].name, sent["end_path"].name) == expected
+def test_adaptive_scan_cancellation_during_ik_prevents_the_approach(monkeypatch):
+    scan, _live, order, events = controller(monkeypatch)
+    stopped = False
+
+    def solve(step, tcp):
+        nonlocal stopped
+        assert step["positions"] == START.positions
+        assert xyz(tcp) == xyz(START.tcp)
+        stopped = True
+        return (0.15,) * 6
+
+    scan.host.node._closest_corrected_joint_target = solve
+    result = run(scan, clearance_m=0, resolve_start_ik=True, cancel_requested=lambda: stopped)
+    assert result["status"] == "ERROR" and "canceled" in result["message"]
+    assert order == [] and events == []
 
 
 def test_estimate_summary_lists_ends_and_pass_start_goal():
@@ -400,48 +387,78 @@ def test_estimate_poses_read_the_kiro_pass_files(tmp_path):
     assert xyz(poses[0][1]) == pytest.approx((0.1, 0.2, 0.3)) and poses[0][1].orientation.y == 1.0
 
 
-def test_move_to_estimated_pose_plans_a_tcp_line_through_the_sequence_runner(monkeypatch):
+def test_local_scan_button_records_c_d_c_without_a_lift(monkeypatch, tmp_path):
     import tkinter as tk
-    from test_precision_sensing_test import panel_state
+    from construct_robot.gui import precision_sensing_test_panel as panel_module
+    for which in ("local_start", "local_end"):
+        (tmp_path / f"scan_{which}.yaml").write_text("x: 1\n")
     interp = tk.Tcl()
-    panel = panel_state()
-    panel.capturing = False
-    panel.estimate_text = tk.StringVar(interp, "")
-    panel.pose_choice = tk.StringVar(interp, "Pass 1 start")
-    panel.estimated_poses = [("Pass 1 start", pose(0.06, -1.55, 0.58, q=(0.0, 0.0, 0.0, 1.0)))]
-    panel.host.node._current_tcp_pose = lambda group: pose(0.06, -1.50, 0.70)
-    panel.host.velocity_percent = tk.DoubleVar(interp, 20.0)
-    panel.estimate_scan_dir = "/scan"
-    panel.apply_correction = tk.BooleanVar(interp, False)
-    panel.relative_model = tk.StringVar(interp, "hongik_tcp")
-    from construct_robot.application import scan_correction
+    panel = object.__new__(panel_module.PrecisionSensingTestPanel)
+    panel.busy, panel.capturing, panel.scan_folder = False, False, tmp_path
+    panel.estimating = False
+    panel.direct_status = tk.StringVar(interp, "")
+    panel.direct = SimpleNamespace(run=Mock())
+    panel.scan_speed_mm_s = tk.StringVar(interp, "8")
+    panel._set_busy = Mock()
+    panel._motion_blocker = Mock(return_value=None)
+    panel.host = SimpleNamespace(
+        velocity_percent=tk.DoubleVar(interp, 30.0), log=Mock(), error=Mock(),
+        scanner_connection_panel=SimpleNamespace(
+            ip=tk.StringVar(interp, "192.168.3.15"), port=tk.StringVar(interp, "1096"),
+            calib=tk.StringVar(interp, "c.yaml"), gain=tk.StringVar(interp, "0"),
+            sensor_status=tk.StringVar(interp, ""), _stopped=Mock(), _set_busy=Mock()))
+    monkeypatch.setattr(panel_module.threading, "Thread",
+                        lambda target, kwargs, **kw: SimpleNamespace(start=lambda: target(**kwargs)))
+    panel.start_local_scan()
+    sent = panel.direct.run.call_args.kwargs
+    assert sent["clearance_m"] == 0.0 and sent["return_pass"] is True
+    assert sent["tcp_speed_m_s"] == pytest.approx(0.008) and sent["velocity_scale"] == pytest.approx(0.3)
+    assert (sent["start_path"].name, sent["end_path"].name) == ("scan_local_start.yaml", "scan_local_end.yaml")
+    assert sent["sensor"]["calib_file"] == "c.yaml"
+
+
+def _setup_scan(tmp_path, *, height=0.367, lateral=0.0, start=-0.040, end=0.230, quat=None):
+    """Synthetic C -> D recording over a 200 mm seam along +X, plate normal +Z, sensor looking straight down."""
+    import json
+    from construct_robot.application.direct_scan import CALIBRATED_SCAN_QUAT
+    est = tmp_path / "hongik_estimate"
+    est.mkdir(parents=True)
+    json.dump({"u": [1, 0, 0], "n_plate": [0, 0, 1],
+               "ends": {"S": {"point_m": [0, 0, 0]}, "E": {"point_m": [0.2, 0, 0]}}}, open(est / "estimate.json", "w"))
+    frames = []
+    for x in np.linspace(start, end, 50):
+        T = np.eye(4)
+        T[:3, :3] = np.diag([1.0, -1.0, -1.0]) @ np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1.0]])  # laser x across (Y)
+        T[:3, 3] = [x, -lateral, height]
+        frames.append(T)
+    T = np.array(frames)
+    np.savez(tmp_path / "scan.npz", T_world_optical=T, x_mm=np.zeros((50, 4)))
+    json.dump({"scan_start_tcp": {"orientation_xyzw": list(quat or CALIBRATED_SCAN_QUAT)}}, open(tmp_path / "scan.json", "w"))
+    return tmp_path
+
+
+def test_scan_setup_check_passes_the_reference_geometry(tmp_path):
+    from construct_robot.application.direct_scan import scan_setup_check
+    result = scan_setup_check(_setup_scan(tmp_path))
+    v = result["values"]
+    assert v["standoff_mm"] == pytest.approx(367.0) and v["margin_start_mm"] == pytest.approx(40.0)
+    assert v["margin_end_mm"] == pytest.approx(30.0) and v["line_across_deg"] == pytest.approx(90.0)
+    assert v["axis_tilt_deg"] == pytest.approx(0.0, abs=1e-6) and v["orientation_change_deg"] == pytest.approx(0.0, abs=1e-6)
+    assert result["warnings"] == []
+
+
+def test_scan_setup_check_warns_on_short_ends_far_groove_height_and_new_orientation(tmp_path):
+    from construct_robot.application.direct_scan import scan_setup_check
+    result = scan_setup_check(_setup_scan(tmp_path, height=0.30, lateral=0.08, end=0.21, quat=(0, 0, 0, 1)))
+    text = " | ".join(result["warnings"])
+    assert "센서-루트 거리 300 mm" in text and "홈이 레이저 선 중심에서" in text
+    assert "판 끝 끝을 10 mm만 지남" in text and "캘리브레이션 자세에서" in text
+
+
+def test_cap_surface_band_option_is_explicit_in_estimator_process(monkeypatch, tmp_path):
     calls = []
-
-    def target(scan_dir, label, current, correction, relative, orientations=None):
-        calls.append((scan_dir, label, correction, relative))
-        assert orientations == {}
-        moved = pose(0.06, -1.55, 0.58)
-        moved.orientation = current.orientation          # no taught pass orientation: the current one is kept
-        return moved, {"corrected": False, "aim_m": None, "pass_orientation": False}
-    monkeypatch.setattr(scan_correction, "estimated_move_target", target)
-    from construct_robot.application import scan_four_pass
-    monkeypatch.setattr(scan_four_pass, "load_pass_orientations", lambda: {})
-    panel.host.run_sequence = Mock()
-    panel.host.log = Mock()
-    panel.move_to_estimated_pose(False)
-    run_all, execute = panel.host.run_sequence.call_args[0]
-    step = panel.host.run_sequence.call_args.kwargs["steps_override"][0]
-    assert run_all and not execute
-    assert calls == [("/scan", "Pass 1 start", None, "hongik_tcp")]
-    assert step["type"] == "motion" and step["velocity_scale"] == pytest.approx(0.2)
-    assert step["touch_guard"] and not step["continue_after_touch"] and not step["allow_initial_touch_motion"]
-    assert xyz(step["points"][0]) == pytest.approx((0.06, -1.50, 0.70))
-    assert xyz(step["points"][-1]) == pytest.approx((0.06, -1.55, 0.58))
-    for point in step["points"]:                          # target orientation ignored: the current one is kept
-        assert (point.orientation.y, point.orientation.w) == pytest.approx((1.0, 0.0))
-    panel.host.robot_connected = {"right": False}
-    panel.host.run_sequence.reset_mock()
-    panel.move_to_estimated_pose(True)                     # execute needs the right arm
-    panel.host.run_sequence.assert_not_called()
-
-
+    monkeypatch.setattr(direct_scan, "_run_estimator_process", lambda cmd, *args: calls.append(cmd))
+    direct_scan.run_estimate("kiro", tmp_path)
+    assert "--cap-surface-band" not in calls[-1]
+    direct_scan.run_estimate("kiro", tmp_path, allow_surface_band=True)
+    assert "--cap-surface-band" in calls[-1]

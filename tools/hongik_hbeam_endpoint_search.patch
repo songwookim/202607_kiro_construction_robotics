@@ -1,0 +1,57 @@
+--- joint_section.py
++++ joint_section.py
+@@ -158,6 +158,11 @@
+ 
+ 
+ def _associate(P, edges, origin, axis, axial_margin):
++    from .hbeam_lateral_native import associate_section
++
++    native = associate_section(P, edges, origin, axis, axial_margin)
++    if native is not None:
++        return native
+     station = (P-origin) @ axis
+     best = np.full(len(P), np.inf)
+     owner = np.full(len(P), -1, int)
+@@ -648,23 +653,28 @@
+     # ... the joint's other faces: where the design puts them to its declared fabrication tolerance
+     scales=np.r_[np.sqrt(observed_scale**2+dimension_sigma**2*np.sum(dimension_jacobian**2,axis=1)),
+                  np.full(len(edges)-len(ROLES),np.hypot(observed_scale,float(fabrication_tolerance_m)))]
+-    normals=np.array([e['N'] for e in edges])
++    # Both implementations score the original rays and the whole lateral search grid.
++    from .hbeam_lateral_native import lateral_costs
++
+     # the joint's two halves along it, each read on its own: a section that lies askew is one place at one end, another at
+     # the other
+     along=station[use]; half=along>=float(np.average(along,weights=w))
+-    def cost(d):
+-        t,owner=first_hit(A-d*sq,D,edges,root[0],u,0.)
+-        met=owner>=0
+-        expected=np.where(met,t,limit)
+-        cos=np.clip(np.abs(np.einsum('ij,ij->i',D,normals[owner])),1e-9,1.)
+-        sd=scales[owner]/cos                                               # the face's scatter along the ray
+-        rho=measured-expected
+-        face=np.where(met,np.exp(-.5*(rho/sd)**2)/(sd*np.sqrt(2*np.pi)),0.)
+-        # in front of the face: anywhere before it; past it (or a ray that meets nothing): anywhere up to the limit
+-        other=np.where(met&(rho<0.),1./np.clip(expected,sd,None),1./np.clip(limit-np.where(met,expected,0.),sd,None))
+-        c=-w*np.log(face+other)
+-        return float(c[~half].sum()),float(c[half].sum())
+-    parts=np.array(M.thread_map(cost,shifts))     # the candidates are independent: side by side, in the shifts' order
++    parts = lateral_costs(A, D, limit, measured, w, half, edges, root[0], u, sq, scales, shifts, M.thread_map)
++    if parts is None:
++        normals=np.array([e['N'] for e in edges])
++        def cost(d):
++            t,owner=first_hit(A-d*sq,D,edges,root[0],u,0.)
++            met=owner>=0
++            expected=np.where(met,t,limit)
++            cos=np.clip(np.abs(np.einsum('ij,ij->i',D,normals[owner])),1e-9,1.)
++            sd=scales[owner]/cos                                               # the face's scatter along the ray
++            rho=measured-expected
++            face=np.where(met,np.exp(-.5*(rho/sd)**2)/(sd*np.sqrt(2*np.pi)),0.)
++            # in front of the face: anywhere before it; past it (or a ray that meets nothing): anywhere up to the limit
++            other=np.where(met&(rho<0.),1./np.clip(expected,sd,None),1./np.clip(limit-np.where(met,expected,0.),sd,None))
++            c=-w*np.log(face+other)
++            return float(c[~half].sum()),float(c[half].sum())
++        parts=np.array(M.thread_map(cost,shifts))     # the candidates are independent: side by side, in the shifts' order
+     costs=(parts.sum(axis=1)+.5*(shifts/sigma)**2).tolist()
+     best=int(np.argmin(costs))
+     # What each half's returns say about its place: the places weighed by how well they explain that half (the same

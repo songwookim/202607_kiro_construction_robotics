@@ -46,6 +46,14 @@ from construct_robot.io.teaching_yaml import (
     save_seam_teaching_reference_yaml,
 )
 from construct_robot.io.weld_logging import read_weld_pass_reference
+from construct_robot.application.tcp_ik_batch import start_tcp_ik_batch
+
+
+def require_usable_pass_target(reference, number):
+    """Unmeasured P2 fallback may be displayed alongside usable other passes, not applied for motion."""
+    reasons = reference.get("target_review_required")
+    if reasons:
+        raise ValueError(f"Pass {number} target needs review: {reasons}")
 
 
 class MultipassController:
@@ -54,12 +62,71 @@ class MultipassController:
     def __init__(self, host):
         self.host = host
 
+    def load_scan_pass_3g(self, folder, number):
+        return self.load_scan_pass(folder, number, "3G")
+
+    def load_scan_pass(self, folder, number, position="1G"):
+        """Load/apply one scan pass, including its current corrections and IK.
+
+        Other passes need not exist. The all-four registration workflow keeps
+        its own completeness checks; no dummy references are created here.
+        """
+        host = self.host
+        try:
+            allowed = (1, 2, 3) if position == "3G" else (1, 2, 3, 4)
+            if position not in ("1G", "3G") or getattr(host, "welding_position", "1G") != position or number not in allowed:
+                raise ValueError(f"selected scan pass requires Welding {position} and {allowed}")
+            if (getattr(host, "_tcp_ik_batch", None) or {}).get("status") == "pending":
+                raise ValueError("previous TCP IK is still applying")
+            folder = Path(folder).expanduser().resolve()
+            path = folder / f"pass_{number}.yaml"
+            doc = yaml.safe_load(path.read_text()) or {}
+            if (doc.get("generated_from") or {}).get("weld_position", "1G") != position:
+                raise ValueError(f"{path} is not a {position} scan pass")
+            from construct_robot.application.scan_four_pass import sync_target_adjustment
+            if position == "3G" and "plate_touch_offsets_seam_m" not in (doc.get("generated_from") or {}):
+                for line in sync_target_adjustment(folder, position, passes=(number,)):
+                    host.log(f"{position} P{number} · {line}")
+            reference = read_pass_teaching_reference(path, number)
+            require_usable_pass_target(reference, number)
+        except (OSError, ValueError, TypeError, yaml.YAMLError) as error:
+            host.error(f"Cannot load {position} P{number}: {error}")
+            return False
+        if host.four_pass_loaded_folder != folder:
+            host.four_pass_references = {}
+            host.four_pass_corrected = {}
+            host.four_pass_output_folder = None
+            host.four_pass_history = copy.deepcopy(reference.get("correction_history", []))
+        host.four_pass_folder.set(str(folder))
+        host.four_pass_loaded_folder = folder
+        host.four_pass_references[number] = reference
+        host.four_pass_corrected[number] = {
+            end: copy.deepcopy(reference[end]) for end in ("start_wait", "start", "goal_wait", "goal")}
+        host.multi_pass_registration = None
+        host.selected_pass_number.set(number)
+        host._selected_pass()
+        # The canonical selected YAML already contains its current edits and
+        # touch corrections. Reuse the existing loader and full TCP IK checks.
+        return bool(host._apply_selected_pass_teaching(use_saved_teaching=True))
+
     def load_references(self):
         host = self.host
         folder = Path(host.four_pass_folder.get()).expanduser().resolve()
         try:
             if not folder.is_dir():
                 raise ValueError(f"4-pass work folder does not exist: {folder}")
+            # operator 2026-11-08: 1G and 3G results are kept apart - each Welding tab loads only its own
+            from construct_robot.application.scan_four_pass import four_pass_position
+            position = getattr(host, "welding_position", "1G")
+            made_for = four_pass_position(folder)
+            if (folder / "pass_1.yaml").is_file() and made_for != position:
+                raise ValueError(f"{folder.name} is a {made_for} four-pass result; Welding · {position} loads only "
+                                 f"{position} results")
+            if position != "1G" and made_for == position:
+                # the current adjustment file (edited after this folder was generated) applies on load
+                from construct_robot.application.scan_four_pass import sync_target_adjustment
+                for line in sync_target_adjustment(folder, position):
+                    host.log(f"Four-pass {position} · {line}")
 
             # Feedback logs are immutable execution evidence.  Editable pass
             # teaching is stored directly in the browsed folder as
@@ -326,6 +393,7 @@ class MultipassController:
             if number not in (1, 2, 3, 4):
                 raise ValueError("Select Pass 1, 2, 3, or 4")
             host._validate_four_pass_source_hashes()
+            require_usable_pass_target(host.four_pass_references[number], number)
             waits = {
                 endpoint: host._multi_pass_translated_wait(number, endpoint)
                 for endpoint in ("start", "goal")
@@ -814,6 +882,7 @@ class MultipassController:
                 "timestamp": timestamp,
                 "pass": pass_number,
                 "requires_ik": True,
+                "target_review_required": copy.deepcopy(reference.get("target_review_required", [])),
                 "correction_anchor_pass": number,
                 "correction_history": copy.deepcopy(history),
                 "poses": pose_entries,
@@ -871,6 +940,7 @@ class MultipassController:
                 raise ValueError("Endpoint must be START or GOAL")
             target = copy.deepcopy(host.four_pass_corrected[number][endpoint])
             host._validate_four_pass_source_hashes()
+            require_usable_pass_target(host.four_pass_references[number], number)
         except (KeyError, OSError, TypeError, ValueError) as error:
             host.error(f"Cannot move to corrected endpoint: {error}")
             return
@@ -1101,7 +1171,7 @@ class MultipassController:
     def apply_selected_pass_correction(self):
         """Load the selected pass from the cumulative seam-correction state."""
         host = self.host
-        host._apply_selected_pass_teaching(use_saved_teaching=False)
+        return host._apply_selected_pass_teaching(use_saved_teaching=False)
 
     def load_saved_teaching_for_selected_pass(self):
         """Load the selected pass's explicit manual-teaching override."""
@@ -1111,6 +1181,9 @@ class MultipassController:
     def apply_selected_pass_teaching(self, use_saved_teaching):
         """Apply either cumulative correction or explicit saved teaching."""
         host = self.host
+        if (getattr(host, "_tcp_ik_batch", None) or {}).get("status") == "pending":
+            host.error("Cannot apply selected pass: previous TCP IK is still applying")
+            return False
         try:
             number = host._selected_pass()
             if number not in (1, 2, 3, 4):
@@ -1138,6 +1211,7 @@ class MultipassController:
                 reference = read_pass_teaching_reference(saved_path, number)
                 teaching_source = f"saved pass teaching {saved_path}"
                 resolve_corrected_ik = bool(reference.get("requires_ik"))
+            require_usable_pass_target(reference, number)
             additional_poses = {}
             for pose_name in ("robot_start", "weld_wait", "weld_finish"):
                 entry = reference.get("additional_pose_entries", {}).get(pose_name)
@@ -1170,6 +1244,11 @@ class MultipassController:
             "weld_start", "weld_goal_wait", "weld_end",
         ):
             provenance.pop(pose_name, None)
+            # the pass file's own provenance (a scan-generated pass: capture_source "scan_estimate", so its START
+            # height comes from the start touch - operator 2026-11-12)
+            stored = (reference.get("capture_provenance") or {}).get(pose_name)
+            if isinstance(stored, dict):
+                provenance[pose_name] = copy.deepcopy(stored)
         for endpoint, pose_name in (
             ("start_wait", "weld_start_wait"),
             ("start", "weld_start"),
@@ -1202,6 +1281,7 @@ class MultipassController:
             return
         host.teaching_pose_changed()
         if resolve_corrected_ik:
+            plate = bool(provenance.get("weld_start", {}).get("plate_joint_path"))
             ik_targets = tuple(
                 (
                     "goal" if endpoint.startswith("goal") else "start",
@@ -1210,7 +1290,8 @@ class MultipassController:
                     tuple(joint_states[endpoint][0]),
                     pose_name,
                     # generated pass files: IK from their stored joints (same arm branch)
-                    *((tuple(joint_states[endpoint][1]),) if reference.get("requires_ik") else ()),
+                    *((tuple(joint_states[endpoint][1]), plate) if plate else
+                      (tuple(joint_states[endpoint][1]),) if reference.get("requires_ik") else ()),
                 )
                 for endpoint, pose_name in (
                     ("start_wait", "weld_start_wait"),
@@ -1224,19 +1305,14 @@ class MultipassController:
                 # every joint state, the extra poses included.
                 ik_targets += tuple(
                     (endpoint, "right_manipulator", copy.deepcopy(stored[3]),
-                     tuple(stored[1]), pose_name, tuple(stored[2]))
+                     tuple(stored[1]), pose_name, tuple(stored[2]), *((True,) if plate else ()))
                     for pose_name, endpoint in (
                         ("weld_wait", "start"), ("weld_finish", "goal"),
                     )
                     for stored in (additional_poses.get(pose_name),)
                     if stored is not None
                 )
-            threading.Thread(
-                target=partial(host.node.resolve_tcp_joint_states,
-                               task_position=getattr(host, "welding_position", None)),
-                args=(ik_targets,),
-                daemon=True,
-            ).start()
+            start_tcp_ik_batch(host, ik_targets, getattr(host, "welding_position", None))
             load_completion = "resolving corrected joint states"
         else:
             try:
@@ -1260,6 +1336,7 @@ class MultipassController:
                 host.error(f"Saved pass teaching restore failed: {error}")
                 return
             load_completion = "saved joint/TCP pairs restored exactly"
+            host._tcp_ik_batch = None
         host._set_four_pass_status(
             f"Pass {number} corrected WAIT/START/GOAL WAIT/GOAL loaded into "
             f"Teaching Detail · {teaching_source} · {load_completion}"
@@ -1269,3 +1346,4 @@ class MultipassController:
             f"four teaching poses loaded · {load_completion} · "
             "no welding started"
         )
+        return True

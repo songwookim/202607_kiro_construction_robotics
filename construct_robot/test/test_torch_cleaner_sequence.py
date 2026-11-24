@@ -240,7 +240,7 @@ def test_cleaner_wire_feed_follows_inside_pose(tmp_path):
     assert [step["parallel_slot"] for step in steps] == [1, 2, 3]
 
 
-def test_saved_cleaner_sequence_uses_key_poses_returns_to_start_and_feeds_075s():
+def test_saved_cleaner_sequence_uses_key_poses_returns_to_start_and_feeds_1s():
     from construct_robot.gui.torch_cleaner_panel import CLEANER_KEY_POSES
     folder = teaching_config_dir() / "torch_cleaner_teaching"
     tokens = load_cleaner_order(folder)
@@ -248,12 +248,12 @@ def test_saved_cleaner_sequence_uses_key_poses_returns_to_start_and_feeds_075s()
     assert tokens[0] == tokens[-1] == "start"
     assert "end" not in tokens
     assert set(poses) <= set(CLEANER_KEY_POSES.values())
-    assert [t for t in tokens if t.startswith("WIRE_FORWARD:")] == ["WIRE_FORWARD:0.75"]
+    assert [t for t in tokens if t.startswith("WIRE_FORWARD:")] == ["WIRE_FORWARD:1.0"]
     for name in set(poses):
         assert (folder / f"{name}.yaml").is_file(), name
     from construct_robot.io.teaching_yaml import load_initial_state_yaml
     steps = build_cleaner_sequence_steps(folder, tokens, 5.0, load_initial_state_yaml)
-    assert [s["duration"] for s in steps if s["type"] == "wire_feed"] == [0.75]
+    assert [s["duration"] for s in steps if s["type"] == "wire_feed"] == [1.0]
     assert steps[0]["positions"] == steps[-1]["positions"]
 
 

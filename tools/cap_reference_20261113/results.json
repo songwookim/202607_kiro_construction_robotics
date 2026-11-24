@@ -1,0 +1,250 @@
+[
+  {
+    "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan",
+    "output": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/20261113-080502_scan",
+    "generation_write_s": 2.1333770920173265,
+    "robot_motion_s": 0,
+    "comparison": {
+      "start": {
+        "predicted_wire_world_m": [
+          -0.021629433658711655,
+          -1.8772053455476685,
+          0.9890355590705933
+        ],
+        "difference_to_reference_teaching_mm": [
+          0.0,
+          -2.220446049250313e-13,
+          1.1102230246251565e-13
+        ],
+        "raw_cap": {
+          "method": "cap_rule",
+          "reason": "moved 6.5 mm inward past an end defect",
+          "aim_across_mm": 7.506351150675874,
+          "aim_height_mm": 13.216957879884053,
+          "end_inset_mm": 8.0,
+          "opening_mm": 10.008468200901165
+        },
+        "corrected_cap": {
+          "method": "cap_taught_rule",
+          "reason": "per-end I/J rule on the current scan",
+          "aim_across_mm": 4.936848178625788,
+          "aim_height_mm": 8.281133118307169,
+          "end_inset_mm": -0.20442764012952033,
+          "opening_mm": 10.008468200901165,
+          "taught_reference": {
+            "id": "P3_IJ_20261113_0805",
+            "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/cap_aim_reference_3g.yaml",
+            "applied": true,
+            "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan",
+            "rule": {
+              "inset_mm": -0.20442764012952033,
+              "opening_fraction": 0.49326710936457524,
+              "above_top_mm": -3.9358247615768853
+            },
+            "raw_rule": {
+              "method": "cap_rule",
+              "reason": "moved 6.5 mm inward past an end defect",
+              "aim_across_mm": 7.506351150675874,
+              "aim_height_mm": 13.216957879884053,
+              "end_inset_mm": 8.0,
+              "opening_mm": 10.008468200901165
+            },
+            "raw_aim_world_m": [
+              -0.016823521146793346,
+              -1.874548558898427,
+              0.9926574439627119
+            ],
+            "corrected_aim_world_m": [
+              -0.019639433658711656,
+              -1.8791953455476684,
+              0.9843655590705933
+            ]
+          }
+        }
+      },
+      "goal": {
+        "predicted_wire_world_m": [
+          -0.017793718752702532,
+          -1.8852593907336457,
+          1.187463882072007
+        ],
+        "difference_to_reference_teaching_mm": [
+          -3.469446951953614e-15,
+          -2.220446049250313e-13,
+          0.0
+        ],
+        "raw_cap": {
+          "method": "cap_rule",
+          "reason": "end defect reaches 42 mm in (limit 25): design end",
+          "aim_across_mm": 7.506351150675874,
+          "aim_height_mm": 13.216957879884053,
+          "end_inset_mm": 1.5,
+          "opening_mm": 10.008468200901165
+        },
+        "corrected_cap": {
+          "method": "cap_taught_rule",
+          "reason": "per-end I/J rule on the current scan",
+          "aim_across_mm": 7.201966305216553,
+          "aim_height_mm": 4.958290241438052,
+          "end_inset_mm": 1.6163925601189333,
+          "opening_mm": 10.008468200901165,
+          "taught_reference": {
+            "id": "P3_IJ_20261113_0805",
+            "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/cap_aim_reference_3g.yaml",
+            "applied": true,
+            "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan",
+            "rule": {
+              "inset_mm": 1.6163925601189333,
+              "opening_fraction": 0.7195872695651955,
+              "above_top_mm": -7.258667638446002
+            },
+            "raw_rule": {
+              "method": "cap_rule",
+              "reason": "end defect reaches 42 mm in (limit 25): design end",
+              "aim_across_mm": 7.506351150675874,
+              "aim_height_mm": 13.216957879884053,
+              "end_inset_mm": 1.5,
+              "opening_mm": 10.008468200901165
+            },
+            "raw_aim_world_m": [
+              -0.015200269791777986,
+              -1.8790119754688264,
+              1.1830982299502666
+            ],
+            "corrected_aim_world_m": [
+              -0.01580371875270253,
+              -1.8872493907336456,
+              1.182793882072007
+            ]
+          }
+        }
+      }
+    },
+    "other_passes_unchanged": true,
+    "note": "Reference scan is fitting data; other scan has no independently taught ground truth."
+  },
+  {
+    "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080257_scan",
+    "output": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/20261113-080257_scan",
+    "generation_write_s": 2.429875770001672,
+    "robot_motion_s": 0,
+    "comparison": {
+      "start": {
+        "predicted_wire_world_m": [
+          -0.020088233983535174,
+          -1.8786750610776826,
+          0.9886786539852086
+        ],
+        "difference_to_reference_teaching_mm": [
+          1.5411996751764807,
+          -1.4697155300142928,
+          -0.35690508538455123
+        ],
+        "raw_cap": {
+          "method": "cap_rule",
+          "reason": "moved 5.5 mm inward past an end defect",
+          "aim_across_mm": 6.541202609801429,
+          "aim_height_mm": 12.218273333903456,
+          "end_inset_mm": 7.0,
+          "opening_mm": 8.721603479735238
+        },
+        "corrected_cap": {
+          "method": "cap_taught_rule",
+          "reason": "per-end I/J rule on the current scan",
+          "aim_across_mm": 4.3020801374730215,
+          "aim_height_mm": 7.2824485723265715,
+          "end_inset_mm": -0.20442764012952033,
+          "opening_mm": 8.721603479735238,
+          "taught_reference": {
+            "id": "P3_IJ_20261113_0805",
+            "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/cap_aim_reference_3g.yaml",
+            "applied": true,
+            "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan",
+            "rule": {
+              "inset_mm": -0.20442764012952033,
+              "opening_fraction": 0.49326710936457524,
+              "above_top_mm": -3.9358247615768853
+            },
+            "raw_rule": {
+              "method": "cap_rule",
+              "reason": "moved 5.5 mm inward past an end defect",
+              "aim_across_mm": 6.541202609801429,
+              "aim_height_mm": 12.218273333903456,
+              "end_inset_mm": 7.0,
+              "opening_mm": 8.721603479735238
+            },
+            "raw_aim_world_m": [
+              -0.015831805520061158,
+              -1.8759358083098332,
+              0.9913419536124358
+            ],
+            "corrected_aim_world_m": [
+              -0.018098233983535175,
+              -1.8806650610776825,
+              0.9840086539852086
+            ]
+          }
+        }
+      },
+      "goal": {
+        "predicted_wire_world_m": [
+          -0.022531673433540095,
+          -1.8853120267640937,
+          1.1871783402146177
+        ],
+        "difference_to_reference_teaching_mm": [
+          -4.737954680837566,
+          -0.052636030448249826,
+          -0.28554185738927096
+        ],
+        "raw_cap": {
+          "method": "cap_rule",
+          "reason": "end defect reaches 59 mm in (limit 25): design end",
+          "aim_across_mm": 6.541202609801429,
+          "aim_height_mm": 12.218273333903456,
+          "end_inset_mm": 1.5,
+          "opening_mm": 8.721603479735238
+        },
+        "corrected_cap": {
+          "method": "cap_taught_rule",
+          "reason": "per-end I/J rule on the current scan",
+          "aim_across_mm": 6.275954834212988,
+          "aim_height_mm": 3.9596056954574546,
+          "end_inset_mm": 1.6163925601189333,
+          "opening_mm": 8.721603479735238,
+          "taught_reference": {
+            "id": "P3_IJ_20261113_0805",
+            "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113/cap_aim_reference_3g.yaml",
+            "applied": true,
+            "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan",
+            "rule": {
+              "inset_mm": 1.6163925601189333,
+              "opening_fraction": 0.7195872695651955,
+              "above_top_mm": -7.258667638446002
+            },
+            "raw_rule": {
+              "method": "cap_rule",
+              "reason": "end defect reaches 59 mm in (limit 25): design end",
+              "aim_across_mm": 6.541202609801429,
+              "aim_height_mm": 12.218273333903456,
+              "end_inset_mm": 1.5,
+              "opening_mm": 8.721603479735238
+            },
+            "raw_aim_world_m": [
+              -0.019969529740615242,
+              -1.879062319291526,
+              1.1827717166258085
+            ],
+            "corrected_aim_world_m": [
+              -0.020541673433540096,
+              -1.8873020267640936,
+              1.1825083402146177
+            ]
+          }
+        }
+      }
+    },
+    "other_passes_unchanged": true,
+    "note": "Reference scan is fitting data; other scan has no independently taught ground truth."
+  }
+]

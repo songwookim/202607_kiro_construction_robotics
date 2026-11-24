@@ -53,22 +53,24 @@ def scan_line_pose(start, end):
     return result
 
 
-def check_scan_line(start, end):
-    """Validate the taught line; returns (length_m, tilt_deg, orientation_change_deg)."""
+def check_scan_line(start, end, max_tilt_deg=MAX_1G_SEAM_TILT_DEG):
+    """Validate the taught line; returns (length_m, tilt_deg, orientation_change_deg). max_tilt_deg: the 1G limit
+    by default; 90 for a 3G (vertical) scan line."""
     for name, pose in (("start", start), ("end", end)):
         if not pose_is_valid(pose.tcp):
             raise ValueError(f"scan {name} TCP pose is invalid; re-teach it")
     tilt, length = seam_tilt_deg(_position(start.tcp), _position(end.tcp))
     if length < MIN_SCAN_LENGTH_M:
         raise ValueError(f"scan start and end are only {length * 1000.0:.1f} mm apart")
-    if tilt > MAX_1G_SEAM_TILT_DEG:
-        raise ValueError(f"scan line is {tilt:.0f}° from horizontal (1G limit {MAX_1G_SEAM_TILT_DEG:.0f}°); "
+    if tilt > max_tilt_deg:
+        raise ValueError(f"scan line is {tilt:.0f}° from horizontal (1G limit {max_tilt_deg:.0f}°); "
                          "re-teach I/J along the seam at the same height")
     change = math.degrees(quaternion_angular_distance(start.tcp.orientation, end.tcp.orientation))
     return length, tilt, change
 
 
-def build_scan_steps(current_tcp, start, end, *, clearance_m, tcp_speed_m_s, velocity_scale, return_pass=False):
+def build_scan_steps(current_tcp, start, end, *, clearance_m, tcp_speed_m_s, velocity_scale, return_pass=False,
+                     max_tilt_deg=MAX_1G_SEAM_TILT_DEG):
     """Steps: lift from the current pose, joint move to the scan start, scan line (recorded), lift.
     return_pass: also scan back from the end to the start (a second, opposite pass over both seam ends, as the
     Hongik 1G passes alternate S->E / E->S); the recording spans both lines."""
@@ -77,7 +79,7 @@ def build_scan_steps(current_tcp, start, end, *, clearance_m, tcp_speed_m_s, vel
     if not 0.0001 <= float(tcp_speed_m_s) <= 0.5:
         raise ValueError("scan TCP speed must be 0.1..500 mm/s")
     velocity_scale = max(0.01, min(1.0, float(velocity_scale)))
-    check_scan_line(start, end)
+    check_scan_line(start, end, max_tilt_deg)
 
     def line(name, a, b, *, speed=0.0, record=False):
         return ScanStep(name, {

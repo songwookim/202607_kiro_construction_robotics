@@ -24,6 +24,17 @@ def hongik_calib_path():
     return path if os.path.isfile(path) else ""
 
 
+KIRO_CALIB_NAME_3G = "eoat_kiro_handeye_3g.yaml"
+
+
+def kiro_calib_path_3g():
+    """The hand-eye file for the 3G scan orientation (its own translation fix); falls back to the 1G file until it
+    exists (then 3G positions carry the 1G file's orientation-dependent error)."""
+    from construct_robot.io.teaching_yaml import teaching_config_dir
+    path = Path(teaching_config_dir()) / "scan_teaching" / KIRO_CALIB_NAME_3G
+    return path if path.is_file() else kiro_calib_path()
+
+
 def kiro_calib_path():
     from construct_robot.io.teaching_yaml import teaching_config_dir
     return Path(teaching_config_dir()) / "scan_teaching" / KIRO_CALIB_NAME

@@ -1,0 +1,32 @@
+{
+  "workflow": {
+    "1G": "D -> P1..P4: scan C-D-C / params / selected pass / build / execute / wire cut / D; Play after P1..P3",
+    "3G": "existing P1..P3 workflow"
+  },
+  "validation": {
+    "files": [
+      "construct_robot/test/test_multipass_3g_steps.py",
+      "construct_robot/test/test_scan_cycle_params.py",
+      "construct_robot/test/test_multipass_controller.py",
+      "construct_robot/test/test_scan_four_pass.py"
+    ],
+    "result": "111 passed in 13.63s",
+    "hardware_commands_sent": false,
+    "gui_restarted": false
+  },
+  "source_sha256": {
+    "construct_robot/construct_robot/application/multipass_3g_steps.py": "eaedd62da62e58eb498db15e0c880d768a2fc2004d24c9e5ceffbd4bb4d46665",
+    "construct_robot/construct_robot/application/multipass_controller.py": "15ded5b887c1b2bdffadfee8a2deb31a822571ac3b3a99f533ed05ddbd427b11",
+    "construct_robot/construct_robot/application/scan_four_pass.py": "343b53652d01ef59e6959315f2ce8350812ccd554da06aa06f839321f721401d",
+    "construct_robot/construct_robot/gui/multipass_3g_auto.py": "dbc4146e9f2760f178d8825d8e32e8bf10e7bf27b47a96aa40a77a8dbef5762f",
+    "construct_robot/construct_robot/gui/multipass_3g_steps_panel.py": "4ff797eb3974eeac3dc1da272ef6520ede44295e238dc6c0f31e3fbb10163af1",
+    "construct_robot/construct_robot/gui/precision_sensing_test_panel.py": "84948832f03f1d3b7745443fa5216a7be77f4235a40cb151e0e1f3dc5840c9ec",
+    "construct_robot/construct_robot/gui/scan_cycle_params_panel.py": "2ced4ac6c0d8555eab7465c34775759c806d0228e9ca2a7a81f142b55b87e2ba",
+    "construct_robot/construct_robot/gui/weld_action_gui.py": "edb47084c3941e24ae086ecbfa20c267265253b88565438c9c14fd11f94d8dde"
+  },
+  "modified_tests": [
+    "construct_robot/test/test_multipass_3g_steps.py",
+    "construct_robot/test/test_multipass_controller.py",
+    "construct_robot/test/test_scan_four_pass.py"
+  ]
+}

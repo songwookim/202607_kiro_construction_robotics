@@ -9,36 +9,30 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 5.003332937889231
-  - 1.0163040170243243
-  - 1.8781999514166718
-  - 3.3117087261213296
-  - -0.12585476797809675
-  - 1.6916770755155388
+  - 5.10824337534294
+  - 0.8796012951094669
+  - 2.1328940254274897
+  - 0.45255469246269103
+  - 4.867563920252555
+  - -1.6114544076829729
 tcp_pose_world:
   position_m:
-    x: -0.011471176764992545
-    y: -1.2584507961613018
-    z: 0.7289795724618228
+    x: -0.021696345797398705
+    y: -1.6771905764430004
+    z: 1.0037703766252095
   orientation_xyzw:
-    x: 0.6978633750328884
-    y: -0.6859488933081803
-    z: -0.12577107414659988
-    w: -0.1632251894316568
+    x: -0.6001041764095735
+    y: 0.6375631995311877
+    z: -0.3375884227333712
+    w: -0.3455751740153484
 capture_provenance:
   capture_source: measured_joint_fk
   tcp_source: moveit_fk
-  joint_state_timestamp: 1792031541.8383934
-  joint_state_age_ms: 3.8194700027815998
-  tf_age_ms: 414.45279121398926
-  tf_fresh: false
-  tf_fk_position_error_mm: 0.0008868333266468355
-  tf_fk_orientation_error_deg: 0.0002136209226674241
+  joint_state_timestamp: 1794558698.4484365
+  joint_state_age_ms: 0.4339310107752681
+  tf_age_ms: 13.225793838500977
+  tf_fresh: true
+  tf_fk_position_error_mm: 9.425728196844975e-13
+  tf_fk_orientation_error_deg: 0.0
   scan_point: local_start
-  scan_point_frame: hongik_weld_link
-  scan_point_parent: World
-  scan_point_world_m:
-  - -0.010503452294384338
-  - -1.2504435397329738
-  - 0.7106780054841023
   teaching_kind: sensor_scan_pose

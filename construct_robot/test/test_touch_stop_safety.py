@@ -197,3 +197,84 @@ def test_path_start_falls_back_to_tf_without_fresh_joints():
     node.get_logger = lambda: Mock()
     node._current_tcp_pose = Mock(return_value="tf")
     assert WeldGuiNode._path_start_tcp_pose(node, "right_manipulator", timeout=0.05) == "tf"
+
+
+def test_a_cancel_that_finds_no_goal_and_a_creeping_arm_escalate_to_the_controller_stop():
+    """2026-11-12 02:30: cancel answered goals_canceling=0 (the search goal was dispatched after the edge) and the
+    0.5 mm/s search passed the per-sample standstill check; the stop ladder now repeats the cancel and checks drift."""
+    node = node_stub()
+    node.cancel_controller_goals = Mock(return_value=(True, "return_code=0 · goals_canceling=0"))
+    node.wait_until_arm_stopped = Mock(side_effect=lambda arm, timeout=3.0, max_drift_rad=None, **_k:
+                                       max_drift_rad is None)               # creeping: only the drift check sees it
+    WeldGuiNode._stop_motion_on_touch(node, "right", "start touch")
+    assert node.cancel_controller_goals.call_count == 1 + weld_runtime_node.TOUCH_CANCEL_REPEATS
+    assert node.wait_until_arm_stopped.call_args_list[0].kwargs["max_drift_rad"] == \
+        weld_runtime_node.TOUCH_STANDSTILL_DRIFT_RAD
+    node.switch_arm_controller.assert_called_once_with("right", False)       # escalated
+
+
+def _creeping_node(step_rad):
+    names = tuple(sorted(weld_runtime_node.CONTROLLED_JOINT_NAMES["right"]))
+    node = SimpleNamespace(latest_joint_positions={n: 0.0 for n in names},
+                           last_measured_joints_at={"right": time.monotonic()})
+    stop = threading.Event()
+
+    def creep():
+        while not stop.wait(.02):
+            node.latest_joint_positions[names[0]] += step_rad
+            node.last_measured_joints_at["right"] = time.monotonic()
+    threading.Thread(target=creep, daemon=True).start()
+    return node, stop
+
+
+def test_standstill_with_drift_check_sees_a_slow_steady_motion():
+    node, stop = _creeping_node(1.2e-5)            # ~0.5 mm/s at the TCP: below the 2e-5 per-sample limit
+    try:
+        assert WeldGuiNode.wait_until_device_stopped(node, "right", timeout=.8) is True          # the old check
+        assert WeldGuiNode.wait_until_device_stopped(node, "right", timeout=.8, max_drift_rad=5e-5) is False
+    finally:
+        stop.set()
+    node, stop = _creeping_node(0.0)
+    try:
+        assert WeldGuiNode.wait_until_device_stopped(node, "right", timeout=.8, max_drift_rad=5e-5) is True
+    finally:
+        stop.set()
+
+
+def test_a_settling_arm_keeps_the_controller_active():
+    """2026-11-23: the servo settle after the cancel passes as stopped (no advance along the approach) - no
+    controller deactivation (its switch kicked the arm 1 mrad: the jerk at contact)."""
+    node = node_stub()
+    node.wait_until_arm_stopped.return_value = False
+    node.wait_until_arm_settled = Mock(return_value=(True, "settling, no advance along the approach"))
+    assert WeldGuiNode._stop_motion_on_touch(node, "right", "probe") == (True, False)
+    node.switch_arm_controller.assert_not_called()
+    node.request_direct_motion_stop.assert_not_called()
+    node.wait_until_arm_settled.return_value = (False, "not stopped")
+    assert WeldGuiNode._stop_motion_on_touch(node, "right", "probe")[1] is True      # still the fallback
+    node.switch_arm_controller.assert_called_once_with("right", False)
+
+
+def test_the_settle_wait_reads_the_recorded_joint_history(monkeypatch):
+    """The real wait: history samples settling back against the approach pass within the timeout."""
+    import collections
+    u = (0.0, 1.0, 0.0, 0.0, 0.0, 0.0)
+    now = time.monotonic()
+    history = collections.deque([(now - 0.5 + i * 0.008, (0.0, 0.002 * (i * 0.008), 0, 0, 0, 0)) for i in range(60)])
+    names = sorted(weld_runtime_node.CONTROLLED_JOINT_NAMES["right"])
+    node = SimpleNamespace(measured_joint_snapshot_lock=threading.Lock(), measured_joint_history={"right": history},
+                           last_measured_joints_at={"right": now}, latest_joint_positions={n: 0.0 for n in names})
+    node._joint_history = lambda arm: WeldGuiNode._joint_history(node, arm)
+    t_touch = time.monotonic()
+
+    def tick():                                               # the arm creeps back 0.2 mrad/s (fresh samples)
+        t = time.monotonic()
+        history.append((t, (0.0, 0.00095 - 0.0002 * (t - t_touch), 0, 0, 0, 0)))
+        node.last_measured_joints_at["right"] = t
+        node.latest_joint_positions[names[1]] += 3e-5             # never a strict standstill
+    monkeypatch.setattr(weld_runtime_node.time, "sleep", lambda s: (tick(), time_sleep(0.01)))
+    ok, how = WeldGuiNode.wait_until_arm_settled(node, "right", u, t_touch, timeout=1.5)
+    assert ok and "no advance" in how
+
+
+time_sleep = time.sleep

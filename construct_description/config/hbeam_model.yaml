@@ -1,0 +1,4 @@
+# H-beam model in the robot model (hongik_v5): its visual + collision geometry in RViz and MoveIt.
+# operator 2026-11-24 "h형강 urdf에 이제 off". false = left out (hongik_hbeam_link stays as a frame for the placement /
+# references); true = shown and collision-checked. Stack restart to apply. Launch override: hbeam_model:=on|off
+enabled: false

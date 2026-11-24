@@ -1,0 +1,26 @@
+{
+  "baseline_P1_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-191211_scan",
+  "updated_P2_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-192128_scan",
+  "P1_unchanged": true,
+  "P2_delta_world_mm": {
+    "weld_start": [
+      1.095533276632081,
+      3.9321557872229462,
+      -1.2379074180306482
+    ],
+    "weld_end": [
+      1.821713229903626,
+      3.3053063786667725,
+      -0.3857320388531704
+    ]
+  },
+  "candidate": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/p1_common_calibration_20261113/candidate/pass_2.yaml",
+  "active_P2": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/pass_2.yaml",
+  "applied": true,
+  "hardware_commands_sent": false,
+  "disabled_reference": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+  "config_backup": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/history/fill_aim_reference_3g_before_P1_common_20261113.yaml",
+  "pass_backup": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-192128_scan_3G/generation_backup/pass_2_before_P1_common_20261113.yaml",
+  "tests": "test_fill_target_reference.py + test_scan_four_pass.py",
+  "gui_reload_required": true
+}

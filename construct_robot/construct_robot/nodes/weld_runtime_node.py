@@ -5,11 +5,14 @@ reports back to the GUI through ``self.ui.post(...)``; that relationship is
 unchanged.
 """
 
+import collections
 import copy
 import math
 import os
 import threading
 import time
+
+import numpy as np
 
 import rclpy
 from action_msgs.srv import CancelGoal
@@ -17,8 +20,10 @@ from geometry_msgs.msg import Point, Pose, PoseArray, TransformStamped
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers, SwitchController
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
-from moveit_msgs.msg import Constraints, DisplayTrajectory, JointConstraint
-from moveit_msgs.srv import GetCartesianPath, GetPositionFK, GetPositionIK
+from moveit_msgs.msg import (Constraints, DisplayTrajectory, JointConstraint, PlanningScene, PlanningSceneComponents,
+                             RobotTrajectory)
+from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetPlanningScene, GetPositionFK, GetPositionIK,
+                             GetStateValidity)
 from rclpy.action import ActionClient
 from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
@@ -43,6 +48,7 @@ from construct_robot.core.cartesian_path_common import (
     circular_weaving_from_path,
     linear_pose_waypoints,
     midpoint_pose,
+    named_joint_motion_request,
     named_tcp_linear_waypoints,
     pose_is_valid,
     pose_with_rpy_offset,
@@ -150,6 +156,11 @@ def nearest_joint_turn(value, seed, limit=ARM_JOINT_LIMIT_RAD):
 # A seeded IK solution farther than this from its seed is another arm branch: joints 1-3 (shoulder / elbow) 60 deg,
 # the wrist joints 4-6 150 deg (a 40 deg torch tilt legitimately turns the wrist a lot).
 IK_SEED_MAX_JUMP_RAD = tuple(math.radians(v) for v in (60.0, 60.0, 60.0, 150.0, 150.0, 150.0))
+# Touch stop ladder (2026-11-12 02:30): repeat the controller cancel this often for a goal dispatched after the edge,
+# and confirm standstill against the window's start (0.5 mm/s moves a joint ~1e-5 rad per 20 ms sample).
+TOUCH_CANCEL_REPEATS = 3
+TOUCH_CANCEL_REPEAT_S = 0.15
+TOUCH_STANDSTILL_DRIFT_RAD = 5e-5
 
 def spin_side_node(name):
     """A small node spun by its own thread for high-rate or latency-critical input.
@@ -198,6 +209,7 @@ class WeldGuiNode(Node):
         self.cartesian_motion_client = ActionClient(
             self, CartesianPath, "cartesian_path"
         )
+        self.plate_cartesian_motion_client = ActionClient(self, CartesianPath, "cartesian_path_plate")
         self.move_group_client = ActionClient(
             self,
             MoveGroup,
@@ -213,6 +225,9 @@ class WeldGuiNode(Node):
             "/compute_cartesian_path",
         )
         self.ik_client = self.create_client(GetPositionIK, "/compute_ik")
+        self.state_validity_client = self.create_client(GetStateValidity, "/check_state_validity")
+        self.get_scene_client = self.create_client(GetPlanningScene, "/get_planning_scene")
+        self.apply_scene_client = self.create_client(ApplyPlanningScene, "/apply_planning_scene")
         self.fk_client = self.create_client(GetPositionFK, "/compute_fk")
         self.declare_parameter("teaching_fk_tf_position_tolerance_mm", 1.0)
         self.declare_parameter("teaching_fk_tf_orientation_tolerance_deg", 0.5)
@@ -353,6 +368,7 @@ class WeldGuiNode(Node):
         self.fastech_io_connected = False
         self.fastech_touch_input_state = None
         self.node_touch_input_states = {"left": None, "right": None}
+        self.fastech_touch_input_at = None        # monotonic time of the last /touch/contact sample
         self.legacy_node_touch_input_states = {"left": None, "right": None}
         self.legacy_node_digital_outputs = {"left": None, "right": None}
         self.initial_planned_trajectory = None
@@ -404,6 +420,8 @@ class WeldGuiNode(Node):
         )
         self.measured_joint_snapshot_lock = threading.Lock()
         self.measured_joint_snapshots = {}
+        # ~1 s of measured joints per arm (sorted names): the touch stop judges settling against the approach
+        self.measured_joint_history = {arm: collections.deque(maxlen=160) for arm in CONTROLLED_JOINT_NAMES}
         self.last_measured_joints_at = {}
         self.last_motion_state_at = {}
         self.last_robot_feedback_at = {
@@ -489,7 +507,10 @@ class WeldGuiNode(Node):
         fastech_qos = QoSProfile(depth=1)
         fastech_qos.reliability = ReliabilityPolicy.RELIABLE
         fastech_qos.durability = DurabilityPolicy.TRANSIENT_LOCAL
-        self.create_subscription(
+        # Own executor thread (as /joint_states): 2026-11-12 02:30 the shared GUI executor delivered a touch edge
+        # 1.2 s late, after the start-touch search had already been sent.
+        self.touch_input_node = spin_side_node("weld_action_gui_touch_input")
+        self.touch_input_node.create_subscription(
             Bool,
             "/touch/contact",
             self._fastech_touch_contact,
@@ -947,6 +968,8 @@ class WeldGuiNode(Node):
         if not self.fastech_io_connected:
             return
         self.update_fastech_touch_input(message.data)
+        # every sample (changes and the Fastech node's 0.5 s heartbeat): a state read after this time is current
+        self.fastech_touch_input_at = time.monotonic()
 
     def _fastech_io_state(self, message):
         self.fastech_io_connected = bool(message.connected)
@@ -1171,6 +1194,10 @@ class WeldGuiNode(Node):
                 }
                 with self.measured_joint_snapshot_lock:
                     self.measured_joint_snapshots[arm] = snapshot
+                    history = (getattr(self, "measured_joint_history", None) or {}).get(arm)
+                    if history is not None:
+                        history.append((received_at, tuple(snapshot["positions"][name]
+                                                           for name in sorted(expected_names))))
                 record = getattr(self.ui, "record_weld_joint_sample", None)
                 if record is not None:
                     record(arm, snapshot)
@@ -1301,6 +1328,9 @@ class WeldGuiNode(Node):
         sensing_test = getattr(self, "precision_sensing_test", None)
         if sensing_test is not None and sensing_test.busy:
             raise RuntimeError("A Hongik sensor scan is active; cancel/wait before another motion")
+        hbeam = getattr(getattr(self, "ui", None), "hbeam_sensing_panel", None)
+        if hbeam is not None and hbeam.jog_blocked:
+            raise RuntimeError("The H-beam workflow is using the robot")
         def goal_ready(handle):
             if track_active:
                 self.active_motion_goal = handle
@@ -1323,6 +1353,10 @@ class WeldGuiNode(Node):
                 calls.discard(call)
             if call.handle is self.active_motion_goal:
                 self.active_motion_goal = None
+
+    def motion_requests_active(self):
+        with self._motion_action_lock:
+            return self.active_motion_goal is not None or bool(self._motion_action_calls)
 
     def _check_robot_feedback(self):
         self._request_controller_states()
@@ -1546,6 +1580,7 @@ class WeldGuiNode(Node):
         teaching_name,
         seed_positions=None,
         task_position=None,
+        plate_joint_path=False,
     ):
         """Use MoveIt IK to make a named pose's joints match its corrected TCP.
         seed_positions: start IK from these joints and refuse a solution on another arm branch
@@ -1561,6 +1596,15 @@ class WeldGuiNode(Node):
             current = getattr(self, "latest_joint_positions", {}) or {}
             if all(name in current for name in expected_joint_names):
                 attempts.append(("current joints", tuple(current[name] for name in expected_joint_names)))
+        if plate_joint_path:
+            # Use this arm configuration as the datum, including whole turns.
+            if len(attempts) != 2:
+                self.ui.post(self.ui.corrected_tcp_joint_state_failed, endpoint, teaching_name,
+                             "평판 IK에 필요한 현재 오른팔 관절값 없음",
+                             *((task_position,) if task_position is not None else ()))
+                return False
+            attempts.reverse()
+            anchor = attempts[0][1]
         errors = []
         task_context = () if task_position is None else (task_position,)
         for attempt in attempts:
@@ -1570,6 +1614,15 @@ class WeldGuiNode(Node):
             )
             if resolved is None and error is None:        # shutdown
                 return
+            if resolved is not None and plate_joint_path:
+                from construct_robot.core.plate_motion import check_plate_joint_path
+
+                for name, angle in zip(expected_joint_names, anchor):
+                    resolved[name] = nearest_joint_turn(resolved[name], angle)
+                try:
+                    check_plate_joint_path(expected_joint_names, (anchor, [resolved[n] for n in expected_joint_names]))
+                except ValueError as failure:
+                    resolved, error = None, str(failure)
             if resolved is not None:
                 self.ui.post(
                     self.ui.apply_corrected_tcp_joint_state,
@@ -1581,7 +1634,7 @@ class WeldGuiNode(Node):
                     copy.deepcopy(target_pose),
                     *task_context,
                 )
-                return
+                return True
             errors.append(error if attempt is None else f"from {attempt[0]}: {error}")
         self.ui.post(
             self.ui.corrected_tcp_joint_state_failed,
@@ -1591,8 +1644,9 @@ class WeldGuiNode(Node):
             *task_context,
         )
 
-    def _solve_tcp_ik(self, planning_group, target_pose, expected_joint_names, seed):
-        """One /compute_ik call -> (resolved {name: q}, None) or (None, reason); (None, None) on shutdown."""
+    def _solve_tcp_ik(self, planning_group, target_pose, expected_joint_names, seed, avoid_collisions=False):
+        """One /compute_ik call -> (resolved {name: q}, None) or (None, reason); (None, None) on shutdown.
+        avoid_collisions: only collision-free solutions (the H-beam pivot pre-check: the torch cable model)."""
         request = GetPositionIK.Request()
         request.ik_request.group_name = planning_group
         request.ik_request.robot_state.is_diff = True
@@ -1609,7 +1663,7 @@ class WeldGuiNode(Node):
         # point is intentionally on the workpiece and can be rejected as a
         # collision if scene geometry is present.  Actual Plan/Execute still
         # performs normal collision checking before any physical movement.
-        request.ik_request.avoid_collisions = False
+        request.ik_request.avoid_collisions = bool(avoid_collisions)
         request.ik_request.timeout = Duration(seconds=3.0).to_msg()
         finished = threading.Event()
         outcome = {}
@@ -1650,8 +1704,9 @@ class WeldGuiNode(Node):
                                   f"{math.degrees(jump):.0f} deg from the seed)")
         return resolved, None
 
-    def resolve_tcp_joint_states(self, targets, *, task_position=None):
+    def resolve_tcp_joint_states(self, targets, *, task_position=None, on_finished=None):
         """Resolve related corrected named poses serially for deterministic YAML."""
+        succeeded = True
         for (
             endpoint,
             planning_group,
@@ -1660,7 +1715,7 @@ class WeldGuiNode(Node):
             teaching_name,
             *seed,
         ) in targets:
-            self.resolve_tcp_joint_state(
+            ok = self.resolve_tcp_joint_state(
                 planning_group,
                 target_pose,
                 joint_names,
@@ -1668,7 +1723,12 @@ class WeldGuiNode(Node):
                 teaching_name,
                 seed[0] if seed else None,
                 task_position=task_position,
+                **({"plate_joint_path": True} if len(seed) > 1 and seed[1] else {}),
             )
+            succeeded = bool(ok) and succeeded
+        if on_finished is not None:
+            # FIFO UI queue: completion follows all applied/saved joint states.
+            self.ui.post(on_finished, succeeded)
 
     def publish_points(self, points, visible=True):
         displayed_points = points if visible else []
@@ -1988,6 +2048,62 @@ class WeldGuiNode(Node):
                 f"{orientation_error_deg:.2f} deg; re-teach this pose")
         return fk_tcp
 
+    def publish_wire_tip_tf(self, tip_tcp_m, arm="right"):
+        """Static TF <arm>_manipulator_ee_point -> <arm>_wire_tip at the calibrated wire tip (RViz; TCP-frame
+        vector [m], identity rotation). None publishes nothing."""
+        if tip_tcp_m is None:
+            return False
+        from geometry_msgs.msg import TransformStamped
+        from tf2_ros import StaticTransformBroadcaster
+        if getattr(self, "_wire_tip_tf", None) is None:
+            self._wire_tip_tf = StaticTransformBroadcaster(self)
+        message = TransformStamped()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.frame_id = f"{arm}_manipulator_ee_point"
+        message.child_frame_id = f"{arm}_wire_tip"
+        message.transform.translation.x, message.transform.translation.y, message.transform.translation.z = (
+            float(v) for v in tip_tcp_m)
+        message.transform.rotation.w = 1.0
+        self._wire_tip_tf.sendTransform(message)
+        return True
+
+    WIRE_DIAMETER_M = 0.0012
+
+    def publish_wire_model(self, stickout_m, arm="right"):
+        """RViz wire (/wire_tip_markers, latched): a 1.2 mm cylinder from <arm>_manipulator_ee_point along tool +z,
+        stickout_m long, ending at the keyboard rotation centre (operator 2026-11-24). The URDF wire (18 mm) is hidden
+        in moveit.rviz; MoveIt's collision wire is unchanged."""
+        length = float(stickout_m)
+        if not math.isfinite(length) or not 0.0 < length < 0.2:
+            return False
+        if getattr(self, "_wire_model_publisher", None) is None:
+            self._wire_model_publisher = self.create_publisher(
+                MarkerArray, "wire_tip_markers", QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+        stamp = self.get_clock().now().to_msg()
+        wire, tip = Marker(), Marker()
+        for marker_id, marker in enumerate((wire, tip)):
+            marker.header.frame_id = f"{arm}_manipulator_ee_point"
+            marker.header.stamp = stamp
+            marker.ns = f"{arm}_welding_wire"
+            marker.id = marker_id
+            marker.action = Marker.ADD
+            marker.frame_locked = True
+            marker.pose.orientation.w = 1.0
+        wire.type = Marker.CYLINDER
+        wire.pose.position.z = 0.5 * length
+        wire.scale.x = wire.scale.y = self.WIRE_DIAMETER_M
+        wire.scale.z = length
+        wire.color.r = wire.color.g = wire.color.b = 0.65
+        wire.color.a = 1.0
+        tip.type = Marker.SPHERE                         # the rotation centre, a little wider than the wire
+        tip.pose.position.z = length
+        tip.scale.x = tip.scale.y = tip.scale.z = 0.002
+        tip.color.r, tip.color.g, tip.color.b, tip.color.a = 1.0, 0.45, 0.0, 1.0
+        markers = MarkerArray()
+        markers.markers = [wire, tip]
+        self._wire_model_publisher.publish(markers)
+        return True
+
     def capture_measured_teaching_snapshot(self, planning_group, pose_name):
         """One post-standstill joint sample is the sole canonical pose source."""
         arm = planning_group.removesuffix("_manipulator")
@@ -2190,8 +2306,56 @@ class WeldGuiNode(Node):
             cancel_event,
         )
 
+    def _joint_history(self, arm):
+        lock = getattr(self, "measured_joint_snapshot_lock", None)
+        if lock is None:
+            return []
+        with lock:
+            return list((getattr(self, "measured_joint_history", None) or {}).get(arm) or ())
+
+    def wait_until_arm_settled(self, arm, direction, t_cancel, timeout):
+        """(ok, how): strict standstill, or (2026-11-23) a window after the cancel with no advance along the approach
+        and only the servo's small settle (core.touch_stop_settle) - the strict test alone missed the 1 s settle and
+        the controller-deactivation fallback kicked the arm."""
+        from construct_robot.core.touch_stop_settle import settled
+        deadline = time.monotonic() + timeout
+        names = tuple(sorted(CONTROLLED_JOINT_NAMES[arm]))
+        previous, stable_since, anchor = None, None, None
+        while time.monotonic() < deadline:
+            now = time.monotonic()
+            received_at = self.last_measured_joints_at.get(arm)
+            if received_at is None or now - received_at > 0.25:
+                previous = stable_since = None
+                time.sleep(0.02)
+                continue
+            try:
+                current = tuple(self.latest_joint_positions[name] for name in names)
+            except KeyError:
+                time.sleep(0.02)
+                continue
+            if previous is not None and max(abs(a - b) for a, b in zip(current, previous)) <= 2e-5:
+                if stable_since is None:
+                    stable_since, anchor = now, previous
+                if max(abs(a - b) for a, b in zip(current, anchor)) > TOUCH_STANDSTILL_DRIFT_RAD:
+                    stable_since, anchor = now, current
+                elif now - stable_since >= 0.30:
+                    return True, "standstill"
+            else:
+                stable_since = None
+            previous = current
+            ok, advance, motion = settled(self._joint_history(arm), direction, t_cancel, now)
+            if ok:
+                return True, (f"settling, no advance along the approach ({1e3 * advance:+.3f} mrad, "
+                              f"max joint {1e3 * motion:.3f} mrad / {1e3 * (now - t_cancel):.0f} ms)")
+            time.sleep(0.02)
+        return False, "not stopped"
+
     def _stop_motion_on_touch(self, arm, label):
         """Apply the seam-probe controlled-stop ladder to any guarded move."""
+        from construct_robot.core.touch_stop_settle import approach_direction
+        t_touch = time.monotonic()
+        history = getattr(self, "_joint_history", None)
+        direction = approach_direction(history(arm), t_touch) if history is not None else None
         handle = self.active_motion_goal
         action_finished = threading.Event()
         controller_deactivated = False
@@ -2217,15 +2381,31 @@ class WeldGuiNode(Node):
             f"Fastech DI0 direct trajectory cancel: "
             f"{'OK' if cancel_success else 'FAILED'} · {cancel_message}",
         )
-        action_finished.wait(timeout=0.25)
-        stationary = (
-            cancel_success
-            and self.wait_until_arm_stopped(arm, timeout=1.0)
-        )
+        # 2026-11-12 02:30: the edge arrived while the search goal was still being dispatched; the cancel found
+        # no goal (goals_canceling=0) and the 0.5 mm/s search went on. Repeat the cancel for a goal sent late.
+        for _repeat in range(TOUCH_CANCEL_REPEATS):
+            if action_finished.wait(timeout=TOUCH_CANCEL_REPEAT_S):
+                break
+            again, again_message = self.cancel_controller_goals(arm)
+            cancel_success = cancel_success and again
+            if not again or not again_message.endswith("goals_canceling=0"):
+                self.ui.post(self.ui.log, f"Fastech DI0 repeated trajectory cancel: "
+                                          f"{'OK' if again else 'FAILED'} · {again_message}")
+        # Standstill measured against the joints at its start: a slow search (0.5 mm/s) moves each joint less
+        # than the per-sample limit and used to pass as stationary.
+        settle = getattr(self, "wait_until_arm_settled", None)
+        if not cancel_success:
+            stationary, how = False, "cancel failed"
+        elif settle is not None:
+            stationary, how = settle(arm, direction, t_touch, timeout=1.5)
+        else:
+            stationary = self.wait_until_arm_stopped(arm, timeout=1.0, max_drift_rad=TOUCH_STANDSTILL_DRIFT_RAD)
+            how = "standstill"
+
         if cancel_success and stationary:
             self.ui.post(
                 self.ui.log,
-                "Fastech DI0 smooth stop: action canceled · controller kept active",
+                f"Fastech DI0 smooth stop: action canceled · controller kept active · {how}",
             )
         else:
             controller_success, controller_message = self.switch_arm_controller(
@@ -2259,7 +2439,9 @@ class WeldGuiNode(Node):
         if handle is not None and not action_finished.wait(timeout=2.0):
             self.ui.post(
                 self.ui.log,
-                "Touch action cleanup still pending; automatic restore/retract inhibited",
+                "Touch action cleanup still pending; "
+                f"measured standstill={'confirmed' if stationary else 'unconfirmed'}; "
+                "automatic restore/retract inhibited",
             )
             return False, controller_deactivated
         return bool(stationary), controller_deactivated
@@ -2348,7 +2530,8 @@ class WeldGuiNode(Node):
             if not stationary:
                 self.ui.post(
                     self.ui.error,
-                    f"Fastech DI0 detected during {pose_name}, but standstill was not confirmed",
+                    f"Fastech DI0 detected during {pose_name}, but stop/action completion "
+                    "was not confirmed (see stop and cleanup logs)",
                 )
             elif not restored:
                 self.ui.post(
@@ -2469,7 +2652,8 @@ class WeldGuiNode(Node):
                 CONTROLLER_NAMES[arm], "active", timeout=1.0
             ):
                 return False, f"{CONTROLLER_NAMES[arm]} is not active"
-            return self.keyboard_servo.enable(arm)
+            pivot = (getattr(self, "keyboard_pivot_offsets", None) or {}).get(arm)
+            return self.keyboard_servo.enable(arm, pivot)
         self.clear_keyboard_velocity()
         stopped = self.wait_until_arm_stopped(arm, timeout=3.0)
         # Always leave Servo mode, even if still coasting: stopping Servo
@@ -2508,10 +2692,10 @@ class WeldGuiNode(Node):
             time.sleep(0.05)
         return False
 
-    def wait_until_arm_stopped(self, arm, timeout=3.0, stable_duration_s=0.30):
+    def wait_until_arm_stopped(self, arm, timeout=3.0, stable_duration_s=0.30, max_drift_rad=None):
         """Confirm measured joints remain still before capturing the touch."""
         return self.wait_until_device_stopped(
-            arm, timeout, stable_duration_s=stable_duration_s
+            arm, timeout, stable_duration_s=stable_duration_s, max_drift_rad=max_drift_rad
         )
 
     def wait_for_robot_idle(self, arm, timeout=2.5):
@@ -2532,9 +2716,13 @@ class WeldGuiNode(Node):
         return False
 
     def wait_until_device_stopped(
-        self, device, timeout=3.0, stable_duration_s=0.30
+        self, device, timeout=3.0, stable_duration_s=0.30, max_drift_rad=None
     ):
-        """Confirm a controlled arm or head remains measurably stationary."""
+        """Confirm a controlled arm or head remains measurably stationary.
+
+        ``max_drift_rad``: also require every joint to stay within this of its value at the start of the stable
+        window (a slow, steady motion passes the per-sample check).
+        """
         names = tuple(sorted(CONTROLLED_JOINT_NAMES[device]))
         deadline = time.monotonic() + timeout
         previous = None
@@ -2559,8 +2747,12 @@ class WeldGuiNode(Node):
                     for value, old in zip(current, previous)
                 )
                 if maximum_delta <= 2e-5:
-                    stable_since = stable_since or now
-                    if now - stable_since >= float(stable_duration_s):
+                    if stable_since is None:
+                        stable_since, anchor = now, previous
+                    drift = max(abs(value - old) for value, old in zip(current, anchor))
+                    if max_drift_rad is not None and drift > max_drift_rad:
+                        stable_since, anchor = now, current          # still creeping: restart the window
+                    elif now - stable_since >= float(stable_duration_s):
                         return True
                 else:
                     stable_since = None
@@ -3164,6 +3356,8 @@ class WeldGuiNode(Node):
         pattern,
         visible,
         transverse_vector=None,
+        circle_plane="cross_section",
+        start_side="left",
     ):
         """Preview a weave.
 
@@ -3177,12 +3371,13 @@ class WeldGuiNode(Node):
             if pattern == "circle":
                 points = circular_weaving_from_path(
                     source_points, amplitude, cycles, samples_per_cycle,
-                    transverse_axis, transverse_vector,
+                    transverse_axis, transverse_vector, circle_plane,
                 )
             else:
                 points = weaving_from_path(
                     source_points, amplitude, cycles, samples_per_cycle,
                     transverse_axis, transverse_vector, pattern=pattern,
+                    start_side=start_side,
                 )
         except ValueError as error:
             self.ui.post(self.ui.error, f"Weave generation failed: {error}")
@@ -3321,6 +3516,7 @@ class WeldGuiNode(Node):
         goal.waypoints = copy.deepcopy(step["points"])
         goal.waypoint_hold_s = list(step.get("waypoint_hold_s", []))
         goal.start_joint_positions = [float(v) for v in step.get("start_joint_positions", [])]
+        goal.weave_acceleration_factor = float(step.get("weave_acceleration_factor", 1.0))
         touch_guarded = bool(execute_requested and step.get("touch_guard", False))
         arm = step["planning_group"].removesuffix("_manipulator")
         guard_name = step.get("path_kind", "Cartesian approach")
@@ -3371,7 +3567,7 @@ class WeldGuiNode(Node):
 
         try:
             result = self._send_action_goal_and_wait(
-                self.cartesian_motion_client,
+                self.plate_cartesian_motion_client if step.get("plate_joint_path") else self.cartesian_motion_client,
                 goal,
                 "Cartesian motion",
                 track_active=track_goal or bool(execute_requested),
@@ -3419,20 +3615,36 @@ class WeldGuiNode(Node):
         current = getattr(self, "latest_joint_positions", {}) or {}
         if all(name in current for name in step["joint_names"]):
             seeds.append(tuple(current[name] for name in step["joint_names"]))
-        if len(stored) == 6:
+        if step.get("plate_ik_seed") is not None:
+            seeds.append(tuple(step["plate_ik_seed"]))
+        if len(stored) == 6 and not step.get("plate_joint_path"):
             for d4, d6 in ((math.pi, math.pi), (-math.pi, -math.pi), (math.pi, -math.pi), (-math.pi, math.pi)):
                 seeds.append(stored[:3] + (stored[3] + d4, -stored[4], stored[5] + d6))
         best, errors = None, []
-        for seed in seeds:
+        for seed in dict.fromkeys(seeds):
             try:
                 solution = self._cleaner_corrected_joint_target(dict(step, positions=seed), target_pose)
             except RuntimeError as error:
                 errors.append(str(error))
                 continue
             wrapped = tuple(nearest_joint_turn(q, s) for q, s in zip(solution, stored))
+            if step.get("plate_joint_path"):
+                from construct_robot.core.plate_motion import check_plate_joint_path
+
+                try:
+                    check_plate_joint_path(step["joint_names"], (stored, wrapped))
+                    valid, _, _ = self.check_state_validity(step["planning_group"], step["joint_names"], wrapped)
+                except (ValueError, RuntimeError, TimeoutError) as error:
+                    errors.append(str(error))
+                    continue
+                if not valid:
+                    errors.append("MoveIt rejected the resolved flat-plate joint target")
+                    continue
             jump = max(abs(q - s) for q, s in zip(wrapped, stored))
             if best is None or jump < best[0]:
                 best = (jump, wrapped)
+            if step.get("plate_joint_path"):
+                break
         if best is None:
             raise RuntimeError("corrected pose IK failed for every seed: " + " · ".join(errors[:2]))
         if best[0] > math.radians(170.0):
@@ -3496,6 +3708,60 @@ class WeldGuiNode(Node):
             )
         return positions
 
+    def _call_service(self, client, request, timeout, what):
+        """Blocking service call from a worker thread (the node is spun elsewhere); RuntimeError on no answer."""
+        if not client.wait_for_service(timeout_sec=2.0):
+            raise RuntimeError(f"{what} unavailable")
+        finished = threading.Event()
+        outcome = {}
+
+        def ready(future):
+            try:
+                outcome["response"] = future.result()
+            except Exception as error:
+                outcome["error"] = str(error)
+            finished.set()
+        client.call_async(request).add_done_callback(ready)
+        if not finished.wait(timeout=timeout) or "error" in outcome:
+            raise RuntimeError(f"{what} failed: {outcome.get('error', 'timeout')}")
+        return outcome["response"]
+
+    def read_allowed_collision_matrix(self):
+        """move_group's AllowedCollisionMatrix (no change)."""
+        request = GetPlanningScene.Request()
+        request.components.components = PlanningSceneComponents.ALLOWED_COLLISION_MATRIX
+        acm = self._call_service(self.get_scene_client, request, 5.0, "/get_planning_scene").scene.allowed_collision_matrix
+        if not list(acm.entry_names):
+            raise RuntimeError("move_group returned an empty allowed collision matrix")
+        return acm
+
+    def apply_allowed_collision_matrix(self, acm):
+        """Replace move_group's AllowedCollisionMatrix (a full matrix, see core.collision_matrix)."""
+        scene = PlanningScene()
+        scene.is_diff = True
+        scene.allowed_collision_matrix = acm
+        request = ApplyPlanningScene.Request()
+        request.scene = scene
+        if not self._call_service(self.apply_scene_client, request, 10.0, "/apply_planning_scene").success:
+            raise RuntimeError("move_group refused the allowed collision matrix")
+
+    def check_state_validity(self, planning_group, joint_names=None, positions=None, timeout=5.0):
+        """/check_state_validity of the current robot state (or these joints): (valid, ["a <-> b 12.3 mm", ...],
+        [(a, b), ...]). No motion. RuntimeError when the service does not answer."""
+        request = GetStateValidity.Request()
+        request.group_name = planning_group
+        request.robot_state.is_diff = True
+        if joint_names is not None:
+            request.robot_state.joint_state.name = list(joint_names)
+            request.robot_state.joint_state.position = [float(v) for v in positions]
+        response = self._call_service(self.state_validity_client, request, timeout, "/check_state_validity")
+        pairs = {}
+        for contact in response.contacts:
+            key = (str(contact.contact_body_1), str(contact.contact_body_2))
+            pairs[key] = max(pairs.get(key, 0.0), float(contact.depth))
+        return (bool(response.valid), [f"{a} <-> {b} {depth * 1e3:.1f} mm" for (a, b), depth in pairs.items()],
+                list(pairs))
+
     def run_sequence_named_pose(self, step, execute_requested):
         """Plan or plan-and-execute one taught joint pose."""
         if step.get("resolve_tcp_from_joints"):
@@ -3550,26 +3816,10 @@ class WeldGuiNode(Node):
                 execute_requested,
             )
         goal = MoveGroup.Goal()
-        goal.request.group_name = step["planning_group"]
-        goal.request.num_planning_attempts = int(
-            step.get("planning_attempts", 5)
+        goal.request = named_joint_motion_request(
+            step["planning_group"], step["joint_names"], step["positions"], step["velocity_scale"],
+            attempts=int(step.get("planning_attempts", 5)), planning_time=float(step.get("planning_time", 5.0)),
         )
-        goal.request.allowed_planning_time = float(
-            step.get("planning_time", 5.0)
-        )
-        goal.request.start_state.is_diff = True
-        goal.request.max_velocity_scaling_factor = step["velocity_scale"]
-        goal.request.max_acceleration_scaling_factor = step["velocity_scale"]
-        constraints = Constraints()
-        for name, position in zip(step["joint_names"], step["positions"]):
-            constraint = JointConstraint()
-            constraint.joint_name = name
-            constraint.position = position
-            constraint.tolerance_above = 0.001
-            constraint.tolerance_below = 0.001
-            constraint.weight = 1.0
-            constraints.joint_constraints.append(constraint)
-        goal.request.goal_constraints.append(constraints)
         goal.planning_options.look_around = False
         goal.planning_options.replan = False
         touch_guarded = bool(
@@ -3591,7 +3841,8 @@ class WeldGuiNode(Node):
         retime_joint_line = bool(
             execute_requested and step.get("use_joint_planning", False) and not touch_guarded
         )
-        goal.planning_options.plan_only = retime_joint_line or not bool(execute_requested)
+        bounded = bool(step.get("plate_joint_path"))
+        goal.planning_options.plan_only = bounded or retime_joint_line or not bool(execute_requested)
         if retime_joint_line:
             return self._plan_and_execute_joint_line(step, goal)
         arm = step["planning_group"].removesuffix("_manipulator")
@@ -3615,16 +3866,21 @@ class WeldGuiNode(Node):
                 f"Fastech DI0 stop guard armed for {step['pose_label']} approach",
             )
         try:
-            result = self._send_action_goal_and_wait(
-                self.move_group_client,
-                goal,
-                "MoveGroup",
-                on_accepted=(
-                    lambda handle: handle.cancel_goal_async()
-                    if touch_guarded and self.touch_guard_triggered.is_set()
-                    else None
-                ),
-            )
+            if bounded and execute_requested:
+                report = self._plan_and_execute_joint_line(step, goal, touch_guarded=touch_guarded)
+                if not (touch_guarded and self.touch_guard_triggered.is_set()):
+                    return report
+            else:
+                result = self._send_action_goal_and_wait(
+                    self.move_group_client,
+                    goal,
+                    "MoveGroup",
+                    on_accepted=(
+                        lambda handle: handle.cancel_goal_async()
+                        if touch_guarded and self.touch_guard_triggered.is_set()
+                        else None
+                    ),
+                )
             if touch_guarded and self.touch_guard_triggered.is_set():
                 if not self.touch_guard_stop_complete.wait(timeout=5.0):
                     return False, "Fastech DI0 stop confirmation timed out"
@@ -3643,6 +3899,7 @@ class WeldGuiNode(Node):
                 )
             success = result.error_code.val == 1
             if success and not execute_requested:
+                self._check_plate_joint_plan(step, result.planned_trajectory.joint_trajectory)
                 display = DisplayTrajectory()
                 display.trajectory_start = result.trajectory_start
                 display.trajectory.append(result.planned_trajectory)
@@ -3654,7 +3911,7 @@ class WeldGuiNode(Node):
                 if success
                 else f"MoveIt code {result.error_code.val}"
             )
-        except (RuntimeError, TimeoutError) as error:
+        except (RuntimeError, TimeoutError, ValueError) as error:
             return False, str(error)
         finally:
             if touch_guarded and self.active_touch_guard == (
@@ -3681,7 +3938,13 @@ class WeldGuiNode(Node):
             })
         return limits
 
-    def _plan_and_execute_joint_line(self, step, goal):
+    def _check_plate_joint_plan(self, step, trajectory):
+        if step.get("plate_joint_path"):
+            from construct_robot.core.plate_motion import check_plate_joint_path
+
+            check_plate_joint_path(trajectory.joint_names, [point.positions for point in trajectory.points])
+
+    def _plan_and_execute_joint_line(self, step, goal, *, touch_guarded=False):
         """Plan the joint goal with MoveIt, then execute it at the step's speed."""
         label = step["pose_label"]
         try:
@@ -3692,6 +3955,12 @@ class WeldGuiNode(Node):
             return False, f"MoveIt code {result.error_code.val}"
         trajectory = copy.deepcopy(result.planned_trajectory)
         joint_trajectory = trajectory.joint_trajectory
+        try:
+            self._check_plate_joint_plan(step, joint_trajectory)
+        except ValueError as error:
+            return False, str(error)
+        if touch_guarded and self.touch_guard_triggered.is_set():
+            return False, f"{label} canceled by the touch guard"
         note = "planner timing"
         try:
             retimed = straight_joint_retime(
@@ -3716,13 +3985,83 @@ class WeldGuiNode(Node):
         execute = ExecuteTrajectory.Goal()
         execute.trajectory = trajectory
         try:
+            options = {"on_accepted": lambda handle: handle.cancel_goal_async()
+                       if self.touch_guard_triggered.is_set() else None} if touch_guarded else {}
             outcome = self._send_action_goal_and_wait(
-                self.execute_trajectory_client, execute, f"{label} joint move")
+                self.execute_trajectory_client, execute, f"{label} joint move", **options)
         except (RuntimeError, TimeoutError) as error:
             return False, str(error)
         if outcome.error_code.val != 1:
             return False, f"{label} execution failed · MoveIt code {outcome.error_code.val}"
         return True, f"{label} reached · stored joint state · {note}"
+
+    BLEND_CHECK_STEP_RAD = math.radians(2.0)    # collision-check spacing along a blended move (any joint)
+    BLEND_START_TOLERANCE_RAD = 0.005           # the robot must still be at the path start when it is sent
+
+    def run_blended_joint_path(self, planning_group, joint_names, targets, velocity_scale, label):
+        """One joint move from where the arm is now through targets[:-1] to targets[-1] without stopping
+        (core.joint_via_blend). (True, text) when executed, (False, text) when the motion failed, (None, why) when it
+        was not started (no measured joints, a sample in collision / past a joint limit, ...): the caller moves the
+        postures one by one instead. Every sample is checked with /check_state_validity before anything moves."""
+        from construct_robot.core.joint_via_blend import BlendedJointPath
+        arm = planning_group.removesuffix("_manipulator")
+        names = list(joint_names)
+
+        def measured():
+            with self.measured_joint_snapshot_lock:
+                snapshot = self.measured_joint_snapshots.get(arm)
+                positions = dict(snapshot["positions"]) if snapshot else {}
+            if any(positions.get(name) is None for name in names):
+                return None
+            return np.asarray([positions[name] for name in names], float)
+        start = measured()
+        if start is None:
+            return None, "no measured joints of the arm"
+        try:
+            path = BlendedJointPath([start, *targets], self._moveit_joint_limits(names), float(velocity_scale))
+        except (KeyError, OSError, ValueError, TypeError) as error:
+            return None, f"blend not possible: {error}"
+        if len(path.waypoints) < 3:
+            return None, "only one posture to go to"
+        states = path.check_positions(self.BLEND_CHECK_STEP_RAD)
+        limit = 2.0 * math.pi - 0.01
+        for index, q in enumerate(states):
+            if float(np.max(np.abs(q))) > limit:
+                return None, f"sample {index}/{len(states)} past a joint limit"
+            try:
+                valid, contacts, _pairs = self.check_state_validity(planning_group, names, q)
+            except (RuntimeError, TimeoutError) as error:
+                return None, f"collision check unavailable: {error}"
+            if not valid:
+                return None, (f"sample {index}/{len(states)} in collision: "
+                              + (", ".join(contacts) or "invalid state"))
+        now = measured()
+        if now is None or float(np.max(np.abs(now - start))) > self.BLEND_START_TOLERANCE_RAD:
+            return None, "the arm moved while the path was checked"
+        times, positions, velocities, accelerations = path.sample()
+        trajectory = RobotTrajectory()
+        trajectory.joint_trajectory.joint_names = names
+        for stamp, q, dq, ddq in zip(times, positions, velocities, accelerations):
+            point = JointTrajectoryPoint()
+            point.positions = [float(value) for value in q]
+            point.velocities = [float(value) for value in dq]
+            point.accelerations = [float(value) for value in ddq]
+            point.time_from_start = Duration(seconds=float(stamp)).to_msg()
+            trajectory.joint_trajectory.points.append(point)
+        execute = ExecuteTrajectory.Goal()
+        execute.trajectory = trajectory
+        misses = ", ".join(f"{math.degrees(m):.1f}" for m in path.corner_miss_rad())
+        self.ui.post(self.ui.log, f"{label} · blended joint move through {len(path.waypoints) - 2} posture(s) without "
+                                  f"stopping · {path.duration:.1f}s at {round(float(velocity_scale) * 100)}% joint "
+                                  f"limits · {len(states)} samples collision-free · via postures passed within "
+                                  f"{misses} deg")
+        try:
+            outcome = self._send_action_goal_and_wait(self.execute_trajectory_client, execute, f"{label} blended move")
+        except (RuntimeError, TimeoutError) as error:
+            return False, str(error)
+        if outcome.error_code.val != 1:
+            return False, f"{label} execution failed · MoveIt code {outcome.error_code.val}"
+        return True, f"{label} reached · blended joint move {path.duration:.1f}s"
 
     def run_sequence_head_motion(self, step, execute_requested):
         """Move J the head to target joint1/joint2 angles (no MoveIt plan)."""

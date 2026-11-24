@@ -1,0 +1,240 @@
+schema: construct_robot_pass_teaching_v1
+status: scan_estimate_generated
+timestamp: '2026-11-13T08:18:29+09:00'
+pass: 1
+requires_ik: true
+poses:
+  weld_start_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: 0.0012454521234211047
+        y: -1.8615976402875392
+        z: 0.9690165129551115
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+  weld_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: 0.0010579767936644388
+        y: -1.8665933902759706
+        z: 0.9689308680263646
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+  weld_goal_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: -0.003155930874546613
+        y: -1.8651229259081057
+        z: 1.166873158399887
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+  weld_end:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: -0.003343406204303279
+        y: -1.8701186758965371
+        z: 1.16678751347114
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+  weld_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: 0.004807483388797742
+        y: -1.7666783905073422
+        z: 0.970643766601302
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+  weld_finish:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.231748003527582
+      - 1.3009524614489993
+      - 1.6651475968425509
+      - 1.4193575356203039
+      - 4.8479263030065285
+      - 0.1584442697115599
+    tcp_pose_world:
+      position_m:
+        x: 0.00040610039083002465
+        y: -1.7702036761279087
+        z: 1.1685004120460776
+      orientation_xyzw:
+        x: -0.2620110643924888
+        y: -0.636004468948865
+        z: 0.7246705743791741
+        w: 0.04124410554182431
+    capture_provenance:
+      capture_source: scan_estimate
+      joint_state: IK seed (pass orientation capture); requires_ik
+source_reference: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080257_scan
+source_reference_kind: scan_estimate
+generated_from:
+  scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080257_scan
+  relative_model: design_layout
+  endpoint_adjustments_world_m: null
+  correction_computed: null
+  position_anchor_pass: null
+  reference_set_id: null
+  calibration_truth_checks: null
+  inferred_ends: null
+  anchor_design_m: null
+  design_layout_m: null
+  calib: null
+  weld_position: 3G
+  orientation: Welding 3G I (weld_start) 2026-11-13T08:07:56 (taught at the standing
+    plate, wrist kept)
+  orientation_captured_for:
+  - 1
+  - 2
+  - 3
+  - 4
+  wait: this pass's wire tip of the end + 5 mm the scanned plate normal (toward the
+    robot)
+  weld_wait / weld_finish: this pass's start / goal wire tip + 100 mm the scanned
+    plate normal (toward the robot), this pass's orientation
+  posture_3g: root_20261111-1943.yaml
+  target_adjustment:
+    file: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+    note: 'hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99,
+      1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13,
+      -1.16] mm'
+    tcp_shift_world_m:
+    - -0.00199
+    - 0.00199
+    - 0.00467
+    start_shift_world_m:
+    - 4.0e-05
+    - 0.00013000000000000002
+    - 0.00091
+    goal_shift_world_m:
+    - -4.0e-05
+    - -0.00013000000000000002
+    - -0.00116
+weave_geometry:
+  reference: scan_plate_plane
+  normal_world:
+  - 0.03749506595133302
+  - 0.9991499976862849
+  - 0.017128985749374336
+  transverse_vector_world:
+  - 0.9990506372954947
+  - -0.03786077432044601
+  - 0.021549614551591538

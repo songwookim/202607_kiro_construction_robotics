@@ -1,0 +1,12 @@
+KIRO estimate: 2765718 points, 3799 profiles - specimen 10T bevel 30 deg gap 5.0 length 200 mm (/home/irs/ros2_ws/src/hongik_kiro_delivery_2026-10-14_ec00145/bundle_2026-10-14_kiro-1g-next_ec00145/hongik_fine_sensing_ec00145/hongik_fine_sensing/scan_l0/scan_l0/jobs/groove_10T_1G.yaml) - fitting the groove...
+specimen model: groove opening 12.2 mm, the specimen's is 10.8 mm: not this groove - trying the groove interior
+opening/outline unavailable - locating continuous surface band for P3 only
+cap band: 85% coverage, centre RMS 0.27 mm; hidden section uses design, not measured
+specimen: the 200 mm groove (scanned root line 199.3 mm)
+groove: 28 sections, bevel side right, scan line 0.3 deg off the seam
+root line straightness: 0.67 mm off a straight line (lateral 0.67, height 0.00)
+  weld_length_mm: 199.26 (design 200.0 +/- 1.0) OK
+  root_gap_mm: - (design 5.0 +/- 0.5) not measured
+  groove_depth_mm: - (design 10.0 +/- 0.5) not measured
+  bevel_angle_deg: - (design 30.0 +/- 2.0) not measured
+seam length 199.26 mm scanned -> 200.00 mm (each end +0.37 mm along the seam)

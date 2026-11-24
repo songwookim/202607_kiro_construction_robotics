@@ -1,0 +1,36 @@
+{
+  "pass_file": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-164517_scan_3G/pass_3.yaml",
+  "rows": {
+    "start": {
+      "delta_world_mm": [
+        -2.715141265726393,
+        0.08613348369877498,
+        -0.07742737780766647
+      ],
+      "local_inward_across_height_mm": [
+        1.499999999999955,
+        5.435220719970289,
+        10.999999999999927
+      ],
+      "opening_mm": 10.870441439940574
+    },
+    "goal": {
+      "delta_world_mm": [
+        -2.715141265726393,
+        0.08613348369877498,
+        -0.07742737780766647
+      ],
+      "local_inward_across_height_mm": [
+        10.000000000000158,
+        5.435220719970283,
+        11.000000000000005
+      ],
+      "opening_mm": 10.870441439940574
+    }
+  },
+  "other_passes_preserved": true,
+  "height_inset_orientation_preserved": true,
+  "requires_ik": true,
+  "robot_motion": false,
+  "runtime": "Reload P3 to use this file. Restart the GUI before a new automatic scan/generation; its process predates the updated source."
+}

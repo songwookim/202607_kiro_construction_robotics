@@ -1,0 +1,63 @@
+schema: cap_aim_reference_3g_v1
+enabled: true
+id: P3_IJ_20261113_0805
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan
+ends:
+  start:
+    inset_mm: -0.20442764012952033
+    opening_fraction: 0.49326710936457524
+    above_top_mm: -3.9358247615768853
+  goal:
+    inset_mm: 1.6163925601189333
+    opening_fraction: 0.7195872695651955
+    above_top_mm: -7.258667638446002
+evidence_directory: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/history/cap_P3_IJ_20261113-081342
+evidence_manifest:
+  I_start.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml
+    sha256: 9956bca14d08d79eedf59eec31990b82334f154320377c094d1c8f1692d95665
+  J_goal.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml
+    sha256: 23fc957a1cefeb6fde7d32bb35be315e46accc9d3aec14e47bc4405ebb83df8c
+  estimate.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan/hongik_estimate/estimate.json
+    sha256: d5024047e274e951bac9b090482433470563eb07f82e1852e518ae589370fad0
+  scan.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-080502_scan/scan.json
+    sha256: 4373a21ccd3d22379e49dfc52998a0f8c34eeaf8666796338e0227c6942f0613
+  four_pass_adjustment_3g.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+    sha256: 3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9
+  wire_tip_offset.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml
+    sha256: e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da
+  existing_cap_posture.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-222023.yaml
+    sha256: 3885b9e98d1e0f1bdee6ec103bab2cbf352c11ea7104db19e4fa834a09335dd5
+reference_wire_model_m:
+- 0.0072324865668785725
+- -0.02275275936569443
+- 0.029110558921504232
+reference_target_adjustment:
+  file: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+  note: 'hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99,
+    1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13,
+    -1.16] mm'
+  tcp_shift_world_m:
+  - -0.00199
+  - 0.00199
+  - 0.00467
+  start_shift_world_m:
+  - 4.0e-05
+  - 0.00013000000000000002
+  - 0.00091
+  goal_shift_world_m:
+  - -4.0e-05
+  - -0.00013000000000000002
+  - -0.00116
+reference_posture_3g: cap_20261112-222023.yaml
+note: Empirical taught wire-tip rule in each newly scanned end/section frame. Replaces
+  defect-skipping inset; no World-position anchor or specimen length scaling. Keeps
+  current saved cap orientation. Start inset is slightly negative from taught data.
+  Reference used groove-interior fallback and damaged start; new-specimen accuracy
+  remains unverified.

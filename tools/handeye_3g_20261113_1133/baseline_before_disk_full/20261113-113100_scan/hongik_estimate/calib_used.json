@@ -1,0 +1,29 @@
+{
+ "used": {
+  "file": "/home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_20261113_1133/evidence/scan_teaching/eoat_kiro_handeye_3g.yaml",
+  "xyz": [
+   0.030642,
+   0.005546,
+   -0.105533
+  ],
+  "rpy": [
+   3.11659954,
+   -0.02107031,
+   1.57079633
+  ]
+ },
+ "recorded": {
+  "file": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+  "xyz": [
+   0.030642,
+   0.005546,
+   -0.105533
+  ],
+  "rpy": [
+   3.11659954,
+   -0.02107031,
+   1.57079633
+  ]
+ },
+ "rebased": false
+}

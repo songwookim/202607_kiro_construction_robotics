@@ -2,7 +2,7 @@ import math
 import copy
 
 from geometry_msgs.msg import Pose
-from moveit_msgs.msg import Constraints, OrientationConstraint, PositionConstraint
+from moveit_msgs.msg import Constraints, JointConstraint, MotionPlanRequest, OrientationConstraint, PositionConstraint
 from shape_msgs.msg import SolidPrimitive
 
 
@@ -21,6 +21,25 @@ def tip_link_for_group(planning_group: str) -> str:
         raise ValueError(
             f"Unsupported planning group '{planning_group}'; expected {supported}"
         ) from error
+
+
+def named_joint_motion_request(group, names, positions, velocity_scale, *, attempts=5, planning_time=5.0):
+    """MoveIt's joint-space target for a taught GUI pose."""
+    request = MotionPlanRequest()
+    request.group_name = group
+    request.num_planning_attempts = attempts
+    request.allowed_planning_time = planning_time
+    request.start_state.is_diff = True
+    request.max_velocity_scaling_factor = velocity_scale
+    request.max_acceleration_scaling_factor = velocity_scale
+    constraints = Constraints()
+    for name, position in zip(names, positions):
+        constraints.joint_constraints.append(JointConstraint(
+            joint_name=name, position=float(position),
+            tolerance_above=.001, tolerance_below=.001, weight=1.0,
+        ))
+    request.goal_constraints.append(constraints)
+    return request
 
 
 def pose_is_valid(pose: Pose) -> bool:
@@ -322,6 +341,26 @@ def _world_axis_weave_direction(axis, tangent, orientation):
     return horizontal
 
 
+def torch_cross_seam_weave_direction(seam_start, seam_goal):
+    """Weave direction perpendicular to the seam and to the torch axis (at seam_start), +A on the tool +Y side.
+
+    A vertical (3G) seam has no horizontal weave plane, and a World axis can be the plate normal (in/out weave);
+    the torch-perpendicular plane spans the joint symmetrically for a fillet and a groove alike.
+    """
+    tangent = _normalize_vector(tuple(
+        getattr(seam_goal.position, a) - getattr(seam_start.position, a) for a in ("x", "y", "z")))
+    torch = _quaternion_rotate(seam_start.orientation, (0.0, 0.0, 1.0))
+    direction = _normalize_vector((
+        torch[1] * tangent[2] - torch[2] * tangent[1],
+        torch[2] * tangent[0] - torch[0] * tangent[2],
+        torch[0] * tangent[1] - torch[1] * tangent[0],
+    ))  # raises ValueError when the torch runs along the seam
+    lateral = _quaternion_rotate(seam_start.orientation, (0.0, 1.0, 0.0))
+    if sum(a * b for a, b in zip(direction, lateral)) < 0.0:
+        direction = tuple(-value for value in direction)
+    return direction
+
+
 def weaving_from_path(
     source_points,
     amplitude,
@@ -330,8 +369,12 @@ def weaving_from_path(
     transverse_axis="tool_y",
     transverse_vector=None,
     pattern="sine",
+    start_side="left",
 ):
     """Resample a seam and add sine or forward-bulged crescent weave.
+
+    ``start_side`` picks the first excursion: "left" goes to +A first (the
+    left-dwell peak, the original behaviour), "right" goes to -A first.
 
     ``transverse_vector`` is a World-frame direction supplied by a sensed
     geometry pipeline.  When present it takes priority over the generic
@@ -345,6 +388,7 @@ def weaving_from_path(
         raise ValueError("Weave requires cycles >= 1 and samples/cycle >= 4")
     if pattern not in ("sine", "crescent"):
         raise ValueError("Weave pattern must be sine or crescent")
+    start_sign = weave_start_sign(start_side)
     axis_vectors = {
         "tool_x": (1.0, 0.0, 0.0),
         "tool_y": (0.0, 1.0, 0.0),
@@ -437,7 +481,7 @@ def weaving_from_path(
                     for index in range(3)
                 )
             )
-        offset = amplitude * math.sin(phase)
+        offset = start_sign * amplitude * math.sin(phase)
         pose.position.x += transverse[0] * offset
         pose.position.y += transverse[1] * offset
         pose.position.z += transverse[2] * offset
@@ -445,7 +489,11 @@ def weaving_from_path(
     return points
 
 
-def weave_cycles_for_pitch(length_m, pitch_mm, max_cycles=100):
+# operator 2026-11-24: the H-beam 3G cap (288 mm seam, pitch 2.5 mm) needs 115 cycles; was 100
+MAX_WEAVE_CYCLES = 400
+
+
+def weave_cycles_for_pitch(length_m, pitch_mm, max_cycles=MAX_WEAVE_CYCLES):
     """Use whole cycles so the weave starts and ends on its centerline.
 
     The requested pitch is a maximum. The actual pitch is length / cycles.
@@ -460,11 +508,26 @@ def weave_cycles_for_pitch(length_m, pitch_mm, max_cycles=100):
     return cycles
 
 
+WEAVE_START_SIDES = ("left", "right")
+
+
+def weave_start_sign(start_side):
+    """+1 when the weave first goes to the left-dwell (+A) peak, -1 for the right-dwell (-A) peak."""
+    if start_side not in WEAVE_START_SIDES:
+        raise ValueError("Weave first side must be left or right")
+    return 1.0 if start_side == "left" else -1.0
+
+
 def sine_weaving_with_dwell(
     source_points, amplitude, cycles, left_dwell_s=0.0, right_dwell_s=0.0,
     transverse_axis="tool_y", transverse_vector=None, pattern="sine",
+    start_side="left",
 ):
-    """Generate a smooth ±amplitude sine/crescent with peak holds."""
+    """Generate a smooth ±amplitude sine/crescent with peak holds.
+
+    The left dwell always holds at the +A peak and the right dwell at -A;
+    ``start_side`` only changes which of them the weave reaches first.
+    """
     if not all(math.isfinite(v) and 0.0 <= v <= 10.0 for v in
                (left_dwell_s, right_dwell_s)):
         raise ValueError("Weave dwell must be in 0..10 seconds")
@@ -473,14 +536,16 @@ def sine_weaving_with_dwell(
     samples_per_cycle = 12
     points = weaving_from_path(
         source_points, amplitude, cycles, samples_per_cycle,
-        transverse_axis, transverse_vector, pattern,
+        transverse_axis, transverse_vector, pattern, start_side,
     )
     points[0] = copy.deepcopy(source_points[0])
     points[-1] = copy.deepcopy(source_points[-1])
+    first_dwell_s, second_dwell_s = (
+        (left_dwell_s, right_dwell_s) if start_side == "left" else (right_dwell_s, left_dwell_s))
     holds = [0.0] * len(points)
     for cycle in range(cycles):
-        holds[cycle * samples_per_cycle + 3] = left_dwell_s
-        holds[cycle * samples_per_cycle + 9] = right_dwell_s
+        holds[cycle * samples_per_cycle + 3] = first_dwell_s
+        holds[cycle * samples_per_cycle + 9] = second_dwell_s
     return points, holds
 
 
@@ -491,8 +556,13 @@ def circular_weaving_from_path(
     samples_per_cycle,
     radial_axis="tool_y",
     radial_vector=None,
+    plane="cross_section",
 ):
     """Resample a seam and orbit its centerline with a circular TCP weave.
+
+    plane "cross_section": the circle lies perpendicular to the seam (radial axis + tangent x radial).
+    plane "travel": the circle lies in the radial axis + seam tangent plane, so it never moves along the
+    third axis (the torch / joint direction for a torch-perpendicular radial axis) - 3G.
 
     The selected radial axis is projected perpendicular to the local path
     tangent; the second radial axis is derived orthogonally.  A one-cycle
@@ -518,6 +588,8 @@ def circular_weaving_from_path(
     }
     if radial_axis not in axis_vectors:
         raise ValueError(f"Unsupported circle-weave radial axis: {radial_axis}")
+    if plane not in ("cross_section", "travel"):
+        raise ValueError(f"Unsupported circle-weave plane: {plane}")
 
     segment_lengths = []
     for first, second in zip(source_points[:-1], source_points[1:]):
@@ -584,7 +656,7 @@ def circular_weaving_from_path(
                 fallback[index] - fallback_projection * tangent[index]
                 for index in range(3)
             ))
-        secondary = _normalize_vector((
+        secondary = tangent if plane == "travel" else _normalize_vector((
             tangent[1] * primary[2] - tangent[2] * primary[1],
             tangent[2] * primary[0] - tangent[0] * primary[2],
             tangent[0] * primary[1] - tangent[1] * primary[0],
@@ -718,7 +790,7 @@ def max_joint_speeds(trajectory):
 
 def retime_trajectory_constant_velocity(
     trajectory, ramp_fraction=0.2, ramp_duration_s=None, progress=None,
-    target_speed=None,
+    target_speed=None, smooth_ramp=False,
 ):
     """Reshape a RobotTrajectory's timing into a constant-velocity trapezoid.
 
@@ -744,6 +816,16 @@ def retime_trajectory_constant_velocity(
 
     ``target_speed`` sets the cruise distance/second explicitly and requires
     a fixed ramp and a supplied progress metric.
+
+    ``smooth_ramp`` (needs ``progress``) shapes each ramp's speed as
+    smoothstep 3u^2 - 2u^3 instead of a straight line, so acceleration starts
+    and ends at zero and jerk stays bounded.  The ramp covers the same
+    distance (half the cruise speed times the ramp time) in the same time, so
+    lead-in/out lengths and total duration are unchanged.  Joint velocities
+    and accelerations then come from the exact path speed profile times the
+    path's joint derivatives dq/ds (q' = dq/ds s', q'' = d2q/ds2 s'^2 + dq/ds
+    s'') instead of finite differences in time, which would turn sample
+    spacing into spurious jerk.
     """
     if not 0.0 < ramp_fraction <= 0.5:
         raise ValueError("ramp_fraction must be in (0.0, 0.5]")
@@ -793,15 +875,42 @@ def retime_trajectory_constant_velocity(
         total_time = nominal_duration + ramp_time
     ramp_distance = 0.5 * cruise_speed * ramp_time
 
+    if smooth_ramp and progress is None:
+        raise ValueError("smooth_ramp needs a progress metric")
+
+    def ramp_time_for(distance):
+        """Time into a ramp from rest that covers ``distance``."""
+        if not smooth_ramp:
+            return math.sqrt(2.0 * ramp_time * distance / cruise_speed)
+        # smoothstep speed: distance(u) = V T (u^3 - u^4 / 2), increasing on [0, 1]
+        target = min(0.5, max(0.0, distance / (cruise_speed * ramp_time)))
+        low, high = 0.0, 1.0
+        for _ in range(60):
+            middle = 0.5 * (low + high)
+            if middle ** 3 - 0.5 * middle ** 4 < target:
+                low = middle
+            else:
+                high = middle
+        return 0.5 * (low + high) * ramp_time
+
     def time_for_distance(distance):
         if distance <= ramp_distance:
-            return math.sqrt(2.0 * ramp_time * distance / cruise_speed)
+            return ramp_time_for(distance)
         if distance >= total_distance - ramp_distance:
-            remaining = total_distance - distance
-            return total_time - math.sqrt(
-                2.0 * ramp_time * remaining / cruise_speed
-            )
+            return total_time - ramp_time_for(total_distance - distance)
         return ramp_time + (distance - ramp_distance) / cruise_speed
+
+    def path_speed(t):
+        """Exact (s', s'') of the smoothstep profile at time t."""
+        if t < ramp_time:
+            u, sign = t / ramp_time, 1.0
+        elif t > total_time - ramp_time:
+            u, sign = (total_time - t) / ramp_time, -1.0
+        else:
+            return cruise_speed, 0.0
+        u = min(1.0, max(0.0, u))
+        return (cruise_speed * (3.0 * u * u - 2.0 * u ** 3),
+                sign * cruise_speed / ramp_time * (6.0 * u - 6.0 * u * u))
 
     new_times = [time_for_distance(distance) for distance in distances]
     for index in range(1, len(new_times)):
@@ -830,12 +939,45 @@ def retime_trajectory_constant_velocity(
         ]
 
     positions = [list(point.positions) for point in points]
-    velocities = [
-        finite_difference(positions, index) for index in range(len(points))
-    ]
-    accelerations = [
-        finite_difference(velocities, index) for index in range(len(points))
-    ]
+    if smooth_ramp:
+        # dq/ds and d2q/ds2 from the path geometry (3-point formulas on the
+        # possibly uneven progress grid), timed by the exact s'(t), s''(t).
+        def path_derivatives(index):
+            if index == 0:
+                a, b = 0, 1
+                first = [(positions[b][j] - positions[a][j]) / (distances[b] - distances[a])
+                         for j in range(joint_count)]
+                return first, [0.0] * joint_count
+            if index == last:
+                a, b = last - 1, last
+                first = [(positions[b][j] - positions[a][j]) / (distances[b] - distances[a])
+                         for j in range(joint_count)]
+                return first, [0.0] * joint_count
+            h1 = distances[index] - distances[index - 1]
+            h2 = distances[index + 1] - distances[index]
+            first, second = [], []
+            for j in range(joint_count):
+                back = (positions[index][j] - positions[index - 1][j]) / h1
+                forward = (positions[index + 1][j] - positions[index][j]) / h2
+                first.append((h2 * back + h1 * forward) / (h1 + h2))
+                second.append(2.0 * (forward - back) / (h1 + h2))
+            return first, second
+
+        velocities, accelerations = [], []
+        for index, t in enumerate(new_times):
+            speed, rate = path_speed(t)
+            first, second = path_derivatives(index)
+            velocities.append([d * speed for d in first])
+            accelerations.append([dd * speed * speed + d * rate for d, dd in zip(first, second)])
+        velocities[0] = velocities[-1] = [0.0] * joint_count
+        accelerations[0] = accelerations[-1] = [0.0] * joint_count
+    else:
+        velocities = [
+            finite_difference(positions, index) for index in range(len(points))
+        ]
+        accelerations = [
+            finite_difference(velocities, index) for index in range(len(points))
+        ]
     for point, velocity, acceleration in zip(points, velocities, accelerations):
         point.velocities = velocity
         point.accelerations = acceleration
@@ -1083,9 +1225,11 @@ WELD_WEAVE_SAMPLES_PER_CYCLE = 12
 
 def weld_weave_geometry(
     seam_start, seam_goal, pattern, amplitude_mm, pitch_mm, axis,
-    left_dwell_s=0.0, right_dwell_s=0.0, transverse_vector=None,
+    left_dwell_s=0.0, right_dwell_s=0.0, transverse_vector=None, circle_plane="cross_section",
+    start_side="left",
 ):
     """Derive whole cycles from pitch and build one consistent weld weave."""
+    weave_start_sign(start_side)
     seam_length = math.sqrt(sum(
         (getattr(seam_goal.position, component)
          - getattr(seam_start.position, component)) ** 2
@@ -1099,14 +1243,16 @@ def weld_weave_geometry(
         points, holds = sine_weaving_with_dwell(
             (seam_start, seam_goal), amplitude, cycles,
             float(left_dwell_s), float(right_dwell_s), axis,
-            transverse_vector, pattern,
+            transverse_vector, pattern, start_side,
         )
     elif pattern == "circle":
         if float(left_dwell_s) != 0.0 or float(right_dwell_s) != 0.0:
             raise ValueError("Circle weave has no left/right peaks; set dwell to 0 or use sine")
+        if start_side != "left":
+            raise ValueError("Circle weave has no left/right first side; set it to left or use sine")
         points = circular_weaving_from_path(
             (seam_start, seam_goal), amplitude, cycles,
-            WELD_WEAVE_SAMPLES_PER_CYCLE, axis, transverse_vector,
+            WELD_WEAVE_SAMPLES_PER_CYCLE, axis, transverse_vector, circle_plane or "cross_section",
         )
         holds = [0.0] * len(points)
     else:
@@ -1133,3 +1279,47 @@ def validated_seam_speed_factor(value):
     if not math.isfinite(factor) or factor <= 0.0 or factor > 1.0 + 1e-9:
         raise ValueError("invalid path/seam speed factor")
     return min(factor, 1.0)
+
+
+def resample_uniform_progress(trajectory, progress, spacing):
+    """Resample a trajectory to points evenly spaced in ``progress``, in place.
+
+    MoveIt's Cartesian samples can be very uneven (a 0.2 mm step between
+    13 mm steps); a constant-speed retiming then gives that tiny step a tiny
+    time, and the finite-difference derivatives spike far beyond the real
+    motion.  New points interpolate joint positions linearly between the
+    original neighbours (the original start and end are kept exactly).
+    Returns the progress of the new points.
+    """
+    points = trajectory.joint_trajectory.points
+    if not math.isfinite(spacing) or spacing <= 0.0:
+        raise ValueError("TCP sample spacing must be finite and positive")
+    if (len(points) < 2 or len(progress) != len(points)
+            or not all(math.isfinite(s) for s in progress) or progress[0] != 0.0
+            or any(b <= a for a, b in zip(progress, progress[1:]))):
+        raise ValueError("TCP sample progress must start at zero and be strictly increasing")
+    total = progress[-1]
+    count = max(2, int(math.ceil(total / spacing)) + 1)
+    targets = [total * i / (count - 1) for i in range(count)]
+    resampled, segment = [], 0
+    for target in targets:
+        while segment < len(points) - 2 and progress[segment + 1] < target:
+            segment += 1
+        span = progress[segment + 1] - progress[segment]
+        u = 0.0 if span <= 0.0 else min(1.0, max(0.0, (target - progress[segment]) / span))
+        a, b = points[segment], points[segment + 1]
+        point = copy.deepcopy(a)
+        point.positions = [x + u * (y - x) for x, y in zip(a.positions, b.positions)]
+        point.velocities = [0.0] * len(point.positions)
+        point.accelerations = [0.0] * len(point.positions)
+        ta = a.time_from_start.sec + a.time_from_start.nanosec * 1e-9
+        tb = b.time_from_start.sec + b.time_from_start.nanosec * 1e-9
+        t = ta + u * (tb - ta)
+        point.time_from_start.sec, point.time_from_start.nanosec = divmod(
+            round(t * 1e9), 1_000_000_000,
+        )
+        resampled.append(point)
+    resampled[0].positions = list(points[0].positions)
+    resampled[-1].positions = list(points[-1].positions)
+    trajectory.joint_trajectory.points = resampled
+    return targets

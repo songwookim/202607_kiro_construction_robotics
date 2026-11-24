@@ -1,3 +1,27 @@
+# KIRO hand-eye height fix (20261106-134142): World z -3.35 mm = laser [0.37, 0.18, -3.32] mm from the
+#   automatic start touches of pass 1 (0.5 mm/s rising edge at the groove centre): -3.405 mm (13:24, scan 20261106-130616),
+#   -3.287 mm (13:29, scan 20261106-132705); the I/J truths of 13:08 agree (-3.14 / -3.40 mm).
+#   previous xyz [0.045618, 0.003226, -0.103171] (backup history/eoat_kiro_handeye_before_touchz_20261106-134142.yaml)
+#
+# KIRO hand-eye fix (20261106-131600): along-seam + lateral translation [-0.63, 0.26, -0.05] mm (laser_link) from the
+#   I/J root truths of 2026-11-06 13:08 (calibrated wire tip) vs the length-fitted KIRO root ends of 20261106-130616_scan, 20261106-104804_scan
+#   previous xyz [0.046252, 0.002968, -0.103117] (backup history/eoat_kiro_handeye_before_IJ_20261106-131600.yaml); height not fitted (start touch)
+#
+# KIRO wire-tip pivot calibration (20261106-124830): translation shifted by [-9.3, -22.55, -9.91] mm (laser_link) for the new wire tip [7.23, -22.75, 29.11] mm (TCP frame, rms 0.61 mm)
+# previous xyz [0.055554, 0.025522, -0.093206] (backup scan_teaching/history/eoat_kiro_handeye_before_pivot_20261106-124830.yaml)
+# touched bevel corner vs scan corner after the shift: [-0.42, -0.66, -1.61] mm
+#
+# KIRO on-site hand-eye fix (2026-11-06T10:46:44): same as 2026-11-05 but wire stick-out 18 mm (operator).
+# previous xyz [0.055227, 0.025578, -0.09415] (stick-out 19 mm; backup scan_teaching/history/eoat_kiro_handeye_before_20261106_L18.yaml)
+# taught I/J joints of 2026-11-05 (GUI log saved_q, FK) + 18 mm along tool z - KIRO corner1 S/E of 20261105-204409 / -205924.
+#
+# KIRO on-site hand-eye fix (2026-11-05T21:16:57): translation only, for the 0-deg local scan orientation.
+# previous xyz [0.039454, 0.024934, -0.100543] (backup scan_teaching/history/eoat_kiro_handeye_before_20261105_IJfix.yaml)
+# fix (laser_link) [15.77, 0.64, 6.39] mm, std [0.1, 0.49, 0.18] mm over 4 root-end samples:
+#   taught I/J (weld_start / weld_end, wire tip on the root corner, stick-out 19 mm) - KIRO groove estimate corner1 S/E
+#   of scans 20261105-204409 / 20261105-205924 (scan_local_start -> extended scan_local_end, z 0 / +30 mm).
+#   rpy unchanged: tilted scans (roll/yaw/pitch) still disagree by ~0.3 mm/deg; scan in the taught orientation only.
+#
 # KIRO on-site hand-eye fix (2026-10-14T22:41:23, construct_robot application/scan_handeye.py): only xyz differs from the base file below; rpy is not observed.
 # base: /home/irs/hongik_field_ws/install/eoat_description/share/eoat_description/calib/eoat_kiro_01.yaml xyz [0.047463, 0.001382, -0.099097]
 # fix (laser_link) [-8.01, 23.55, -1.45] mm, std [0.96, 1.24, 0.78] mm over 4 root-end samples (measured wire tip on the root corner - Hongik's root aim of the scan):
@@ -26,7 +50,7 @@ child_frame: profiler_optical_frame
 
 # laser_link -> optical frame [m], [rad]: the lab hand-eye (2026-10-04 laser-plane rotation, 10-05 two-direction corrections, 10-06 optical
 # origin -25 mm from box-corner calibrations, 10-12 laser-line tilt w_x -1.432 deg from plate-distance passes). Verify on KIRO's robot.
-xyz: [0.039454, 0.024934, -0.100543]
+xyz: [0.045991, 0.003411, -0.106491]
 rpy: [3.11659954, -0.02107031, 1.57079633]
 
 # flange (rbpodo tcp convention, hongik_flange) -> eoat_base_link yaw [rad]: KIRO mounting -90 deg = the lab's (identified 2026-10-13

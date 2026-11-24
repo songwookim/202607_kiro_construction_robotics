@@ -1,0 +1,746 @@
+--- lab_hbeam_arrive.py
++++ lab_hbeam_arrive.py
+@@ -281,7 +281,12 @@
+     sols = [nearest_turns(q, q_ref, lo, hi) for q in solutions]
+     sols = [q for q in sols if np.all(q >= np.asarray(lo) - 1e-9) and np.all(q <= np.asarray(hi) + 1e-9)]
+     sols.sort(key=lambda q: float(np.max(np.abs(q - q_now))))
+-    return sols
++    # MoveIt reports distinct whole-turn representations. They may become the same joint goal after normalization.
++    unique = []
++    for candidate in sols:
++        if not any(np.max(np.abs(candidate - accepted)) <= 1e-4 for accepted in unique):
++            unique.append(candidate)
++    return unique
+ 
+ 
+ def stand_on_path(q, W) -> dict:
+@@ -316,7 +321,7 @@
+     transit.plan_joint_transit, sent as the backend's checked path) and the straight line near the joint (the pieces the tool comes
+     within C of at their nominal size, no robot link allowed to touch them)."""
+ 
+-    def __init__(self, a, scene_path, frame: str, log: dict, work_up, uncertain_m: float = 0.0):
++    def __init__(self, a, scene_path, frame: str, log: dict, work_up, uncertain_m: float = 0.0, *, nominal_geometry=False):
+         import rclpy
+         from rclpy.signals import SignalHandlerOptions
+         from scan_l0 import config as C
+@@ -330,6 +335,7 @@
+         self.scene_ids, self.weld_on, self.weld_acm, self.acm_base, self.nominal_objs, self.near = [], False, None, None, [], []
+         self.touch_pieces = []                          # the pieces the WIRE may touch at the end of the line (the wire end on the point)
+         self.weld_keep = False
++        self.root_collision = None
+         self.pieces, self.scene_rec = TP.load_scene(scene_path, frame=frame)
+         settings = C.load_settings(a.platform_config)
+         if not rclpy.ok():
+@@ -354,16 +360,18 @@
+             raise Stop("REFUSED", f"the platform did not start (nothing was sent): {type(e).__name__}: {e}")
+         self.mark("platform")
+         self.be = be = plat.backend
+-        self.Cm = float(C.safety_clearance_m(settings) or 0.0)
++        self.nominal_geometry = nominal_geometry
++        self.Cm = 0.0 if nominal_geometry else float(C.safety_clearance_m(settings) or 0.0)
+         ap_m, _src = C.approach_plane(settings)
+         mj = plat.mj
+-        if not self.Cm > 0.0 or ap_m is None or mj.weld_torch is None or getattr(mj.weld_torch, "flange_from_tcp", None) is None:
++        if ((not nominal_geometry and self.Cm <= 0.0) or ap_m is None
++                or mj.weld_torch is None or getattr(mj.weld_torch, "flange_from_tcp", None) is None):
+             raise Stop("REFUSED", "the platform declares no safety.clearance_m / safety.approach_plane_m / weld torch")
+         self.T_ft = np.asarray(mj.weld_torch.flange_from_tcp.matrix(), dtype=float)
+-        self.tol_fab = float(self.scene_rec.get("fabrication_tolerance_m") or 0.0)
++        self.tol_fab = 0.0 if nominal_geometry else float(self.scene_rec.get("fabrication_tolerance_m") or 0.0)
+         # uncertain_m: how far the body may be, for the torch, from where the scene has it (an arrival without a touch correction:
+         # the cell's uncalibrated scan-to-torch difference). The pieces are grown by it too: C is kept from where the body may be
+-        self.uncertain_m = float(uncertain_m)
++        self.uncertain_m = 0.0 if nominal_geometry else float(uncertain_m)
+         self.Cg = self.Cm + self.tol_fab + self.uncertain_m
+         self.prefix, self.nominal_prefix = SCENE_PREFIX, NOMINAL_PREFIX
+         objs, self.grown, _rec = TP.grown_scene(self.pieces, self.Cg, SCENE_PREFIX)
+@@ -407,11 +415,56 @@
+         if self.a.confirm != "none" and not _wait_run(prompt, self.a.run_wait_s):
+             raise Stop("ABORTED", not_sent)
+ 
++    def set_root_contact(self, joint, pieces) -> None:
++        """Configure the wire exception for the terminal stroke without applying it to MoveIt yet."""
++        from construct_robot.application.scan_start_touch import START_TOUCH, START_TOUCH_FAST_SPEED_M_S
++        from construct_robot.core.hbeam_placement import MODEL_FRAME
++        from scan_core.weld_clearance import CONTACT_TIP_LINK, GAS_NOZZLE_LINK, WIRE_LINK, role_link
++
++        joint_pieces = self.scene_rec["joints"][joint]["pieces"]
++        self.touch_pieces = list(dict.fromkeys(pieces))
++        if len(self.touch_pieces) != 2 or not set(self.touch_pieces) <= set(joint_pieces):
++            raise Stop("REFUSED", "P1 접촉 허용 대상이 선택한 용접부의 베벨판과 바닥판에 해당하지 않습니다.")
++        objects = [self.prefix + piece for piece in self.touch_pieces]
++        links = re.findall(r'<link\s+name="([^"]+)"', self.plat.robot_description or "")
++        roles = (WIRE_LINK, GAS_NOZZLE_LINK, CONTACT_TIP_LINK, "eoat_scanner_link", "eoat_bracket_link")
++        protected = [role_link(links, role) for role in roles]
++        if any(link is None for link in protected) or MODEL_FRAME not in links or not set(objects) <= set(self.scene_ids):
++            raise Stop("REFUSED", "P1 충돌 검사에 필요한 와이어, 토치, 스캐너 또는 형강 형상을 찾을 수 없습니다.")
++
++        # The URDF beam is a single link. Its corrected copy remains split into pieces, and only the groove faces are exempt.
++        wire = protected[0]
++        self.root_collision = dict(wire=wire, protected=protected, obstacles=[MODEL_FRAME, *self.scene_ids],
++                                   terminal_objects=[MODEL_FRAME, *objects])
++        self.require_root_collision_checks()
++        self.v_before_touch = min(self.v_line, START_TOUCH_FAST_SPEED_M_S)
++        self.v_line = min(self.v_line, START_TOUCH["speed_m_s"])
++        self.log.update(moveit_collision_checking=True,
++                        terminal_wire_exception=dict(link=wire, objects=self.root_collision["terminal_objects"]))
++        _say("P1 · WAIT 관절 이동과 복귀 충돌 검사 켬 · 마지막 직선 구간의 와이어-용접부만 접촉 허용")
++
++    def require_root_collision_checks(self):
++        """Fail closed if the shared scene already exempts a protected tool part from a workpiece check."""
++        if self.weld_on:
++            raise Stop("REFUSED", "P1 와이어 접촉 예외가 아직 적용 중입니다. (이동 없음)")
++        base = self.plat._acm_read()
++        if base is None:
++            raise Stop("REFUSED", "MoveIt 기본 충돌 검사 설정을 읽지 못했습니다. (이동 없음)")
++        names = list(base.entry_names)
++        rows = {name: dict(zip(names, row.enabled)) for name, row in zip(names, base.entry_values)}
++        defaults = dict(zip(base.default_entry_names, base.default_entry_values))
++        for link in self.root_collision["protected"]:
++            row = rows.get(link, {})
++            for obstacle in self.root_collision["obstacles"]:
++                if row.get(obstacle, defaults.get(link, False) or defaults.get(obstacle, False)):
++                    raise Stop("REFUSED", f"P1 충돌 검사 설정이 꺼져 있습니다 ({link}, {obstacle}). (이동 없음)")
++        return base
++
+     # ---- the straight line near the joint ----
+     def set_near(self, near) -> None:
+         """The pieces the tool comes within C of on the line: at nominal size for the line, every robot link checked against them."""
+         self.near = sorted(near)
+-        if not self.near:
++        if not self.near or self.nominal_geometry:
+             return
+         plat, TP = self.plat, self.TP
+         self.acm_base = plat._acm_read()
+@@ -437,62 +490,189 @@
+                                                "pieces at their nominal size; every other link is checked against them")
+ 
+     def weld_phase(self, on: bool) -> None:
++        if self.root_collision is not None:
++            if on and not self.weld_on:
++                self.acm_base = self.require_root_collision_checks()
++                self.weld_acm = self.plat._acm_with(
++                    self.acm_base, [self.root_collision["wire"]], self.root_collision["terminal_objects"],
++                    declared_by="KIRO 1G P1 root touch", why="the wire alone may meet the groove on the terminal stroke")
++            elif not on and not self.weld_on:
++                return
+         if self.weld_acm is None:
+             return
+         plat = self.plat
+         if on:
+-            if not plat.set_scene_meshes(self.nominal_objs) or not plat._acm_set(self.weld_acm):
++            self.weld_on = True
++            if ((self.nominal_objs and not plat.set_scene_meshes(self.nominal_objs))
++                    or not plat._acm_set(self.weld_acm)):
+                 raise RuntimeError("the line's scene / allowed collision matrix could not be set")
+-            self.weld_on = True
+         else:
+             ok = plat._acm_set(self.acm_base)
+-            ok = plat.remove_scene_boxes([o["id"] for o in self.nominal_objs]) and ok
++            if self.nominal_objs:
++                ok = plat.remove_scene_boxes([o["id"] for o in self.nominal_objs]) and ok
+             if not ok:
+                 raise RuntimeError("the allowed collision matrix / objects could not be restored")
+             self.weld_on = False
+ 
+-    def line_from(self, q, T_flange, name: str) -> dict:
++    def line_from(self, q, T_flange, name: str, *, on_trajectory=None, wire_contact=True) -> dict:
+         """The line's check from the joints q (the arm not there, nothing sent). weld_keep: the line's scene stays for the next
+         check (the caller ends it)."""
+-        if not self.weld_on:
++        if wire_contact and not self.weld_on:
+             self.weld_phase(True)
++        speed = self.v_line if wire_contact else self.v_before_touch
+         try:
+-            return self.be.check_linear_sequence_from(q, [(T_flange, self.v_line, self.acc, name)])
++            return self.be.check_linear_sequence_from(q, [(T_flange, speed, self.acc, name)], on_trajectory=on_trajectory)
+         finally:
+-            if not self.weld_keep:
++            if wire_contact and not self.weld_keep:
+                 self.weld_phase(False)
+ 
+-    def line(self, T_flange, name: str, prompt: str, stays: str) -> None:
++    def check_axial_moves(self, q, legs, *, on_trajectory=None) -> dict:
++        """Chain the checked states of the individual axial legs and retain each leg's collision policy."""
++        plans = []
++        for target, name, wire_contact in legs:
++            trajectories = []
++            checked = self.line_from(q, target, name, on_trajectory=trajectories.append, wire_contact=wire_contact)
++            if not checked["ok"]:
++                return checked
++            trajectory = trajectories[-1]
++            q = dict(zip(trajectory.joint_names, trajectory.points[-1].positions))
++            plans.extend(checked["plans"])
++            if on_trajectory is not None:
++                on_trajectory(trajectory)
++        return dict(ok=True, reason="", plans=plans)
++
++    def line(self, T_flange, name: str, prompt, stays: str, *, root_touch=False, wire_contact=True) -> None:
+         """The line from where the arm stands: checked, RUN, sent."""
+         from scan_l0.ports import MotionError
+         from .run_confirm import stop_on_interrupt
+         be = self.be
+-        self.weld_phase(True)
++        if wire_contact and self.root_collision is not None and prompt is not None:
++            self.confirm(prompt, f"no RUN for the {name}: {stays}")
++            prompt = None
++        if wire_contact:
++            self.weld_phase(True)
++        speed = self.v_line if wire_contact else self.v_before_touch
+         try:
+-            chk = be.check_linear(T_flange, self.v_line, self.acc)
++            chk = be.check_linear(T_flange, speed, self.acc)
+             if not chk["ok"]:
+                 raise Stop("REFUSED", f"the {name} is refused from the measured joints: {chk['reason']} ({stays})")
+-            self.confirm(prompt, f"no RUN for the {name}: {stays}")
+-            be.prepare_linear(T_flange, self.v_line, self.acc)
++            if prompt is not None:
++                self.confirm(prompt, f"no RUN for the {name}: {stays}")
++            be.prepare_linear(T_flange, speed, self.acc)
+             try:
+                 with stop_on_interrupt(self.plat):
+-                    res = be.move_linear(T_flange, self.v_line, self.acc)
++                    if root_touch:
++                        self.run_root_touch(T_flange, name)
++                        return
++                    res = be.move_linear(T_flange, speed, self.acc)
+             except MotionError as e:
+                 raise Stop("REFUSED", f"the {name} was refused before sending: {e}")
+         finally:
+-            self.weld_phase(False)
++            if wire_contact:
++                self.weld_phase(False)
+         self.log["moves"].append(dict(name=name, phase="linear", executed=bool(res.ok), motion=res.as_dict()))
+         if not res.ok:
+             raise Stop("ABORTED", f"the {name} ended: {res.reason}")
+         self.settle()
+ 
++    def run_root_touch(self, T_flange, name) -> None:
++        """Send the checked probe only with Fastech armed and verify the stop outcome."""
++        from construct_robot.application.hbeam_root_touch import RootTouchGuard
++
++        plat, be = self.plat, self.be
++        with RootTouchGuard(plat.ctx.node, plat.latch) as guard:
++            _say("루트 터치 · Fastech DO0 확인 · DI0 접촉 시 정지")
++            res = be.move_linear(T_flange, self.v_line, self.acc)
++            self.log["moves"].append(dict(name=name, phase="linear", executed=bool(res.t_send_ns),
++                                          motion=res.as_dict()))
++            if res.ok:
++                guard.wait_for_sample_after_motion(time.monotonic_ns())
++        self.log["root_touch"].update(stop_reason=guard.stop_reason, edge_mono_ns=guard.stop_at_ns)
++        if guard.stop_reason is None:
++            if res.ok:
++                raise Stop("ABORTED", "루트 터치 미검출 · 지정 거리에서 정지")
++            raise Stop("ABORTED", f"루트 접근 중단 · {res.reason}")
++        last = plat.latch.last
++        if (guard.stop_reason != guard.CONTACT or not res.t_send_ns or guard.stop_at_ns < res.t_send_ns
++                or last is None or last.source != guard.SOURCE or last.reason != guard.CONTACT):
++            raise Stop("ABORTED", f"루트 접근 중단 · {plat.latch.reason or guard.stop_reason}")
++        stop = be.await_stop_outcome()
++        self.log["root_touch"]["controller_stop"] = stop
++        if stop["state"] not in ("none", "completed"):
++            raise Stop("ABORTED", "Fastech DI0 접촉 · 제어기 정지 결과 미확인")
++        rest = plat.verify_rest()
++        self.log["root_touch"]["standstill"] = rest
++        if not rest["at_rest"]:
++            raise Stop("ABORTED", "Fastech DI0 접촉 · 로봇 정지 미확인")
++        configs = self.log["configurations"]
++        configs["arrival_planned"] = configs["arrival"]
++        configs["arrival"] = self.joints()[1].tolist()
++        from construct_robot.application.hbeam_p1_root import wire_position
++
++        T_actual = np.asarray(plat.pose.latest_pose(), dtype=float) @ self.T_ft
++        target = self.log["target"]
++        actual = wire_position(T_actual, target["wire_mm"])
++        error = actual - np.asarray(target["wire_end_m"], dtype=float)
++        axis = np.asarray(target.get("approach_axis_base", np.asarray(target["T_base_tcp_m"])[:3, 2]), dtype=float)
++        distance = float(np.linalg.norm(error))
++        tolerance = float(plat.mj.goal_pose_tol_m)
++        self.log["root_touch"].update(contact_stopped=True, wire_end_at_stop_m=actual.tolist(),
++                                      target_error_mm=distance * 1000, target_tolerance_mm=tolerance * 1000,
++                                      ahead_of_target_mm=-float(error @ axis) * 1000)
++        if not math.isfinite(distance) or distance > tolerance:
++            raise Stop("ABORTED", f"Fastech 접촉으로 정지 · P1 목표와 {distance * 1000:.2f} mm 차이")
++        self.log["root_touch"]["confirmed"] = True
++        _say(f"루트 터치 · Fastech 접촉 및 정지 확인 · 목표 오차 {distance * 1000:.2f} mm")
++
+     # ---- the joint path ----
+-    def joint_plan(self, js, q_from, q_to, reuse=None, first=()) -> tuple:
+-        """first: [(planner, attempts, propose)] proposed before every other path (validated densely like every proposal)."""
++    def plan_named_wait(self, js, q_from, q_to):
++        """Use the GUI's named-joint planning request for the translated WAIT pose."""
++        from moveit_msgs.srv import GetMotionPlan
++        from construct_robot.core.cartesian_path_common import named_joint_motion_request
++        from scan_core.trajectory import densify_joint_path
++        from scan_l0.arm_configuration import path_branch_problem, reference_branch
++        from scan_l0.ports import MotionError
++        from .moveit_adapter import _joint_state_with
++        from .ros_util import call_service
++
++        branch = reference_branch(self.plat)
++        label = "the taught WAIT joint path"
++        why = path_branch_problem(self.chain, self.names, [q_from, q_to], branch, what=label)
++        if why:
++            raise MotionError(why)
++        motion = named_joint_motion_request(self.plat.mj.move_group_name, self.names, q_to, 1.0)
++        motion.start_state.joint_state = _joint_state_with(js, self.names, q_from)
++        response = call_service(self.plat.plan_client, GetMotionPlan.Request(motion_plan_request=motion),
++                                7.0, wait_service_s=1.0, resend=False)
++        result = response.motion_plan_response if response is not None else None
++        if result is None:
++            raise MotionError("MoveIt did not answer the taught WAIT planning request")
++        if result.error_code.val != 1:
++            raise MotionError(f"MoveIt refused the taught WAIT joint target (error {result.error_code.val})")
++        trajectory = result.trajectory.joint_trajectory
++        if len(trajectory.points) < 2 or not set(self.names) <= set(trajectory.joint_names):
++            raise MotionError("MoveIt did not return a complete taught WAIT joint path")
++        order = [list(trajectory.joint_names).index(name) for name in self.names]
++        points = np.asarray([point.positions for point in trajectory.points], dtype=float)[:, order]
++        if not (np.allclose(points[0], q_from, rtol=0, atol=.001)
++                and np.allclose(points[-1], q_to, rtol=0, atol=.001)):
++            raise MotionError("MoveIt's taught WAIT path does not match the planned start and target")
++        points[0], points[-1] = q_from, q_to
++        why = path_branch_problem(self.chain, self.names, densify_joint_path(points, .02), branch, what=label)
++        if why:
++            raise MotionError(why)
++        return points
++
++    def joint_plan(self, js, q_from, q_to, reuse=None, first=(), *, named_wait=False) -> tuple:
+         from .transit import plan_joint_transit
+-        return plan_joint_transit(self.be, self.names, js, q_from, q_to, reuse=reuse, extra_proposers=first, **self.move_args)
+-
+-    def joint_send(self, q_to, W, planner: str, name: str, prompt: str) -> None:
++        if self.root_collision is not None:
++            self.require_root_collision_checks()
++        if named_wait:
++            first = (("GUI named WAIT (MoveIt)", 3, lambda begin, end: self.plan_named_wait(js, begin, end)),)
++        return plan_joint_transit(self.be, self.names, js, q_from, q_to, reuse=reuse,
++                                  extra_proposers=first, use_move_to=not named_wait, **self.move_args)
++
++    def joint_send(self, q_to, W, planner: str, name: str, prompt: str, *, named_wait=False) -> None:
+         """The validated joint path W planned again from the measured joints (W proposed first), checked by the backend, RUN, sent."""
+         from scan_l0.ports import MotionError
+         from .run_confirm import stop_on_interrupt
+@@ -500,7 +680,8 @@
+         self.confirm(prompt, f"no RUN for the {name}: nothing sent")
+         js_m, q_m = self.joints()
+         try:
+-            W2, rec2, _pr = self.joint_plan(js_m, q_m, q_to, reuse=dict(W=W, planner=planner, source="this command's checked plan"))
++            W2, rec2, _pr = self.joint_plan(js_m, q_m, q_to, named_wait=named_wait,
++                                           reuse=dict(W=W, planner=planner, source="this command's checked plan"))
+         except TP.TransitRefused as e:
+             raise Stop("REFUSED", f"the {name} from the measured joints: {e} (nothing sent)")
+         chk = be.check_joint(q_to, self.v, self.acc, waypoints=W2, waypoints_label=rec2["chosen"]["planner"])
+@@ -589,8 +770,8 @@
+ 
+ def cmd_arrive(a) -> int:
+     from scan_l0 import transit_plan as TP
+-    from scan_l0.tool_pose_oracle import _ArmIK
+     from .moveit_adapter import _joint_state_with
++    nominal_geometry = a.weld_pass is not None
+     log = dict(schema=ARRIVE_SCHEMA, command="arrive", time=_dt.datetime.now().isoformat(timespec="seconds"), node=a.node,
+                dry_run=bool(a.dry_run), expected_mode=a.expected_mode, moves=[], status=None)
+     box = dict(out=None, ses=None)
+@@ -601,7 +782,15 @@
+             if Path(a.result).expanduser().is_dir():
+                 _say(f"result: {rp} (the newest finished run below {a.result})")
+             point = str(getattr(a, "point", "aim") or "aim")
+-            inp = arrival_inputs(rp, a.node, point=point, from_end_mm=float(getattr(a, "from_end_mm", 0.0) or 0.0))
++            if nominal_geometry:
++                from construct_robot.application.hbeam_pass_arrival import pass_arrival_inputs
++                inp, correction_path = pass_arrival_inputs(rp, a.node, a.weld_pass)
++                if a.correction and Path(a.correction).expanduser().resolve() != correction_path.resolve():
++                    raise ValueError("the selected A/B correction changed; plan the approach again")
++                a.correction = str(correction_path)
++                _say(f"P{a.weld_pass} {a.node} · {inp['arrival']['target_rule']} · {inp['arrival']['source']['path']}")
++            else:
++                inp = arrival_inputs(rp, a.node, point=point, from_end_mm=float(getattr(a, "from_end_mm", 0.0) or 0.0))
+         except (OSError, ValueError, KeyError, TypeError) as e:
+             raise Stop("REFUSED", f"input: {type(e).__name__}: {e}", 2)
+         corr = None
+@@ -611,6 +800,8 @@
+             try:
+                 corr = LT.load_correction(a.correction, joint=inp["joint"], wire_mm=inp["wire_mm"], frame=inp["frame"],
+                                           robot_model=LT.robot_model_sha256(inp["run"]))
++                if nominal_geometry and corr["file"] != inp["correction_source"]:
++                    raise ValueError("the selected A/B correction changed; plan the approach again")
+                 corr["view"] = LT.view_difference(corr["scan_view"], LT.scan_view(inp["result"]["path"]))
+                 # how far this arrival's attitude is turned from the attitude of the touch at its end (a number, not a refusal).
+                 # The correction holds in the touch's attitude only: 35 deg from it left 2.5 mm at the wire end (2026-11-19)
+@@ -630,6 +821,7 @@
+                            "touch records serve)", 2)
+             inp = LT.apply_to_inputs(inp, corr["C"])
+         joint, est, T_tcp = inp["joint"], inp["est"], inp["T_tcp"]
++        root_corner = inp.get("root_corner")
+         a.node = log["node"] = inp["node"]
+         out = box["out"] = Path(a.out).expanduser().resolve() if a.out else inp["run"] / f"arrive_{a.node}"
+         out.mkdir(parents=True, exist_ok=True)
+@@ -656,15 +848,17 @@
+                                weld_direction=inp["weld_direction"], pass_start_to_goal_base_m=travel.tolist()),
+                    settings=dict(speed_mm_s=a.speed_mm_s, descent_speed_mm_s=a.descent_speed_mm_s, accel_mm_s2=a.accel_mm_s2,
+                                  confirm=a.confirm))
+-        _say(f"joint {joint}, node {a.node}: TCP target {np.round(T_tcp[:3, 3] * 1e3, 1).tolist()} mm ({inp['frame']}), wire axis "
+-             f"{np.round(T_tcp[:3, 2], 3).tolist()}")
++        if root_corner is None:
++            _say(f"joint {joint}, node {a.node}: TCP target {np.round(T_tcp[:3, 3] * 1e3, 1).tolist()} mm ({inp['frame']}), wire axis "
++                 f"{np.round(T_tcp[:3, 2], 3).tolist()}")
+         if isinstance(arr.get("point"), dict):
+             _say(f"  point: the scan's section vertex {arr['point']['feature']} at the {arr['point']['end']} end, "
+                  f"{arr['point']['from_end_mm']:g} mm inside it (the whole end of the {2 * arr['point']['wire_radius_mm']:g} mm wire "
+                  f"on the part: its centre {np.linalg.norm(arr['point']['wire_seat_from_the_vertex_mm']):.2f} mm from the vertex - on "
+                  f"{' / '.join(arr['point']['faces'])}, inside {' and '.join(arr['point']['inside'])}; the programme's attitude)")
+-        _say(f"  design point {np.round(inp['design_point_m'] * 1e3, 1).tolist()} mm: the nozzle end stops {L:g} mm from it, the "
+-             f"{wire:g} mm wire's end {L - wire:g} mm short of it (on the wire axis)")
++        if root_corner is None:
++            _say(f"  design point {np.round(inp['design_point_m'] * 1e3, 1).tolist()} mm: the nozzle end stops {L:g} mm from it, the "
++                 f"{wire:g} mm wire's end {L - wire:g} mm short of it (on the wire axis)")
+         _say(f"  pass direction start -> goal {np.round(_unit(travel), 3).tolist()} ({np.linalg.norm(travel) * 1e3:.1f} mm)")
+         _say(f"  scene: the placed body moved to the measured joint by {np.round(d_rec['translation_at_joint_middle_mm'], 2).tolist()} "
+              f"mm, {d_rec['rotation_deg']:.3f} deg")
+@@ -715,47 +909,122 @@
+                  f"{known['joint']}, end {known['end']}). The scene is grown by that much more and the arm goes to the approach "
+                  "posture only (no descent)")
+         log["target"]["work_up_base"] = work_up.tolist()
+-        ses = box["ses"] = Session(a, scene_path, inp["frame"], log, work_up, uncertain_m=0.0 if known is None else known["value_m"])
++        ses = box["ses"] = Session(a, scene_path, inp["frame"], log, work_up,
++                                   uncertain_m=0.0 if known is None else known["value_m"], nominal_geometry=nominal_geometry)
+         log["scene"] = dict(ses.scene_rec, path=str(scene_path))
+         plat, be, names = ses.plat, ses.be, ses.names
++        tol_m = float(plat.frame_tolerance()[0])
++        root_touch = (root_corner is not None and a.stop_short_mm == 0.0
++                      and os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1")
++        if root_corner is not None:
++            from construct_robot.application.hbeam_p1_root import checked_root_pose, wire_position
++            from construct_robot.application.scan_start_touch import START_TOUCH
++
++            try:
++                T_tcp, turn = checked_root_pose(root_corner, corr["C"], ses.tb, ses.grown,
++                                                2 * START_TOUCH["max_descent_m"], tol_m, taught_wait=root_touch)
++            except ValueError as e:
++                raise Stop("REFUSED", f"{e} (이동 없음)") from e
++            centre = wire_position(T_tcp, wire)
++            log["target"].update(T_base_tcp_m=T_tcp.tolist(), wire_end_m=centre.tolist(),
++                                 feature="bevel_root", scan_end=root_corner["end"],
++                                 wire_radius_mm=root_corner["radius_mm"], taught_angle_change_deg=turn)
++            log["touch_correction"]["arrival_attitude_from_the_touch_attitude_deg"] = LT.attitude_difference_deg(
++                corr, T_tcp[:3, :3], inp["design_point_m"])
++            _say(f"P1 베벨 루트 {root_corner['end']} · 모서리 {np.round(inp['design_point_m'] * 1000, 2).tolist()} mm · "
++                 f"와이어 끝 중심 {np.round(centre * 1000, 2).tolist()} mm · 교시 자세에서 {turn:g}° 조정")
+         T_arr = T_tcp @ np.linalg.inv(ses.T_ft)
+-        s_max = TP.reach_bound(T_tcp[:3, 3], T_tcp[:3, 2], plat.arm_reach_m())
+-        tol_m = float(plat.frame_tolerance()[0])
+-        ex = TP.retreat_exit(T_tcp, ses.parts, ses.grown, s_max=s_max, step_beyond_m=tol_m)
+-        if not ex["ok"]:
+-            raise Stop("REFUSED", f"no approach along the wire axis: {ex['why']} (nothing sent)")
+-        dist = float(ex["distance_m"])
+-        T_app = TP.retreat_pose(T_arr, ses.T_ft, dist) if dist > 0.0 else T_arr.copy()
+-        # the operator's setting --stop-short-mm: the descent ends that far before the arrival pose, on the same line
+-        # without a touch correction the line to the joint lies inside what the scene is uncertain by: none of it is run
+-        short = dist if known is not None else min(max(float(a.stop_short_mm) * 1e-3, 0.0), dist)
+-        T_end = TP.retreat_pose(T_arr, ses.T_ft, short) if short > 0.0 else T_arr
++        T_probe = None
++        if root_touch:
++            # Transport the GUI's taught WAIT -> TCP pose pair to the corrected endpoint.
++            T_wait_tcp = T_tcp @ root_corner["wait_from_tcp"]
++            T_app = T_wait_tcp @ np.linalg.inv(ses.T_ft)
++            T_end = T_arr
++            delta = T_wait_tcp[:3, 3] - T_tcp[:3, 3]
++            dist, short = float(np.linalg.norm(delta)), 0.0
++            travel = min(dist, START_TOUCH["max_descent_m"])
++            if dist <= 0.0:
++                raise Stop("REFUSED", "교시 WAIT 위치와 용접 TCP를 구분할 수 없습니다.")
++            ex = dict(rule="taught WAIT to corrected TCP", at_start=[], blocking=[])
++            if dist > travel:
++                T_probe_tcp = T_tcp.copy()
++                T_probe_tcp[:3, 3] += (travel / dist) * delta
++                T_probe = T_probe_tcp @ np.linalg.inv(ses.T_ft)
++            log["target"]["approach_axis_base"] = (-delta / dist).tolist()
++            _say(f"P1 교시 WAIT → 보정 TCP · {dist * 1e3:.2f} mm")
++        else:
++            s_max = TP.reach_bound(T_tcp[:3, 3], T_tcp[:3, 2], plat.arm_reach_m())
++            ex = TP.retreat_exit(T_tcp, ses.parts, ses.grown, s_max=s_max, step_beyond_m=tol_m)
++            if not ex["ok"]:
++                raise Stop("REFUSED", f"no approach along the wire axis: {ex['why']} (nothing sent)")
++            dist = float(ex["distance_m"])
++            if nominal_geometry:
++                from construct_robot.application.hbeam_pass_arrival import pass_stop_distances
++                try:
++                    dist, short = pass_stop_distances(dist, a.stop_short_mm, s_max)
++                except ValueError as e:
++                    raise Stop("REFUSED", str(e), 2) from e
++            else:
++                short = dist if known is not None else min(max(float(a.stop_short_mm) * 1e-3, 0.0), dist)
++            T_app = TP.retreat_pose(T_arr, ses.T_ft, dist) if dist > 0.0 else T_arr.copy()
++            T_end = TP.retreat_pose(T_arr, ses.T_ft, short) if short > 0.0 else T_arr
++        axial_legs = []
++        if T_probe is not None:
++            axial_legs.append((T_probe, "approach before contact", False))
++        if dist > short:
++            axial_legs.append((T_end, "WAIT to TCP" if root_touch else "descent", True))
+         T_end_tcp = T_end @ ses.T_ft
+         log["target"].update(stop_short_mm=short * 1e3, T_base_tcp_stop_m=T_end_tcp.tolist(), descent_mm=(dist - short) * 1e3)
+         touches = bool(arr.get("wire_touches_the_point", L - wire <= 1e-9))
+         ses.touch_pieces = [str(x["id"]) for x in ses.pieces if x["role"] == "specimen"] if touches else []   # the joint's own pieces
+         ses.set_near(set(ex["at_start"]) | {str(u["id"]) for u in ex["blocking"]} if dist > 0.0 else [])
+-        log["approach"] = dict(distance_m=dist, exit=ex, near=ses.near, wire_may_touch=sorted(set(ses.touch_pieces) & set(ses.near)), clearance_m=ses.Cm, fabrication_tolerance_m=ses.tol_fab,
+-                               scan_to_torch=known, grown_by_m=ses.Cg,
++        if root_touch:
++            ses.set_root_contact(joint, root_corner["pieces"])
++            log["root_touch"] = dict(speed_mm_s=ses.v_line * 1e3, max_travel_mm=travel * 1e3,
++                                     T_base_flange_probe_m=None if T_probe is None else T_probe.tolist(), confirmed=False)
++            _say(f"P1 루트 터치 · 마지막 {travel * 1e3:.1f} mm · {ses.v_line * 1e3:g} mm/s · 접촉 신호로 정지")
++        log["approach"] = dict(moveit_collision_checking=True, root_touch=root_touch, taught_wait=root_touch,
++                               root_contact_pieces=ses.touch_pieces if root_touch else None,
++                               distance_m=dist, exit=ex, near=ses.near,
++                               wire_may_touch=sorted(set(ses.touch_pieces) & set(ses.near)),
++                               clearance_m=ses.Cm, fabrication_tolerance_m=ses.tol_fab,
++                               scan_to_torch=known, grown_by_m=ses.Cg, nominal_geometry=nominal_geometry,
+                                frame_tolerance_m=tol_m, T_base_flange_m=T_app.tolist())
+-        _say(f"approach posture: the arrival pose drawn back {dist * 1e3:.1f} mm along the wire axis (clear of every piece grown by "
+-             f"{ses.Cg * 1e3:.0f} mm); within C on the descent: {', '.join(ses.near) or '-'}")
++        if nominal_geometry and not root_touch:
++            _say("패스 접근 · 실제 형상 기준 MoveIt 충돌 검사 · 추가 이격 0 mm")
++        if not root_touch:
++            _say(f"approach posture: the arrival pose drawn back {dist * 1e3:.1f} mm along the wire axis "
++                 f"(clear of every piece grown by {ses.Cg * 1e3:.0f} mm); within C on the descent: {', '.join(ses.near) or '-'}")
+         js, q_now = ses.joints()
+         log["configurations"] = dict(joint_names=names, start=q_now.tolist())
+         why0 = be._first_invalid(names, q_now[None], stride_rad=0.0, joint_state=js, context="transit")
+         if why0:
+-            raise Stop("REFUSED", f"the arm is not clear of the scene grown by C where it stands: {why0} - leave first (nothing sent)")
++            scene_label = "nominal scene" if nominal_geometry else "scene grown by C"
++            raise Stop("REFUSED", f"the current robot state is invalid in the {scene_label}: {why0} (nothing sent)")
+         # the IK solutions of the arrival pose, each joint at the whole turn nearest the cell reference posture (the taught posture
+         # the torch cable hangs free at: the least winding from it), the least joint motion from where the arm stands first
+         rd = yaml.safe_load(ref.read_text(encoding="utf-8"))
+         q_ref = np.array([float(rd["joints_rad"][list(rd["joint_names"]).index(n)]) for n in names])
+-        sols = arrival_candidates([q for _k, q in _ArmIK(ses.chain).solve(T_arr)], q_ref, q_now, ses.lo, ses.hi)
+-        log["candidates_rule"] = CANDIDATES_RULE
++        # The KIRO wrist uses different joint-local axes from the lab's closed-form IK.
++        # Generate pose solutions with MoveIt. The departure line, approach and descent
++        # below still check the grown/nominal scenes and the tool constraints.
++        seeds = [q_ref.tolist(), *plat.ik_seeds(q_now)]
++        poses = plat.ik_solutions(T_arr, seeds, avoid_collisions=False, timeout_s=0.1)
++        sols = arrival_candidates(poses, q_now if root_touch else q_ref, q_now, ses.lo, ses.hi)
++        log["candidates_rule"] = ("equivalent IK turns nearest the measured joints, then least joint travel"
++                                  if root_touch else CANDIDATES_RULE)
++        log["ik_candidates"] = dict(returned=len(poses), unique_in_limits=len(sols))
+         ses.mark("target")
+-        # every candidate's cheap checks first (the wire-axis line, the rows, the approach posture and the descent), then the
+-        # joint paths of those that hold, in that order
+-        attempts, cands = [], []
+-        for q_arr in sols:                                     # in the scene grown by C: the wire-axis line back, the approach posture
++        from scan_l0.arm_configuration import branch_problem, reference_branch
++        try:
++            branch = reference_branch(plat)
++        except (OSError, ValueError) as error:
++            raise Stop("REFUSED", f"the taught arm configuration could not be read: {error} (nothing sent)") from error
++        ses.mark("candidates")
++        # Follow the existing candidate order. A later candidate needs no path checks once a preferred one passes.
++        attempts, chosen = [], None
++        log["attempts"] = attempts
++        for q_arr in sols:
+             at = dict(q_arrival_deg=np.degrees(q_arr).round(2).tolist())
+             attempts.append(at)
+             if dist > 0.0:
+@@ -770,34 +1039,28 @@
+             else:
+                 q_app = q_arr.copy()
+             at["q_approach_deg"] = np.degrees(q_app).round(2).tolist()
++            # Both transit planners require this exact goal branch, including a route via the reference posture.
++            why = branch_problem(ses.chain, names, q_app, branch, what="the approach posture")
++            if why:
++                at["refused"] = why
++                continue
+             why = ses.rows.problems(ses.fk(q_app)[None], "transit", what="the approach posture", joints=q_app[None])
+             why = ("; ".join(why) if why else None) or be._first_invalid(names, q_app[None], stride_rad=0.0, context="transit",
+                                                                          joint_state=_joint_state_with(js, names, q_app))
+             if why:
+                 at["refused"] = f"the approach posture: {why}"
+                 continue
+-            cands.append((at, q_arr, q_app))
+-        if dist - short > 0.0 and cands:                       # the descents of those, in one stretch of the line's scene
+-            ses.weld_keep, held = True, []
+-            try:
+-                for at, q_arr, q_app in cands:
+-                    chk = ses.line_from(q_app, T_end, "descent")
+-                    if not chk["ok"]:
+-                        at["refused"] = f"descent: {chk['reason']}"
+-                        continue
+-                    at["descent_plan"] = (chk.get("plans") or [None])[-1]
+-                    held.append((at, q_arr, q_app))
+-            finally:
+-                ses.weld_keep = False
+-                if ses.weld_on:
+-                    ses.weld_phase(False)
+-            cands = held
+-        ses.mark("candidates")
+-        chosen = None
+-        for at, q_arr, q_app in cands:
++            if axial_legs:
++                chk = ses.check_axial_moves(q_app, axial_legs)
++                if not chk["ok"]:
++                    at["refused"] = f"descent: {chk['reason']}"
++                    continue
++                at["descent_plan"] = (chk.get("plans") or [None])[-1]
++                if T_probe is not None:
++                    at["pre_touch_plan"] = chk["plans"][0]
+             t_c = time.monotonic()
+             try:
+-                W, rec, _pr = ses.joint_plan(js, q_now, q_app)
++                W, rec, _pr = ses.joint_plan(js, q_now, q_app, named_wait=root_touch)
+             except TP.TransitRefused as e:
+                 at.update(refused=f"joint path: {e}", joint_path_s=time.monotonic() - t_c)
+                 continue
+@@ -807,7 +1070,6 @@
+             chosen = dict(q_arr=q_arr, q_app=q_app, W=np.asarray(W, float), rec=rec, at=at)
+             break
+         ses.mark("joint_path")
+-        log["attempts"] = attempts
+         log["plan_s"] = time.monotonic() - ses.t0
+         if chosen is None:
+             why = "; ".join(f"[{i + 1}] {x.get('refused')}" for i, x in enumerate(attempts)) or "no IK solution inside the joint limits"
+@@ -816,20 +1078,46 @@
+         log["configurations"].update(approach=q_app.tolist(), arrival=q_arr.tolist())
+         log["plan"] = dict(chosen["rec"], waypoints_rad=W.tolist())
+         jp = chosen["at"]["joint_path"]
++        if root_touch:
++            axial_text = f"WAIT -> TCP, final {travel * 1e3:.1f} mm at {ses.v_line * 1e3:g} mm/s with Fastech DI0 stop"
++        else:
++            axial_text = f"{(dist - short) * 1e3:.1f} mm straight along the wire axis at {ses.v_line * 1e3:g} mm/s"
++            if short > 0.0:
++                axial_text += f" (stopping {short * 1e3:.1f} mm short of the arrival pose)"
+         _say(f"plan ({log['plan_s']:.1f} s; {', '.join(f'{k} {v:g}' for k, v in ses.marks)}): joint path ({jp['route'] or jp['planner']}, "
+-             f"{jp['n_waypoints']} waypoints, {a.speed_mm_s:g} mm/s) to the approach posture, then {(dist - short) * 1e3:.1f} mm straight "
+-             f"along the wire axis at {a.descent_speed_mm_s:g} mm/s" + (f" (stopping {short * 1e3:.1f} mm short of the arrival pose)" if short > 0.0 else "")
+-             + f"; IK solution {attempts.index(chosen['at']) + 1} of {len(sols)}")
++             f"{jp['n_waypoints']} waypoints, {a.speed_mm_s:g} mm/s) to the approach posture, then {axial_text}; "
++             f"IK solution {attempts.index(chosen['at']) + 1} of {len(sols)}")
+         _say(f"  joints [deg] now {np.degrees(q_now).round(1).tolist()} -> approach {np.degrees(q_app).round(1).tolist()} -> "
+              f"arrival {np.degrees(q_arr).round(1).tolist()}")
++        if a.weld_pass is not None and os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1":
++            from construct_robot.nodes.hbeam_scan_preview import PREVIEW_READY, PREVIEW_TOPIC, publish_checked_arrival
++            preview = be.check_joint(q_app, ses.v, ses.acc, waypoints=W, waypoints_label=chosen["rec"]["chosen"]["planner"])
++            if not preview["ok"] or preview.get("_checked_plan") is None:
++                raise Stop("REFUSED", f"approach preview: {preview['reason']} (nothing sent)")
++            joint_path = preview["_checked_plan"]["goal"].trajectory
++            segments = [joint_path]
++            if axial_legs:
++                q_preview = dict(zip(joint_path.joint_names, joint_path.points[-1].positions))
++                chk = ses.check_axial_moves(q_preview, axial_legs, on_trajectory=segments.append)
++                if not chk["ok"]:
++                    raise Stop("REFUSED", f"descent preview: {chk['reason']} (nothing sent)")
++            publish_checked_arrival(plat, js, segments)
++            _say(f"{PREVIEW_READY}: {PREVIEW_TOPIC}")
+         if a.dry_run:
+             if known is not None:
+                 return "DRY_RUN", (f"{joint} {a.node}: the joint path to the approach posture is checked ({dist * 1e3:.1f} mm from the "
+                                    "scan's own target on the wire axis; no touch correction: no descent), nothing sent"), 0
+             return "DRY_RUN", f"{joint} {a.node}: the joint path and the {(dist - short) * 1e3:.0f} mm descent are checked, nothing sent", 0
+-        ses.joint_send(q_app, W, chosen["rec"]["chosen"]["planner"], "joint path to the approach posture",
+-                       "READY: type RUN to move to the approach posture (joint path)")
+-        if dist - short > 0.0:
++        ready = "READY: type RUN to move to the taught WAIT" if root_touch else "READY: type RUN to move to the approach posture (joint path)"
++        ses.joint_send(q_app, W, chosen["rec"]["chosen"]["planner"], "joint path to the approach posture", ready,
++                       named_wait=root_touch)
++        if root_touch:
++            prompt = "READY: type RUN for WAIT to TCP with Fastech DI0 stop"
++            if T_probe is not None:
++                ses.line(T_probe, "approach before contact", prompt, "the arm stays at WAIT", wire_contact=False)
++                prompt = None
++            ses.line(T_end, "WAIT to TCP", prompt, "the arm stays at the start of the contact move", root_touch=True)
++        elif dist > short:
+             ses.line(T_end, "descent", f"READY: type RUN to descend {(dist - short) * 1e3:.1f} mm along the wire axis"
+                      + (f" (stopping {short * 1e3:g} mm short of the arrival pose)" if short > 0.0 else " to the arrival pose"),
+                      "the arm stays at the approach posture, clear of the scene")
+@@ -851,6 +1139,8 @@
+             _say(f"  to go back: jog back to this posture, then {back}")
+             return "OK", (f"{joint} {a.node}: at the approach posture, {dist * 1e3:.1f} mm from the scan's own target on the wire axis "
+                           f"(no touch correction: no descent; {np.linalg.norm(dp):.2f} mm, {ang:.3f} deg by the feedback)"), 0
++        if root_touch:
++            return "OK", f"{joint} {a.node}: 루트 와이어 접촉 및 정지 확인 (Fastech DI0)", 0
+         _say(f"  to see at the torch: the wire axis through the joint's root point, the wire end {L - wire + short * 1e3:g} mm short of it")
+         _say(f"  to go back: {back}")
+         return "OK", (f"{joint} {a.node}: at the arrival pose" + (f", {short * 1e3:g} mm short on the wire axis" if short > 0.0 else "")
+@@ -889,9 +1179,12 @@
+             a.platform_config = doc["platform_config"]["path"]
+         _settings_ok(a, log)
+         log.update(arrive=dict(path=str(ap), sha256=_sha(ap)), joint=doc["joint"])
+-        # the scene as the arrive had it: grown by what it was uncertain by, too (an arrive without a touch correction)
++        # Use the same collision geometry that was used for the arrival.
++        approach = doc["approach"]
+         ses = box["ses"] = Session(a, doc["scene"]["path"], doc["target"]["frame"], log, doc["target"]["work_up_base"],
+-                                   uncertain_m=float((doc["approach"].get("scan_to_torch") or {}).get("value_m") or 0.0))
++                                   uncertain_m=float((approach.get("scan_to_torch") or {}).get("value_m") or 0.0),
++                                   nominal_geometry=approach.get("nominal_geometry") is True)
++        log.update(nominal_geometry=ses.nominal_geometry, grown_by_m=ses.Cg)
+         cf = doc["configurations"]
+         if list(cf["joint_names"]) != ses.names:
+             raise Stop("REFUSED", "the arrive result names other joints than the robot model")
+@@ -899,7 +1192,19 @@
+         W = np.asarray(doc["plan"]["waypoints_rad"], float)[::-1].copy()
+         dist = float(doc["target"]["descent_mm"]) * 1e-3          # the line the arm came down (the approach posture is its other end)
+         ses.touch_pieces = list(doc["approach"].get("wire_may_touch") or [])     # the wire stands on the point it arrived at
+-        ses.set_near(doc["approach"]["near"] if dist > 0.0 else [])
++        ses.set_near(approach["near"] if dist > 0.0 else [])
++        if (ses.nominal_geometry and doc["joint"] == "top_flange" and approach.get("root_touch") is True
++                and os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1"):
++            pieces = approach.get("root_contact_pieces")
++            if not pieces:
++                from construct_robot.application.hbeam_pass_arrival import read_source
++                from construct_robot.application.hbeam_p1_root import root_contact_pieces
++                from construct_robot.application.hbeam_sensing import read_report
++
++                result = read_source(doc["result"])
++                measured = read_report(Path(result["run_dir"]) / "ends" / "measured_joint.json")
++                pieces = root_contact_pieces(measured)
++            ses.set_root_contact(doc["joint"], pieces)
+         js, q_now = ses.joints()
+         tol, src = ses.plat.allowed_start_tolerance()
+         at_arr, at_app = (float(np.max(np.abs(q_now - q))) <= float(tol) for q in (q_arr, q_app))
+@@ -934,10 +1239,16 @@
+         log["retreat"] = dict(distance_m=back, frame_tolerance_m=tol_fr, line=bool(line),
+                               rule="the line back to the approach posture when the measured flange (FK) lies farther from it than "
+                                    "the frame tolerance the approach posture was drawn back by")
++        retract_legs = [(T_app, "retreat", True)]
++        probe = (doc.get("root_touch") or {}).get("T_base_flange_probe_m")
++        if line and probe is not None:
++            T_probe = np.asarray(probe, float)
++            retract_legs = [(T_probe, "retreat from contact", True), (T_app, "retreat to approach posture", False)]
++        retreat_name = "back to taught WAIT" if approach.get("taught_wait") else "back along the wire axis"
+         if line:
+-            chk = ses.line_from(q_now, T_app, "retreat")
++            chk = ses.check_axial_moves(q_now, retract_legs)
+             if not chk["ok"]:
+-                raise Stop("REFUSED", f"the retreat along the wire axis is refused: {chk['reason']} (nothing sent)")
++                raise Stop("REFUSED", f"the retreat {retreat_name} is refused: {chk['reason']} (nothing sent)")
+         if float(np.max(np.abs(q_now - q_start))) == 0.0:
+             return "OK", "leave: the arm stands at the joints it had before arrive (nothing sent)", 0
+         q_from, reuse, first = q_app, dict(W=W, planner="the arrive path reversed", source=f"{ap.name}: plan.waypoints_rad reversed"), ()
+@@ -953,13 +1264,16 @@
+             raise Stop("REFUSED", f"the joint path back: {e} (nothing sent)")
+         log["plan"] = dict(rec, waypoints_rad=np.asarray(W1, float).tolist())
+         log["plan_s"] = time.monotonic() - ses.t0
+-        _say(f"plan ({log['plan_s']:.1f} s): " + (f"{back * 1e3:.1f} mm back along the wire axis at {a.descent_speed_mm_s:g} mm/s, then " if line else "")
++        _say(f"plan ({log['plan_s']:.1f} s): " + (f"{back * 1e3:.1f} mm {retreat_name} at {ses.v_line * 1e3:g} mm/s, then " if line else "")
+              + f"the joint path ({rec['chosen']['planner']}, {rec['chosen']['n_waypoints']} waypoints, {a.speed_mm_s:g} mm/s) to the "
+              f"joints before arrive {np.degrees(q_start).round(1).tolist()} deg")
+         if a.dry_run:
+             return "DRY_RUN", "leave: the retreat and the joint path back are checked, nothing sent", 0
+         if line:
+-            ses.line(T_app, "retreat", f"READY: type RUN to go back {back * 1e3:.1f} mm along the wire axis", "the arm stays where it stands")
++            prompt = f"READY: type RUN to go {retreat_name} ({back * 1e3:.1f} mm)"
++            for target, name, wire_contact in retract_legs:
++                ses.line(target, name, prompt, "the arm stays where it stands", wire_contact=wire_contact)
++                prompt = None
+         ses.joint_send(q_start, np.asarray(W1, float), rec["chosen"]["planner"], "joint path back", "READY: type RUN for the joint path back")
+         return "OK", "leave: back at the joints the arm had before arrive", 0
+ 
+@@ -980,6 +1294,7 @@
+                    help="aim (default) = the pass's design point, the nozzle the programme's distance from it; a section vertex = the "
+                         "same attitude with the wire end ON the scan's own vertex at the node's joint end (the touch check; "
+                         "a root corner: the wire end seated in it)")
++    p.add_argument("--weld-pass", type=int, choices=(1, 2), help="use the selected H-beam pass position and taught torch attitude")
+     p.add_argument("--from-end-mm", type=float, default=0.0, help="with a section vertex: this far inside the joint end, along the joint")
+     p.add_argument("--cell-reference", required=True, help="the cell reference posture (hongik.cell_reference_posture/1)")
+     p.add_argument("--platform-config", default="", help="default: the run's platform config")

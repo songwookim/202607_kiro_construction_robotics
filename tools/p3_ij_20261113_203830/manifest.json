@@ -1,0 +1,42 @@
+{
+  "I_start.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml",
+    "sha256": "c87d5867c822652975e986807c0f64f6808970891dbd1ad0f4dc7c61480ee3fb"
+  },
+  "J_goal.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml",
+    "sha256": "17f2917ad6f551afc67a520af885e4889e776c5fa64ba02f85804628629b1429"
+  },
+  "estimate.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-203525_scan/hongik_estimate/estimate.json",
+    "sha256": "00d33f1eafd09248aa9a9f9ce44dbe5c1bf9ce4dd8f74d3a52d4d8334152f954"
+  },
+  "calib_used.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-203525_scan/hongik_estimate/calib_used.json",
+    "sha256": "745ba4129f1e010d82b6c1ced81511892c958a7767dc3ec583aa0a770904177e"
+  },
+  "previous_cap_reference.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml",
+    "sha256": "a0e3c3468fe2ca74afc69d203859537bc257d51b4ffcee688ade812bd15b8f06"
+  },
+  "adjustment.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml",
+    "sha256": "ab83b5ca0d54d9748900710958b1f853d86b33a5e36ca33ac2f96fcc79226dd5"
+  },
+  "wire.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml",
+    "sha256": "e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da"
+  },
+  "fill_reference.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+    "sha256": "876fa3e068d919fc3fd0c296cf45657fb21ee5ed51966f5a2133861f8b4b395c"
+  },
+  "handeye.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+    "sha256": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811"
+  },
+  "orientations.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations_3g.yaml",
+    "sha256": "d9612257759fd8b7a8a09f5801469bbdf8461bb779faa4201149cb30d54fa152"
+  }
+}

@@ -212,15 +212,92 @@ def _profile_medians(values, frame_index):
     return np.asarray([np.median(values[a:b]) for a, b in zip(starts, stops)])
 
 
-def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, min_plate_points=40):
+def plate_up(optical_axes, points=None):
+    """The specimen's 'up' (plate normal toward the sensor) for a scan. 1G (sensor looking down): World +Z. Otherwise
+    (3G: the sensor looks at a vertical plate) the normal of the dominant plane (the plate tops) fitted to the points,
+    seeded with the reversed viewing direction; without points, the reversed viewing direction itself. (The viewing
+    direction alone is not the plate normal: the sensor is tilted a few degrees along the scan.)"""
+    axis = _unit(np.asarray(optical_axes, float).reshape(-1, 3).mean(axis=0))
+    if abs(axis[2]) > 0.7:                       # the sensor looks (nearly) vertically: a horizontal 1G plate
+        return np.array([0.0, 0.0, 1.0])
+    guess = -axis
+    if points is None:
+        return guess
+    # RANSAC: the plane with the most points within 0.5 mm among normals within 25 deg of the guess (a band around
+    # the tilted guess plane would only reproduce the guess)
+    P = np.asarray(points, float)
+    P = P[:: max(1, len(P) // 60000)]
+    rng = np.random.default_rng(0)
+    best, best_count = guess, -1
+    for _ in range(400):
+        a, b, c = P[rng.choice(len(P), 3, replace=False)]
+        n = np.cross(b - a, c - a)
+        if np.linalg.norm(n) < 1e-9:
+            continue
+        n = _unit(n)
+        n = n if n @ guess > 0 else -n
+        if n @ guess < np.cos(np.radians(25.0)):
+            continue
+        count = np.count_nonzero(np.abs((P - a) @ n) < 5e-4)
+        if count > best_count:
+            best, best_count, anchor = n, count, a
+    inliers = P[np.abs((P - anchor) @ best) < 5e-4]
+    n = np.linalg.svd(inliers - inliers.mean(axis=0), full_matrices=False)[2][2]
+    return n if n @ guess > 0 else -n
+
+
+def _plate_ends(P, fi, origins, c1_point, u, w, n, side, gap, plate_h, bevel_w):
+    """Seam ends along u [mm from c1_point]: where the plate tops beside the groove start / stop on each side (a skewed
+    laser line does not shift it). The scan must start and end off the plate, otherwise that end is not observed.
+    Returns (a_s, a_e, profile spacing, [(start, end) bevel side, (start, end) 90 deg side])."""
+    Y = (P - c1_point) @ np.c_[u, w, n] * 1e3
+    frame_along = _profile_medians(Y[:, 0], fi)
+    scan_first, scan_last = float(frame_along.min()), float(frame_along.max())
+    # Frames that saw nothing still moved the laser line on (3G: above the standing plate there is only air, out of
+    # the sensor's range). Their line position = the optical origin along the seam + the median origin-to-line offset
+    # of the frames with points; they count as scanned past the plate end.
+    O = np.asarray(origins, float)
+    seen = np.unique(fi)
+    empty_last = empty_first = None
+    if O.ndim == 2 and len(O) > int(seen.max()):
+        o_along = (O - c1_point) @ u * 1e3
+        offset = float(np.median(frame_along - o_along[seen]))
+        empty = np.setdiff1d(np.arange(len(O)), seen)
+        if len(empty):
+            line = o_along[empty] + offset
+            empty_first, empty_last = float(line.min()), float(line.max())
+    ends = []
+    for lo, hi, sign in ((bevel_w + 2.0, bevel_w + 12.0, side), (gap + 2.0, gap + 12.0, -side)):   # bevel / 90 deg plate
+        rel = Y[:, 1] * sign
+        sel = (rel > lo) & (rel < hi) & (np.abs(Y[:, 2] - plate_h) < 1.0)
+        if sel.sum() < 200:
+            raise GrooveEstimateError("too few plate-top points next to the groove")
+        ends.append((np.percentile(Y[sel, 0], 0.2), np.percentile(Y[sel, 0], 99.8)))
+    a_s = float(np.mean([e[0] for e in ends]))
+    a_e = float(np.mean([e[1] for e in ends]))
+    spacing = float(np.median(np.diff(np.sort(frame_along))))
+    # empty frames count only beyond the last / before the first frame with points (never inside the plate)
+    if empty_last is not None and empty_last > scan_last:
+        scan_last = empty_last
+    if empty_first is not None and empty_first < scan_first:
+        scan_first = empty_first
+    if a_s - scan_first < 2.0:
+        raise GrooveEstimateError("the scan starts on the plate: teach the scan start (C) further past the plate end")
+    if scan_last - a_e < 2.0:
+        raise GrooveEstimateError("the scan ends on the plate: teach the scan end (D) further past the plate end")
+    return a_s, a_e, spacing, ends
+
+
+def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, min_plate_points=40, up=None):
     """Groove geometry of one scan. points (N, 3) World m, frame_index (N,), origins (F, 3) optical origins;
-    spec: the specimen (DEFAULT_SPEC keys) - its bevel angle / depth / root gap set the search windows."""
+    spec: the specimen (DEFAULT_SPEC keys) - its bevel angle / depth / root gap set the search windows.
+    up: the plate normal toward the sensor (default World +Z = 1G; plate_up() for any orientation, e.g. 3G)."""
     spec = {**DEFAULT_SPEC, **(spec or {})}
     if depth_mm is not None:
         spec["thickness_mm"] = float(depth_mm)
     P = np.asarray(points, float)
     fi = np.asarray(frame_index, int)
-    up = np.array([0.0, 0.0, 1.0])
+    up = np.array([0.0, 0.0, 1.0]) if up is None else _unit(up)
     ref = P.mean(axis=0)
     rng = np.random.default_rng(0)
     u_axis = scan_axis(origins)
@@ -248,6 +325,16 @@ def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, m
         c1_point, u, c1_rms = _line3d(C1, ref, basis, u_axis)
         u0 = _unit(u - (u @ up) * up)
     bevel_side = "left" if side < 0 else "right"
+    # straightness of the root line (a bent / warped specimen): section corners off the fitted line, lateral and
+    # height separately; the robust fit's outlier sections (misread corners) are left out like in the fit
+    C1w = ref + C1 @ basis.T * 1e-3 - c1_point
+    off = C1w - np.outer(C1w @ u, u)
+    dist = np.linalg.norm(off, axis=1)
+    inl = dist < max(3 * np.median(dist), 0.0003)
+    n_up = _unit(up - (up @ u) * u)
+    bend = {"max_mm": float(dist[inl].max() * 1e3),
+            "lateral_mm": float(np.abs(off[inl] @ np.cross(n_up, u)).max() * 1e3),
+            "height_mm": float(np.abs(off[inl] @ n_up).max() * 1e3)}
     # plate normal from the plate tops next to the groove; w = n x u
     tops_w = ref + np.vstack([r["top_points"] for r in used]) @ basis.T * 1e-3
     _c, n_plate, _keep, plate_rms = fit_plane(tops_w)
@@ -262,26 +349,10 @@ def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, m
 
     # ends: where the plate tops next to the groove start / stop, from the points of each side (a skewed laser line
     # does not shift it); the scan must start and end off the plate, otherwise that end is not observed
-    Y = (P - c1_point) @ np.c_[u, w, n] * 1e3
     plate_h = float(np.median(depths))
-    frame_along = _profile_medians(Y[:, 0], fi)
-    scan_first, scan_last = float(frame_along.min()), float(frame_along.max())
     gap = float(np.median(gaps)) if gaps else spec["root_gap_mm"]
     bevel_w = plate_h * np.tan(np.radians(spec["bevel_angle_deg"]))
-    ends = []
-    for lo, hi, sign in ((bevel_w + 2.0, bevel_w + 12.0, side), (gap + 2.0, gap + 12.0, -side)):   # bevel / 90 deg plate
-        rel = Y[:, 1] * sign
-        sel = (rel > lo) & (rel < hi) & (np.abs(Y[:, 2] - plate_h) < 1.0)
-        if sel.sum() < 200:
-            raise GrooveEstimateError("too few plate-top points next to the groove")
-        ends.append((np.percentile(Y[sel, 0], 0.2), np.percentile(Y[sel, 0], 99.8)))
-    a_s = float(np.mean([e[0] for e in ends]))
-    a_e = float(np.mean([e[1] for e in ends]))
-    spacing = float(np.median(np.diff(np.sort(frame_along))))
-    if a_s - scan_first < 2.0:
-        raise GrooveEstimateError("the scan starts on the plate: teach the scan start (C) further past the plate end")
-    if scan_last - a_e < 2.0:
-        raise GrooveEstimateError("the scan ends on the plate: teach the scan end (D) further past the plate end")
+    a_s, a_e, spacing, ends = _plate_ends(P, fi, origins, c1_point, u, w, n, side, gap, plate_h, bevel_w)
 
     def on_line(line, a_mm):
         p, d = line
@@ -293,7 +364,7 @@ def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, m
            "corner1_S": on_line((c1_point, u), a_s), "corner1_E": on_line((c1_point, u), a_e),
            "length_mm": a_e - a_s, "end_resolution_mm": spacing / 2.0,
            "sections": len(used), "sections_skipped": skipped, "sections_other_side": len(rows) - len(used),
-           "corner1_line_rms_mm": c1_rms * 1e3, "plate_rms_mm": plate_rms * 1e3,
+           "corner1_line_rms_mm": c1_rms * 1e3, "root_line_bend_mm": bend, "plate_rms_mm": plate_rms * 1e3,
            "scan_skew_deg": float(np.degrees(np.arccos(min(1.0, abs(u_axis @ _unit(u - (u @ up) * up)))))),
            "end_side_difference_mm": (float(ends[0][0] - ends[1][0]), float(ends[0][1] - ends[1][1])),
            "bottom_rms_mm": float(np.median([r["bottom_rms"] for r in used])),
@@ -308,6 +379,386 @@ def estimate_groove(points, frame_index, origins, *, spec=None, depth_mm=None, m
     return out
 
 
+# ---- whole-specimen model fit (operator 2026-11-12, 3G): the groove interior may be hidden from the laser or already
+# partly filled by beads, but the specimen is known exactly. Its pose comes from what welding leaves visible - the plate
+# tops (plane), the two groove-opening top edges (straight, parallel: seam direction, i.e. any turn about the plate
+# normal, and the lateral position) and the plate ends (position along the seam) - and the root corners follow from
+# the design section (thickness, bevel angle) under the opening edges. The interior is not needed.
+MODEL_ON_PLATE_MM = 0.6            # plate-top points: within this of the fitted top plane
+MODEL_MIN_RUN_MM = 2.0             # plate top on each side of an opening: at least this wide (contiguous)
+MODEL_MIN_EDGE_PROFILES = 50
+MODEL_OPENING_TOLERANCE_MM = 1.2   # measured opening vs design (root gap + bevel width): larger = not this groove
+MODEL_MIN_EDGE_COVERAGE = 0.6      # both opening edges seen over at least this fraction of the seam length
+MODEL_MAX_EDGE_RMS_MM = 0.25       # straight-line fit of each edge (a bead / spatter edge is ragged)
+MODEL_SIDE_RATIO = 1.5             # bevel-side vote: the stronger side must have this many times the other's points
+
+
+def _robust_line_2d(a, l, iterations=5, floor_mm=0.15):
+    """lateral = c0 + c1 * along, iteratively re-fitted on |residual| < 3 MAD: (coefficients, rms, inlier mask)."""
+    keep = np.ones(len(a), bool)
+    for _ in range(iterations):
+        coef = np.linalg.lstsq(np.c_[np.ones(keep.sum()), a[keep]], l[keep], rcond=None)[0]
+        r = l - (coef[0] + coef[1] * a)
+        s = 1.4826 * np.median(np.abs(r[keep]))
+        keep = np.abs(r) < max(3.0 * s, floor_mm)
+    return coef, float(np.sqrt(np.mean(r[keep] ** 2))), keep
+
+
+def _opening_edge_points(X, fi, on, opening_mm):
+    """Per profile, the plate-top points bounding the groove opening: (left index, right index) arrays. A profile
+    counts only with exactly one gap of 0.6..1.5 x the design opening between plate-top runs at least
+    MODEL_MIN_RUN_MM wide (beads / spatter on the plate or in the opening do not form such a gap)."""
+    idx = np.flatnonzero(on)
+    idx = idx[np.lexsort((X[idx, 1], fi[idx]))]
+    prof = fi[idx]
+    starts = np.r_[0, np.flatnonzero(np.diff(prof)) + 1]
+    stops = np.r_[starts[1:], len(idx)]
+    left, right = [], []
+    lo, hi = 0.6 * opening_mm, 1.5 * opening_mm
+    for a, b in zip(starts, stops):
+        if b - a < 50:
+            continue
+        lat = X[idx[a:b], 1]
+        steps = np.diff(lat)
+        found = []
+        for k in np.flatnonzero((steps > lo) & (steps < hi)):
+            before, after = lat[:k + 1], lat[k + 1:]
+            jb = np.flatnonzero(np.diff(before) > 1.0)
+            ja = np.flatnonzero(np.diff(after) > 1.0)
+            run_before = before[-1] - (before[jb[-1] + 1] if len(jb) else before[0])
+            run_after = (after[ja[0]] if len(ja) else after[-1]) - after[0]
+            if run_before > MODEL_MIN_RUN_MM and run_after > MODEL_MIN_RUN_MM:
+                found.append(k)
+        if len(found) == 1:
+            left.append(idx[a + found[0]])
+            right.append(idx[a + found[0] + 1])
+    return np.asarray(left, int), np.asarray(right, int)
+
+
+def _check_line_reach(P, c1_point, u_line, n, side, a_s, a_e, gap, bevel_w):
+    """The plate ends are where the plate tops beside the groove stop - only if the laser line still reaches past that
+    band there (a turned specimen drifts across the line: its end would be read where it leaves the line)."""
+    Yl = (P - c1_point) @ np.c_[u_line, _unit(np.cross(n, u_line)), n] * 1e3
+    for name, a_end, sign_in in (("S", a_s, 1.0), ("E", a_e, -1.0)):
+        near_end = ((Yl[:, 0] - a_end) * sign_in > 0.5) & ((Yl[:, 0] - a_end) * sign_in < 5.0)
+        if near_end.sum() < 50:
+            raise GrooveEstimateError(f"no scan points just inside the {name} end")
+        rel = Yl[near_end, 1] * side
+        reach = {"bevel": float(np.percentile(rel, 99.5)) - (bevel_w + 12.0),
+                 "90 deg": float(-np.percentile(rel, 0.5)) - (gap + 12.0)}
+        short = {k: v for k, v in reach.items() if v < 2.0}
+        if short:
+            raise GrooveEstimateError(f"at the {name} end the laser line does not reach past the {'/'.join(short)} plate "
+                                      "beside the groove (turned / shifted specimen out of the line): centre the scan "
+                                      "on the groove")
+
+
+# The laser line's end (sensor field of view) as the angle atan(x / z) in the optical frame, measured 2026-11-12 on 20
+# 3G scans at 310..460 mm (the line ran onto the plate past both ends): (angle at 362 mm [deg], change per mm).
+LASER_FAN_DEG = {-1: (11.97, -0.0050), +1: (12.49, -0.0042)}
+
+
+def laser_fan_margin_mm(points_optical):
+    """How far inside the laser line's end [mm] each point (optical frame, m) lies (negative: at / past the end)."""
+    p = np.asarray(points_optical, float) * 1e3
+    side = np.where(p[:, 0] < 0.0, -1, 1)
+    base = np.array([LASER_FAN_DEG[int(s)][0] for s in side])
+    slope = np.array([LASER_FAN_DEG[int(s)][1] for s in side])
+    limit = np.radians(base + slope * (p[:, 2] - 362.0))
+    return p[:, 2] * np.tan(limit) - np.abs(p[:, 0])
+
+
+OUTER_EDGE_MIN_FROM_GROOVE_MM = 40.0   # a plate outer side edge lies far beyond the opening (not a bead / spatter break)
+OUTER_EDGE_FOV_MARGIN_MM = 3.0         # ... and inside the laser line (the line's end is not an edge)
+OUTER_EDGE_MAX_RMS_MM = 0.3
+
+
+def _outer_plate_edge(X, fi, on, side, min_lat, a_range, fan_margin):
+    """The bevel plate's outer side edge (operator 2026-11-12: the scan sees it with the groove; welding never
+    reaches it): per profile the outermost plate-top point (on the bevel side, lat * side > min_lat) that has a dense
+    plate behind it, inside the laser line (fan_margin(point indices) -> mm inside the line's end); a straight line
+    over the profiles. (coef lat = c0 + c1 * along, rms, coverage, profiles) or None when it is not seen."""
+    rel_all = X[:, 1] * side
+    idx = np.flatnonzero(on & (rel_all > min_lat))
+    if len(idx) < 1000:
+        return None
+    idx = idx[np.lexsort((-rel_all[idx], fi[idx]))]                 # per profile, outermost first
+    prof = fi[idx]
+    starts = np.r_[0, np.flatnonzero(np.diff(prof)) + 1]
+    stops = np.r_[starts[1:], len(idx)]
+    chosen = []
+    for a, b in zip(starts, stops):
+        if b - a < 20:
+            continue
+        r = rel_all[idx[a:a + 20]]
+        # a contiguous plate behind it (no step > 2 mm over the next 20 points)
+        if np.max(-np.diff(r)) < 2.0:
+            chosen.append(idx[a])
+    if len(chosen) < MODEL_MIN_EDGE_PROFILES:
+        return None
+    chosen = np.asarray(chosen, int)
+    # not the line's end: the plate would simply continue past it
+    chosen = chosen[fan_margin(chosen) > OUTER_EDGE_FOV_MARGIN_MM]
+    if len(chosen) < MODEL_MIN_EDGE_PROFILES:
+        return None
+    coef, rms, keep = _robust_line_2d(X[chosen, 0], X[chosen, 1])
+    along = X[chosen[keep], 0]
+    bins = np.unique(np.floor(along[(along > a_range[0]) & (along < a_range[1])] / 5.0))
+    coverage = min(1.0, float(len(bins) * 5.0 / max(a_range[1] - a_range[0], 1.0)))
+    if rms > OUTER_EDGE_MAX_RMS_MM or coverage < MODEL_MIN_EDGE_COVERAGE:
+        return None
+    return coef, rms, coverage, int(keep.sum())
+
+
+def _fan_margin_function(P, fi, optical_frames):
+    if optical_frames is None:
+        return None
+    T = np.asarray(optical_frames, float)
+
+    def margin(indices):
+        Ti = np.linalg.inv(T[fi[indices]])
+        local = np.einsum("nij,nj->ni", Ti[:, :3, :3], P[indices]) + Ti[:, :3, 3]
+        return laser_fan_margin_mm(local)
+    return margin
+
+
+def estimate_groove_model(points, frame_index, origins, *, spec=None, up=None, bevel_side=None, optical_frames=None):
+    """Groove of one scan from the specimen model (see above); the same keys as estimate_groove (S / E, corner1_* /
+    corner2_*, u / w / n, bevel_side, length_mm, root_gap_mm, ...) plus "method": "specimen model", the opening
+    and edge fit. corner 1 = the bevel-side opening edge moved by the design bevel width toward the 90 deg face and
+    the design thickness below the plate top; corner 2 = under the 90 deg side edge; root_gap_mm = the measured
+    opening - the design bevel width. bevel_side ("left" / "right" in this scan's w): used only when the groove
+    walls do not show which edge is the bevel (e.g. filled to the top). optical_frames (F, 4, 4) World <- optical per
+    profile: needed to tell the bevel plate's outer edge from the laser line's end ("bevel_plate_edge"; None without)."""
+    spec = {**DEFAULT_SPEC, **(spec or {})}
+    P = np.asarray(points, float)
+    fi = np.asarray(frame_index, int)
+    up = np.array([0.0, 0.0, 1.0]) if up is None else _unit(up)
+    t = float(spec["thickness_mm"])
+    tan_bevel = np.tan(np.radians(spec["bevel_angle_deg"]))
+    bevel_w = t * tan_bevel
+    design_opening = float(spec["root_gap_mm"]) + bevel_w
+    # the last plate-top point before a 60 deg bevel lies up to MODEL_ON_PLATE_MM / tan(60) inside the true edge;
+    # the 90 deg face drops at once
+    bevel_edge_bias = MODEL_ON_PLATE_MM * tan_bevel
+    ref = P.mean(axis=0)
+    u = scan_axis(origins)
+    u = _unit(u - (u @ up) * up)
+    n = up
+    for _round in range(3):
+        w = _unit(np.cross(n, u))
+        basis = np.c_[u, w, n]
+        X = (P - ref) @ basis * 1e3
+        top = _mode(X[:, 2], 0.25)
+        near = np.abs(X[:, 2] - top) < 1.5
+        coef = np.linalg.lstsq(np.c_[np.ones(near.sum()), X[near, 0], X[near, 1]], X[near, 2], rcond=None)[0]
+        resid = X[:, 2] - (coef[0] + coef[1] * X[:, 0] + coef[2] * X[:, 1])
+        on = np.abs(resid) < MODEL_ON_PLATE_MM
+        left, right = _opening_edge_points(X, fi, on, design_opening)
+        if len(left) < MODEL_MIN_EDGE_PROFILES:
+            raise GrooveEstimateError(f"the groove-opening edges were found in only {len(left)} profiles (both plate "
+                                      "tops must be visible beside the opening; covered by a bead?)")
+        cl, rms_l, keep_l = _robust_line_2d(X[left, 0], X[left, 1])
+        cr, rms_r, keep_r = _robust_line_2d(X[right, 0], X[right, 1])
+        # the plate plane (normal) and the seam direction (the edges' mean slope) for the next round
+        n_new = _unit(basis @ np.array([-coef[1], -coef[2], 1.0]))
+        n_new = n_new if n_new @ up > 0 else -n_new
+        turn = np.arctan(0.5 * (cl[1] + cr[1]))
+        u = _unit(np.cos(turn) * u + np.sin(turn) * w)
+        n = n_new
+        u = _unit(u - (u @ n) * n)
+    w = _unit(np.cross(n, u))
+    basis = np.c_[u, w, n]
+    X = (P - ref) @ basis * 1e3
+    top = _mode(X[:, 2], 0.25)
+    near = np.abs(X[:, 2] - top) < 1.5
+    coef = np.linalg.lstsq(np.c_[np.ones(near.sum()), X[near, 0], X[near, 1]], X[near, 2], rcond=None)[0]
+    resid = X[:, 2] - (coef[0] + coef[1] * X[:, 0] + coef[2] * X[:, 1])
+    on = np.abs(resid) < MODEL_ON_PLATE_MM
+    plate_rms = float(np.sqrt(np.mean(resid[on] ** 2)))
+    left, right = _opening_edge_points(X, fi, on, design_opening)
+    if len(left) < MODEL_MIN_EDGE_PROFILES:
+        raise GrooveEstimateError(f"the groove-opening edges were found in only {len(left)} profiles")
+    cl, rms_l, keep_l = _robust_line_2d(X[left, 0], X[left, 1])
+    cr, rms_r, keep_r = _robust_line_2d(X[right, 0], X[right, 1])
+    a, lat = X[:, 0], X[:, 1]
+    e_left, e_right = cl[0] + cl[1] * a, cr[0] + cr[1] * a
+    opening = float(np.median((cr[0] + cr[1] * X[right, 0]) - (cl[0] + cl[1] * X[right, 0])))
+    # which edge is the bevel: the groove-wall points below the plate top that lie on a 60 deg face from that edge
+    depth = (coef[0] + coef[1] * a + coef[2] * lat) - X[:, 2]
+    inside = (lat > e_left + 0.3) & (lat < e_right - 0.3) & (depth > 1.0) & (depth < t - 1.0)
+    slope = 1.0 / tan_bevel
+    # (each hypothesis with its bevel edge moved out by the detection bias)
+    votes = {+1: int(np.count_nonzero(inside & (np.abs(depth - (e_right + bevel_edge_bias - lat) * slope) < 0.5))),
+             -1: int(np.count_nonzero(inside & (np.abs(depth - (lat - e_left + bevel_edge_bias) * slope) < 0.5)))}
+    strong = max(votes, key=votes.get)
+    if votes[strong] >= 200 and votes[strong] >= MODEL_SIDE_RATIO * max(1, votes[-strong]):
+        side, side_source = strong, "groove wall"
+    elif bevel_side in ("left", "right"):
+        side, side_source = (-1 if bevel_side == "left" else 1), "given"
+    else:
+        raise GrooveEstimateError(f"cannot tell the bevel edge from the groove walls (votes {votes}); give the bevel "
+                                  "side")
+    if abs(opening + bevel_edge_bias - design_opening) > MODEL_OPENING_TOLERANCE_MM:
+        raise GrooveEstimateError(f"groove opening {opening + bevel_edge_bias:.1f} mm, the specimen's is "
+                                  f"{design_opening:.1f} mm: not this groove")
+    c_bevel, c_square = (cr, cl) if side > 0 else (cl, cr)
+    # corner 1 (bevel root corner) in the frame at along 0; the bevel edge moved out by its detection bias
+    c1_lat0 = c_bevel[0] + side * bevel_edge_bias - side * bevel_w
+    gap = abs(c1_lat0 - c_square[0])
+    slope_lat = 0.5 * (cl[1] + cr[1])
+
+    def frame_point(a_mm, lat_mm):
+        h = coef[0] + coef[1] * a_mm + coef[2] * lat_mm - t
+        return ref + basis @ np.array([a_mm, lat_mm, h]) * 1e-3
+    c1_point = frame_point(0.0, c1_lat0)
+    # the root line direction: along u with the edges' (tiny) residual slope and the plate tilt along it
+    u_line = _unit(frame_point(100.0, c1_lat0 + 100.0 * slope_lat) - c1_point)
+    a_s, a_e, spacing, ends = _plate_ends(P, fi, origins, c1_point, u_line, _unit(np.cross(n, u_line)), n, side,
+                                          gap, t, bevel_w)
+
+    _check_line_reach(P, c1_point, u_line, n, side, a_s, a_e, gap, bevel_w)
+    # the edges must run along the whole seam (an opening seen only near the ends - a groove filled to the top - or a
+    # ragged bead edge is not the specimen's opening)
+    coverage = []
+    for idx_e, keep in ((left, keep_l), (right, keep_r)):
+        along = (P[idx_e[keep]] - c1_point) @ u_line * 1e3
+        bins = np.unique(np.floor(along[(along > a_s) & (along < a_e)] / 5.0))
+        coverage.append(min(1.0, float(len(bins) * 5.0 / max(a_e - a_s, 1.0))))
+    if min(coverage) < MODEL_MIN_EDGE_COVERAGE:
+        raise GrooveEstimateError(f"the groove-opening edges are seen over only {min(coverage) * 100:.0f} % of the seam "
+                                  f"(need {MODEL_MIN_EDGE_COVERAGE * 100:.0f} %): opening covered by a bead?")
+    if max(rms_l, rms_r) > MODEL_MAX_EDGE_RMS_MM:
+        raise GrooveEstimateError(f"the groove-opening edges are not straight (rms {max(rms_l, rms_r):.2f} mm > "
+                                  f"{MODEL_MAX_EDGE_RMS_MM:.2f}): bead / spatter on the edge?")
+
+    def corner(a_mm, lat0):
+        # a_mm is measured along u_line from c1_point; its frame along-coordinate differs by cos(slope) ~ 1 - 1e-6
+        return frame_point(a_mm * float(u_line @ u), lat0 + a_mm * float(u_line @ u) * slope_lat)
+    c1_S, c1_E = corner(a_s, c1_lat0), corner(a_e, c1_lat0)
+    c2_S, c2_E = corner(a_s, c_square[0]), corner(a_e, c_square[0])
+    # the bevel plate's outer side edge, when the scan sees it: its offset / turn from the root line is the reference
+    # that locates the groove once beads cover the opening (estimate_groove_outline)
+    a0 = float(c1_point @ u - ref @ u) * 1e3                           # c1_point's frame along-coordinate
+    fan_margin = _fan_margin_function(P, fi, optical_frames)
+    outer = None if fan_margin is None else _outer_plate_edge(
+        X, fi, on, side, side * (c_bevel[0] - c1_lat0) + OUTER_EDGE_MIN_FROM_GROOVE_MM, (a0 + a_s, a0 + a_e), fan_margin)
+    plate_edge = None
+    if outer is not None:
+        coef_o, rms_o, coverage_o, profiles_o = outer
+        a_mid = a0 + 0.5 * (a_s + a_e)
+        offset = side * ((coef_o[0] + coef_o[1] * a_mid) - (c1_lat0 + a_mid * slope_lat))
+        plate_edge = {"offset_mm": float(offset), "turn_deg": float(np.degrees(np.arctan(side * (coef_o[1] - slope_lat)))),
+                      "rms_mm": rms_o, "coverage": coverage_o, "profiles": profiles_o}
+    residual = np.r_[(X[left, 1] - (cl[0] + cl[1] * X[left, 0]))[keep_l],
+                     (X[right, 1] - (cr[0] + cr[1] * X[right, 0]))[keep_r]]
+    return {"method": "specimen model", "u": u_line, "w": _unit(np.cross(n, u_line)), "n": n,
+            "bevel_side": "left" if side < 0 else "right", "bevel_side_source": side_source,
+            "bevel_side_votes": {"right": votes[1], "left": votes[-1]},
+            "S": c1_S, "E": c1_E, "corner1_S": c1_S, "corner1_E": c1_E, "corner2_S": c2_S, "corner2_E": c2_E,
+            "length_mm": a_e - a_s, "end_resolution_mm": spacing / 2.0,
+            "sections": int(min(keep_l.sum(), keep_r.sum())), "sections_skipped": {},
+            "edge_profiles": [int(keep_l.sum()), int(keep_r.sum())], "edge_rms_mm": [rms_l, rms_r],
+            "edges_nonparallel_deg": float(np.degrees(np.arctan(cr[1] - cl[1]))),
+            "edge_coverage": coverage,
+            "corner1_line_rms_mm": float(np.sqrt(np.mean(residual ** 2))),
+            "root_line_bend_mm": {"max_mm": float(np.abs(residual).max()), "lateral_mm": float(np.abs(residual).max()),
+                                  "height_mm": 0.0},
+            "plate_rms_mm": plate_rms,
+            "scan_skew_deg": float(np.degrees(np.arccos(min(1.0, abs(
+                _unit(scan_axis(origins) - (scan_axis(origins) @ n) * n) @ u_line))))),
+            "end_side_difference_mm": (float(ends[0][0] - ends[1][0]), float(ends[0][1] - ends[1][1])),
+            "opening_mm": opening + bevel_edge_bias, "root_gap_mm": float(gap),
+            "bevel_deg_from_vertical": float(spec["bevel_angle_deg"]), "depth_mm": t,
+            "root_gap_sections": int(min(keep_l.sum(), keep_r.sum())), "root_gap_from_face": 0,
+            "bevel_plate_edge": plate_edge, "bevel_world": side * _unit(np.cross(n, u_line))}
+
+
+def estimate_groove_outline(points, frame_index, origins, *, reference, optical_frames, spec=None, up=None):
+    """The groove when beads cover the opening (operator 2026-11-12: "비드가 차버리면"): the bevel plate's outline -
+    its outer side edge (direction + lateral position) and the plate ends - plus the outer-edge-to-root-line offset /
+    turn measured on an earlier scan of this specimen with the opening visible (estimate_groove_model
+    "bevel_plate_edge"). reference: {"offset_mm", "turn_deg", "bevel_world" (World vector toward the bevel plate),
+    "root_gap_mm", "source"}. Same keys as estimate_groove_model, "method": "specimen outline"."""
+    spec = {**DEFAULT_SPEC, **(spec or {})}
+    P = np.asarray(points, float)
+    fi = np.asarray(frame_index, int)
+    up = np.array([0.0, 0.0, 1.0]) if up is None else _unit(up)
+    t = float(spec["thickness_mm"])
+    bevel_w = t * np.tan(np.radians(spec["bevel_angle_deg"]))
+    gap = float(reference.get("root_gap_mm") or spec["root_gap_mm"])
+    offset, turn = float(reference["offset_mm"]), np.radians(float(reference["turn_deg"]))
+    bevel_world = _unit(reference["bevel_world"])
+    fan_margin = _fan_margin_function(P, fi, optical_frames)
+    ref = P.mean(axis=0)
+    u = scan_axis(origins)
+    u = _unit(u - (u @ up) * up)
+    n = up
+    a_mid = None
+    for _round in range(4):
+        w = _unit(np.cross(n, u))
+        side = 1.0 if w @ bevel_world > 0 else -1.0
+        if abs(w @ bevel_world) < 0.5:
+            raise GrooveEstimateError("the reference bevel direction is not across this seam")
+        basis = np.c_[u, w, n]
+        X = (P - ref) @ basis * 1e3
+        top = _mode(X[:, 2], 0.25)
+        near = np.abs(X[:, 2] - top) < 1.5
+        coef = np.linalg.lstsq(np.c_[np.ones(near.sum()), X[near, 0], X[near, 1]], X[near, 2], rcond=None)[0]
+        resid = X[:, 2] - (coef[0] + coef[1] * X[:, 0] + coef[2] * X[:, 1])
+        on = np.abs(resid) < MODEL_ON_PLATE_MM
+        a_on = X[on, 0]
+        a_range = (float(np.percentile(a_on, 1)), float(np.percentile(a_on, 99)))
+        min_lat = float(np.percentile(X[on, 1] * side, 1)) + OUTER_EDGE_MIN_FROM_GROOVE_MM
+        outer = _outer_plate_edge(X, fi, on, side, min_lat, a_range, fan_margin)
+        if outer is None:
+            raise GrooveEstimateError("the bevel plate's outer edge is not seen along the seam (scan pose?)")
+        coef_o, rms_o, coverage_o, profiles_o = outer
+        seam_slope = np.tan(np.arctan(coef_o[1]) - side * turn)          # the root line's slope in this frame
+        n_new = _unit(basis @ np.array([-coef[1], -coef[2], 1.0]))
+        n = n_new if n_new @ up > 0 else -n_new
+        if _round < 3:
+            ang = np.arctan(seam_slope)
+            u = _unit(np.cos(ang) * u + np.sin(ang) * w)
+            u = _unit(u - (u @ n) * n)
+            continue
+    if a_mid is None:
+        a_mid = 0.5 * (a_range[0] + a_range[1])
+    plate_rms = float(np.sqrt(np.mean(resid[on] ** 2)))
+
+    def frame_point(a_mm, lat_mm):
+        h = coef[0] + coef[1] * a_mm + coef[2] * lat_mm - t
+        return ref + basis @ np.array([a_mm, lat_mm, h]) * 1e-3
+    for _pass in range(2):
+        # the root line: the outer edge moved back by the reference offset (taken at the seam middle) and turn
+        c1_mid = (coef_o[0] + coef_o[1] * a_mid) - side * offset
+        c1_lat = lambda a_mm: c1_mid + (a_mm - a_mid) * seam_slope
+        c1_point = frame_point(0.0, c1_lat(0.0))
+        u_line = _unit(frame_point(100.0, c1_lat(100.0)) - c1_point)
+        w_line = _unit(np.cross(n, u_line))
+        a_s, a_e, spacing, ends = _plate_ends(P, fi, origins, c1_point, u_line, w_line, n, side, gap, t, bevel_w)
+        a_mid = 0.5 * (a_s + a_e) * float(u_line @ u)
+    _check_line_reach(P, c1_point, u_line, n, side, a_s, a_e, gap, bevel_w)
+
+    def corner(a_mm, lat_shift=0.0):
+        a_f = a_mm * float(u_line @ u)
+        return frame_point(a_f, c1_lat(a_f) - side * lat_shift)
+    c1_S, c1_E = corner(a_s), corner(a_e)
+    c2_S, c2_E = corner(a_s, gap), corner(a_e, gap)
+    return {"method": "specimen outline (bevel plate edge + plate ends; the opening is covered)",
+            "u": u_line, "w": w_line, "n": n, "bevel_side": "left" if side < 0 else "right",
+            "bevel_side_source": "reference", "reference": {k: v for k, v in reference.items() if k != "bevel_world"},
+            "S": c1_S, "E": c1_E, "corner1_S": c1_S, "corner1_E": c1_E, "corner2_S": c2_S, "corner2_E": c2_E,
+            "length_mm": a_e - a_s, "end_resolution_mm": spacing / 2.0, "sections": profiles_o, "sections_skipped": {},
+            "outer_edge_rms_mm": rms_o, "outer_edge_coverage": coverage_o, "plate_rms_mm": plate_rms,
+            "corner1_line_rms_mm": rms_o, "root_line_bend_mm": {"max_mm": 0.0, "lateral_mm": 0.0, "height_mm": 0.0},
+            "scan_skew_deg": float(np.degrees(np.arccos(min(1.0, abs(
+                _unit(scan_axis(origins) - (scan_axis(origins) @ n) * n) @ u_line))))),
+            "end_side_difference_mm": (float(ends[0][0] - ends[1][0]), float(ends[0][1] - ends[1][1])),
+            "root_gap_mm": gap, "bevel_deg_from_vertical": float(spec["bevel_angle_deg"]), "depth_mm": t,
+            "root_gap_sections": 0, "root_gap_from_face": 0, "bevel_world": side * w_line}
+
+
 def groove_qc(groove, spec=None, tol=None):
     """Measured groove vs the specimen design: rows {name, measured, design, tol, diff, ok} (ok None: not measured)."""
     spec = {**DEFAULT_SPEC, **(spec or {})}
@@ -317,22 +768,39 @@ def groove_qc(groove, spec=None, tol=None):
                                    ("root_gap_mm", groove.get("root_gap_mm"), spec["root_gap_mm"]),
                                    ("groove_depth_mm", groove.get("depth_mm"), spec["thickness_mm"]),
                                    ("bevel_angle_deg", groove.get("bevel_deg_from_vertical"), spec["bevel_angle_deg"])):
+        if name in groove.get("unmeasured_dimensions", ()):
+            measured = None
         diff = None if measured is None else float(measured) - float(design)
         rows.append({"name": name, "measured": None if measured is None else float(measured), "design": float(design),
                      "tol": float(tol[name]), "diff": diff, "ok": None if diff is None else abs(diff) <= tol[name]})
     return rows
 
 
-def check_scan_covers_ends(points, frame_index, origins, *, depth_mm=10.0, edge_fraction=0.03, min_plate_points=40):
+def _seam_plate_extent(along_mm, side_mm, min_points=200):
+    """(first, last) along the scan where the plate tops lie on BOTH sides of the groove - the seam exists only there.
+    Operator 2026-11-09 18:29: with the specimen 4 cm further back a fixture beside one plate, ~30 mm past its lower
+    end, came to the plate-top height and the fast check read it as the plate. Without enough points on a side: both
+    sides together (as before)."""
+    along_mm, side_mm = np.asarray(along_mm, float), np.asarray(side_mm, float)
+    sides = [along_mm[side_mm < 0], along_mm[side_mm > 0]]
+    if min(len(a) for a in sides) < min_points:
+        return tuple(float(v) for v in np.percentile(along_mm, [0.2, 99.8]))
+    ext = [np.percentile(a, [0.2, 99.8]) for a in sides]
+    return float(max(e[0] for e in ext)), float(min(e[1] for e in ext))
+
+
+def check_scan_covers_ends(points, frame_index, origins, *, depth_mm=10.0, edge_fraction=0.03, min_plate_points=40,
+                           up=None):
     """Fast check right after a scan: the first and the last profiles must not see the plate tops next to the groove
     (the scan has to pass both plate ends). Raises GrooveEstimateError with the side to extend."""
     P = np.asarray(points, float)
     fi = np.asarray(frame_index, int)
     u0 = scan_axis(origins)
-    w0 = _unit(np.cross([0.0, 0.0, 1.0], u0))
+    w0 = _unit(np.cross([0.0, 0.0, 1.0] if up is None else _unit(up), u0))
     n0 = np.cross(u0, w0)
     X = (P - P.mean(axis=0)) @ np.c_[u0, w0, n0] * 1e3
-    hist, edges = np.histogram(X[:, 2], bins=np.arange(X[:, 2].min(), X[:, 2].max() + 0.5, 0.5))
+    # the last edge past the highest point (an arange edge can land just below it and drop the plate tops)
+    hist, edges = np.histogram(X[:, 2], bins=np.arange(X[:, 2].min(), X[:, 2].max() + 1.0, 0.5))
     top = float(edges[np.argmax(hist)] + 0.25)
     band = (X[:, 2] > top - depth_mm - 3.0) & (X[:, 2] < top - 0.6 * depth_mm)
     if band.sum() < 100:
@@ -344,9 +812,42 @@ def check_scan_covers_ends(points, frame_index, origins, *, depth_mm=10.0, edge_
     counts = np.bincount(fi)
     along = np.bincount(fi, weights=X[:, 0])[counts > 0] / counts[counts > 0]   # each profile's position
     first, last = float(along.min()), float(along.max())
-    plate_lo, plate_hi = np.percentile(X[plate, 0], [0.2, 99.8])
+    # frames without points (3G: air above the standing plate) still moved the laser line on (estimate_groove)
+    O = np.asarray(origins, float)
+    if O.ndim == 2 and len(O) >= len(counts):
+        o_along = (O - P.mean(axis=0)) @ u0 * 1e3
+        offset = float(np.median(along - o_along[:len(counts)][counts > 0]))
+        empty = np.ones(len(O), bool)
+        empty[:len(counts)] = counts == 0
+        if empty.any():
+            line = o_along[empty] + offset
+            first, last = min(first, float(line.min())), max(last, float(line.max()))
+    plate_lo, plate_hi = _seam_plate_extent(X[plate, 0], X[plate, 1] - centre)
     if plate_lo - first < 2.0:
         raise GrooveEstimateError("the scan starts on the plate: teach the scan start (C) further past the plate end")
     if last - plate_hi < 2.0:
         raise GrooveEstimateError("the scan ends on the plate: teach the scan end (D) further past the plate end")
     return {"plate_start_mm": float(plate_lo - first), "plate_end_margin_mm": float(last - plate_hi)}
+
+
+def fit_ends_to_length(groove, length_mm, max_correction_mm=3.0):
+    """The specimen's seam length is known exactly: move both root-line ends of an estimate_groove result
+    symmetrically along u to it. The scan reads both plate ends inward by about the same amount (laser edge
+    response, profile spacing; the C -> D -> C pass covers both ends alike): 2026-11-06 the root line read 198.7 mm
+    against 200.1 mm between the touched ends. Unchanged (and flagged) when the difference is larger than
+    max_correction_mm: then a plate end was not read and the length check of the caller decides."""
+    out = dict(groove)
+    scanned = float(groove["length_mm"])
+    shift_mm = 0.5 * (float(length_mm) - scanned)
+    out["length_scanned_mm"] = scanned
+    if abs(shift_mm) * 2.0 > float(max_correction_mm):
+        out["end_correction_mm"] = 0.0
+        return out
+    u = np.asarray(groove["u"], float)
+    for key, sign in (("S", -1.0), ("E", 1.0), ("corner1_S", -1.0), ("corner1_E", 1.0),
+                      ("corner2_S", -1.0), ("corner2_E", 1.0)):
+        if key in groove:
+            out[key] = np.asarray(groove[key], float) + sign * shift_mm * 1e-3 * u
+    out["length_mm"] = float(length_mm)
+    out["end_correction_mm"] = shift_mm
+    return out

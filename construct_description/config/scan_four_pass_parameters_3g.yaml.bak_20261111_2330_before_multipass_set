@@ -1,0 +1,99 @@
+schema: construct_robot_scan_four_pass_parameters_v1
+saved: '2026-11-11T21:22:10+09:00'
+weld_position: 3G
+passes:
+  1:
+    current_a: 180.0
+    voltage_v: 24.5
+    speed_mm_s: 3.0
+    weave: true
+    weave_pattern: sine
+    weave_amplitude_mm: 1.2
+    weave_pitch_mm: 2.7
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    start_touch: true
+  2:
+    current_a: 190.0
+    voltage_v: 24.5
+    speed_mm_s: 3.0
+    weave: true
+    weave_pattern: sine
+    weave_amplitude_mm: 2.5
+    weave_pitch_mm: 3.0
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    start_touch: true
+  3:
+    current_a: 190.0
+    voltage_v: 24.5
+    speed_mm_s: 3.0
+    weave: true
+    weave_pattern: sine
+    weave_amplitude_mm: 2.5
+    weave_pitch_mm: 3.0
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    start_touch: true
+  4:
+    current_a: 180.0
+    voltage_v: 24.0
+    speed_mm_s: 3.5
+    weave: true
+    weave_pattern: sine
+    weave_amplitude_mm: 5.5
+    weave_pitch_mm: 4.5
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    start_touch: true
+start_touch:
+  speed_mm_s: 0.5
+  max_descent_mm: 10.0
+cleaner: cut_only
+arc:
+  use_table: true
+  passes:
+    1:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: false
+      custom_hot_start_percent: 20.0
+      custom_hot_start_hold_s: 0.15
+      software_crater_enabled: true
+      software_crater_ratio_percent: 40.0
+      software_crater_voltage_v: 24.5
+      software_crater_hold_s: 0.6
+    2:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: false
+      custom_hot_start_percent: 20.0
+      custom_hot_start_hold_s: 0.15
+      software_crater_enabled: true
+      software_crater_ratio_percent: 40.0
+      software_crater_voltage_v: 24.5
+      software_crater_hold_s: 0.6
+    3:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: false
+      custom_hot_start_percent: 20.0
+      custom_hot_start_hold_s: 0.15
+      software_crater_enabled: true
+      software_crater_ratio_percent: 40.0
+      software_crater_voltage_v: 24.5
+      software_crater_hold_s: 0.6
+    4:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: false
+      custom_hot_start_percent: 20.0
+      custom_hot_start_hold_s: 0.15
+      software_crater_enabled: true
+      software_crater_ratio_percent: 40.0
+      software_crater_voltage_v: 24.5
+      software_crater_hold_s: 0.6

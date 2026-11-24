@@ -16,6 +16,7 @@ from geometry_msgs.msg import Pose
 import yaml
 
 from construct_robot.core.precision_sensing_inspection import pose_from_mapping
+from construct_robot.core.precision_sensing_inspection import MAX_1G_SEAM_TILT_DEG
 from construct_robot.core.scan_motion import (
     MAX_SCAN_ORIENTATION_CHANGE_DEG,
     SCAN_GROUP,
@@ -55,7 +56,8 @@ class DirectScanController:
         self.host.node.cancel_active_motion()
 
     def run(self, *, start_path, end_path, clearance_m, tcp_speed_m_s, velocity_scale, sensor,
-            on_progress, on_finished, return_pass=False, extra_meta=None):
+            on_progress, on_finished, return_pass=False, extra_meta=None, max_tilt_deg=MAX_1G_SEAM_TILT_DEG,
+            resolve_start_ik=False, cancel_requested=None, plate_joint_path=False):
         """Worker thread. sensor: ip, port, calib_file, gain, backup_dir (1. CONNECTION settings)."""
         with self._lock:
             if self._busy:
@@ -68,8 +70,13 @@ class DirectScanController:
         result = {"status": "ERROR", "message": "", "folder": None, "stats": {}}
         session = None
         try:
+            def cancelled():
+                return self._cancelled.is_set() or (cancel_requested is not None and cancel_requested())
+
+            if cancelled():
+                raise RuntimeError("scan canceled")
             start, end = load_scan_pose(start_path), load_scan_pose(end_path)
-            length, tilt, change = check_scan_line(start, end)
+            length, tilt, change = check_scan_line(start, end, max_tilt_deg)
             if change > MAX_SCAN_ORIENTATION_CHANGE_DEG:
                 post(on_progress, f"Note: scan end orientation differs by {change:.1f}° · "
                                   "the line keeps the scan start orientation")
@@ -81,13 +88,38 @@ class DirectScanController:
                 live.stop()
             current = node._path_start_tcp_pose(SCAN_GROUP)
             steps = build_scan_steps(current, start, end, clearance_m=clearance_m, tcp_speed_m_s=tcp_speed_m_s,
-                                     velocity_scale=velocity_scale, return_pass=return_pass)
+                                     velocity_scale=velocity_scale, return_pass=return_pass,
+                                     max_tilt_deg=max_tilt_deg)
+            if plate_joint_path:
+                from construct_robot.core.plate_motion import check_plate_joint_path
+
+                if change > MAX_SCAN_ORIENTATION_CHANGE_DEG:
+                    raise ValueError("평판 스캔 C/D는 같은 토치 자세에서 홈 방향으로만 교시하세요.")
+                approach = next(s.step for s in steps if s.step["type"] == "named_pose")
+                scanning = next(s.step for s in steps if s.record)
+                for scan_step in steps:
+                    scan_step.step["plate_joint_path"] = True
+                names = approach["joint_names"]
+                measured = node.latest_joint_positions
+                if any(name not in measured for name in names):
+                    raise ValueError("평판 스캔에 필요한 현재 오른팔 관절값이 없습니다.")
+                approach.update(plate_joint_path=True, plate_ik_seed=approach["positions"],
+                                positions=tuple(measured[name] for name in names))
+                approach["positions"] = node._closest_corrected_joint_target(approach, approach["tcp_pose"])
+                points = scanning["points"]
+                sweep_joints = [approach["positions"]]
+                for index in sorted({(len(points) - 1) * i // 4 for i in range(1, 5)} - {0}):
+                    if cancelled():
+                        raise RuntimeError("scan canceled")
+                    seed = dict(approach, positions=sweep_joints[-1], plate_ik_seed=None)
+                    sweep_joints.append(node._closest_corrected_joint_target(seed, points[index]))
+                check_plate_joint_path(names, sweep_joints)
             meta = self._meta(start, end, length, tilt, change, tcp_speed_m_s, sensor)
             meta["passes"] = 2 if return_pass else 1
             meta.update(extra_meta or {})
             session = None
             for index, scan_step in enumerate(steps, 1):
-                if self._cancelled.is_set():
+                if cancelled():
                     raise RuntimeError("scan canceled")
                 # One recording spans consecutive recorded lines (forward + return pass).
                 last_record = scan_step.record and (index == len(steps) or not steps[index].record)
@@ -95,14 +127,21 @@ class DirectScanController:
                     post(on_progress, f"[{index}/{len(steps)}] starting the scan recorder (laser ON)...")
                     session = self.session_factory(sensor, meta)
                     session.start()
+                if cancelled():
+                    raise RuntimeError("scan canceled")
                 post(on_progress, f"[{index}/{len(steps)}] {scan_step.name}"
                                   + (f" · recording at {tcp_speed_m_s * 1000.0:.1f} mm/s over "
                                      f"{length * 1000.0:.0f} mm" if scan_step.record else "") + " (ROBOT MOVES)")
                 ok = False
                 try:
-                    runner = (node.run_sequence_cartesian_motion if scan_step.step["type"] == "motion"
-                              else node.run_sequence_named_pose)
-                    ok, message = runner(scan_step.step, True)
+                    step = scan_step.step
+                    runner = node.run_sequence_cartesian_motion if step["type"] == "motion" else node.run_sequence_named_pose
+                    if resolve_start_ik and not plate_joint_path and step["type"] == "named_pose":
+                        joints = node._closest_corrected_joint_target(step, step["tcp_pose"])
+                        step = dict(step, positions=joints)
+                    if cancelled():
+                        raise RuntimeError("scan canceled")
+                    ok, message = runner(step, True)
                 finally:
                     if session is not None and (last_record or not ok):
                         post(on_progress, f"[{index}/{len(steps)}] saving the scan (sensor parameters restored)...")
@@ -135,7 +174,9 @@ class DirectScanController:
         finally:
             with self._lock:
                 self._busy = False
-            post(on_finished, result)
+            if on_finished is not None:
+                post(on_finished, result)
+        return result
 
     @staticmethod
     def _meta(start, end, length, tilt, change, speed, sensor):
@@ -168,22 +209,25 @@ ESTIMATORS = ("kiro", "hongik")       # first = default (KIRO groove estimator; 
 def check_scan_coverage(scan_dir):
     """Fast (~1 s) check that the recording passed both plate ends; (True, margins) or (False, operator reason)."""
     import numpy as np
-    from construct_robot.core.groove_estimate import GrooveEstimateError, check_scan_covers_ends
+    from construct_robot.core.groove_estimate import GrooveEstimateError, check_scan_covers_ends, plate_up
     data = np.load(Path(scan_dir).expanduser() / "scan.npz")
     try:
         return True, check_scan_covers_ends(data["points_world_m"], data["points_frame_index"],
-                                            data["T_world_optical"][:, :3, 3])
+                                            data["T_world_optical"][:, :3, 3],
+                                            up=plate_up(data["T_world_optical"][:, :3, 2], data["points_world_m"]))
     except GrooveEstimateError as error:
         return False, str(error)
 
 
-def run_estimate(estimator, scan_dir, *, calib_file=None, job=None, on_line=None, weld_direction=None):
+def run_estimate(estimator, scan_dir, *, calib_file=None, job=None, on_line=None, weld_direction=None, allow_surface_band=False):
     """The selected estimator in its own process; both return the same RESULT dict shape and write the same files."""
     if estimator == "hongik":
         return run_hongik_estimate(scan_dir, calib_file=calib_file, job=job, on_line=on_line, weld_direction=weld_direction)
     if estimator != "kiro":
         raise ValueError(f"unknown estimator {estimator!r}")
     cmd = ["-m", "construct_robot.nodes.kiro_scan_estimate", str(scan_dir)]
+    if allow_surface_band:
+        cmd += ["--cap-surface-band"]
     if calib_file:
         cmd += ["--calib", str(calib_file)]
     if weld_direction:
@@ -357,3 +401,62 @@ def pass_motion_steps(loaded, current, mode, *, velocity_scale, tcp_speed_m_s):
     for slot, step in enumerate(steps, 1):
         step["parallel_slot"] = slot
     return steps
+
+
+# Scan set-up guide (operator 2026-11-05): the 1G scan that estimated well had the sensor 367 mm from the root along the
+# optical axis, the groove 49 mm off the laser-line centre, the laser footprint 41 / 29 mm past the plate ends, and
+# the scan orientation of the hand-eye fix (the fix holds for that orientation only; ~0.3 mm per degree otherwise).
+SETUP_LIMITS = {"standoff_mm": (320.0, 420.0), "groove_x_mm": 60.0, "end_margin_mm": 20.0,
+                "line_across_deg": 80.0, "axis_tilt_deg": 10.0, "orientation_change_deg": 2.0}
+CALIBRATED_SCAN_QUAT = (0.6978633750328884, -0.6859488933081803, -0.12577107414659988, -0.1632251894316568)
+
+
+def scan_setup_check(scan_dir, calibrated=True):
+    """Geometry of a recorded scan against its KIRO estimate (estimate.json) and SETUP_LIMITS:
+    {"values": {...}, "warnings": [operator text]}. calibrated=False skips the comparison with the 1G hand-eye
+    scan orientation (3G scans)."""
+    import json
+    import numpy as np
+    from pathlib import Path
+    scan_dir = Path(scan_dir)
+    est = json.loads((scan_dir / "hongik_estimate" / "estimate.json").read_text())
+    data = np.load(scan_dir / "scan.npz")
+    T, xs = data["T_world_optical"], data["x_mm"]
+    u, n = np.asarray(est["u"], float), np.asarray(est["n_plate"], float)
+    S, E = (np.asarray(est["ends"][k]["point_m"], float) for k in ("S", "E"))
+    length = float((E - S) @ u)
+    o = T[:, :3, 3]
+    along = (o - S) @ u
+    k = int(np.argmin(np.abs(along - length / 2)))                 # the frame over the middle of the seam
+    R, ok = T[k][:3, :3], T[k][:3, 3]
+    root = S + u * ((ok - S) @ u)
+    po = R.T @ (root - ok)
+    foot = []
+    for Tk in T:
+        s = ((S - Tk[:3, 3]) @ n) / (Tk[:3, 2] @ n)
+        foot.append(float(((Tk[:3, 3] + s * Tk[:3, 2]) - S) @ u))
+    meta = json.loads((scan_dir / "scan.json").read_text())
+    q = np.asarray((meta.get("scan_start_tcp") or {}).get("orientation_xyzw", CALIBRATED_SCAN_QUAT), float)
+    change = float(np.degrees(2 * np.arccos(min(1.0, abs(q @ np.asarray(CALIBRATED_SCAN_QUAT)) / np.linalg.norm(q)))))
+    values = {"standoff_mm": po[2] * 1e3, "groove_x_mm": po[0] * 1e3,
+              "margin_start_mm": -min(foot) * 1e3, "margin_end_mm": (max(foot) - length) * 1e3,
+              "line_across_deg": float(np.degrees(np.arccos(min(1.0, abs(R[:, 0] @ u))))),
+              "axis_tilt_deg": float(np.degrees(np.arccos(min(1.0, abs(R[:, 2] @ n))))),
+              "orientation_change_deg": change, "valid_points": int(np.isfinite(xs[k]).sum())}
+    L, warn = SETUP_LIMITS, []
+    lo, hi = L["standoff_mm"]
+    if not lo <= values["standoff_mm"] <= hi:
+        warn.append(f"센서-루트 거리 {values['standoff_mm']:.0f} mm (권장 {lo:.0f}-{hi:.0f}): C/D 높이 조정")
+    if abs(values["groove_x_mm"]) > L["groove_x_mm"]:
+        warn.append(f"홈이 레이저 선 중심에서 {values['groove_x_mm']:+.0f} mm (권장 ±{L['groove_x_mm']:.0f}): C/D 옆으로 이동")
+    for name, label in (("margin_start_mm", "시작"), ("margin_end_mm", "끝")):
+        if values[name] < L["end_margin_mm"]:
+            warn.append(f"레이저가 판 {label} 끝을 {values[name]:.0f} mm만 지남 (권장 ≥{L['end_margin_mm']:.0f}): C/D 연장")
+    if values["line_across_deg"] < L["line_across_deg"]:
+        warn.append(f"레이저 선이 이음선과 {values['line_across_deg']:.0f}° (권장 ≥{L['line_across_deg']:.0f}°, 직각)")
+    if values["axis_tilt_deg"] > L["axis_tilt_deg"]:
+        warn.append(f"센서가 판에서 {values['axis_tilt_deg']:.0f}° 기울어짐 (권장 ≤{L['axis_tilt_deg']:.0f}°)")
+    if calibrated and values["orientation_change_deg"] > L["orientation_change_deg"]:
+        warn.append(f"스캔 자세가 캘리브레이션 자세에서 {values['orientation_change_deg']:.1f}° 다름 "
+                    "(1°당 약 0.3 mm 오차): 각도는 그대로 두고 위치만 옮겨 C/D 저장")
+    return {"values": values, "warnings": warn}

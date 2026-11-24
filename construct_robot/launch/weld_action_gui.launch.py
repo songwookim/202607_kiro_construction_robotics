@@ -3,10 +3,12 @@
 import os
 from pathlib import Path
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
     DeclareLaunchArgument,
+    ExecuteProcess,
     IncludeLaunchDescription,
     OpaqueFunction,
     SetEnvironmentVariable,
@@ -31,7 +33,10 @@ LAUNCH_ARGUMENTS = (
     ("use_fake_left_hardware", "false", "Use mock left-arm hardware"),
     ("use_fake_right_hardware", "false", "Use mock right-arm hardware"),
     ("use_fake_head_hardware", "false", "Use mock head hardware"),
-    ("robot_model", "hongik_v4", "Robot model: hongik_v4 (default) or kiro_legacy"),
+    ("robot_model", "hongik_v5", "Robot model: hongik_v4 or hongik_v5 (EOAT2 and H-beam)"),
+    ("hbeam_sensing", "auto", "H-beam sensing: auto on v5, off, simulation, or real"),
+    ("hbeam_mock_reference", "", "Optional reference posture YAML for H-beam simulation"),
+    ("hbeam_model", "auto", "H-beam model in the robot model: auto (config/hbeam_model.yaml), on, off"),
     (
         "keyboard_teaching_backend",
         "servo",
@@ -121,6 +126,70 @@ def _check_existing_controller_manager(context, proc_root="/proc"):
     return []
 
 
+def hbeam_model_setting(requested, config=None):
+    """'on' / 'off' for moveit.launch hbeam_model. auto: construct_description/config/hbeam_model.yaml 'enabled'
+    (operator 2026-11-24: off; no file = on, as before)."""
+    if requested in ("on", "off"):
+        return requested
+    if requested != "auto":
+        raise RuntimeError("hbeam_model requires auto, on, or off")
+    if config is None:
+        from construct_robot.io.teaching_yaml import teaching_config_dir
+        config = Path(teaching_config_dir()) / "hbeam_model.yaml"
+    config = Path(config)
+    if not config.is_file():
+        return "on"
+    doc = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
+    return "on" if doc.get("enabled", True) else "off"
+
+
+def _motion_stack(context, moveit_file):
+    def value(name):
+        return LaunchConfiguration(name).perform(context)
+
+    requested = value("hbeam_sensing")
+    arguments = {name: value(name) for name in MOVEIT_ARGUMENTS}
+    if requested not in {"auto", "off", "simulation", "real"}:
+        raise RuntimeError("hbeam_sensing requires auto, off, simulation, or real")
+    project = Path(__file__).resolve().parents[2]
+    tool = Path(os.environ.get("CONSTRUCT_HBEAM_TOOL", project / "tools/hbeam")).expanduser().resolve()
+    prefix = Path(os.environ.get("HONGIK_HBEAM_PREFIX", Path.home() / ".local/share/construct_robot_ros2/hongik_hbeam_01659f8")).expanduser()
+    site = Path(os.environ.get("HONGIK_HBEAM_SITE", prefix / "kiro_site/site.yaml")).expanduser()
+    ready = arguments["robot_model"] == "hongik_v5" and all(path.is_file() for path in (tool, prefix / "env.bash", site))
+    mock = all(arguments[f"use_fake_{side}_hardware"] == "true" for side in ("left", "right", "head"))
+    mode = requested
+    if requested == "auto":
+        mode = ("simulation" if mock else "real") if ready else "off"
+    if mode != "off" and not ready:
+        raise RuntimeError("H-beam sensing requires hongik_v5, the Hongik bundle and tools/hbeam prepare")
+    reference = value("hbeam_mock_reference")
+    if reference and mode != "simulation":
+        raise RuntimeError("hbeam_mock_reference requires simulation mode")
+    if requested == "simulation":
+        arguments.update(use_fake_left_hardware="true", use_fake_right_hardware="true", use_fake_head_hardware="true")
+    elif requested == "real" and mock:
+        raise RuntimeError("hbeam_sensing:=real requires the real controller configuration")
+    arguments["hbeam_model"] = hbeam_model_setting(value("hbeam_model"))
+    actions = [SetEnvironmentVariable("CONSTRUCT_HBEAM_MODE", mode)]
+    if arguments["robot_model"] == "hongik_v5" and site.is_file():
+        site_data = yaml.safe_load(site.read_text(encoding="utf-8")) or {}
+        placement = (site.parent / site_data.get("placement", "placement.yaml")).resolve()
+        if placement.is_file():
+            arguments["hbeam_placement"] = str(placement)
+        actions.append(SetEnvironmentVariable("CONSTRUCT_HBEAM_PLACEMENT", str(placement)))
+    if mode != "off":
+        arguments["hbeam_mock_reference"] = reference
+        actions.extend([
+            SetEnvironmentVariable("CONSTRUCT_HBEAM_TOOL", str(tool)),
+            SetEnvironmentVariable("HONGIK_HBEAM_SHARED_SCENE", "1"),
+            ExecuteProcess(cmd=[str(tool), "server", "--mode", mode], name="hongik_hbeam_server",
+                           additional_env={"HONGIK_HBEAM_INHERIT_DOMAIN": "1"}, output="screen"),
+        ])
+    actions.append(IncludeLaunchDescription(PythonLaunchDescriptionSource(moveit_file),
+                                           launch_arguments=arguments.items()))
+    return actions
+
+
 def generate_launch_description():
     declarations = [
         DeclareLaunchArgument(
@@ -132,14 +201,8 @@ def generate_launch_description():
     ]
 
     moveit_share = get_package_share_directory("construct_moveit_config")
-    moveit = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(moveit_share, "launch", "moveit.launch.py")
-        ),
-        launch_arguments={
-            name: LaunchConfiguration(name) for name in MOVEIT_ARGUMENTS
-        }.items(),
-    )
+    moveit = OpaqueFunction(function=_motion_stack,
+                            kwargs={"moveit_file": os.path.join(moveit_share, "launch", "moveit.launch.py")})
     execute_motion = LaunchConfiguration("execute_motion")
     cartesian_server = Node(
         package="construct_robot",

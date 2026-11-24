@@ -1,0 +1,1156 @@
+format_version: 1
+weld_position: 3G
+note: calibration landmarks (wire tip on the groove features); the Welding path is
+  separate
+points:
+  wall_root_start:
+    key: I
+    label: 시작 끝 직각면-루트 모서리
+    saved: '2026-11-13T02:30:39'
+    wire_tip_world_m:
+    - -0.015499007747950676
+    - -1.886477800790101
+    - 1.03000527218405
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.009520955663460312
+      - -1.867385133209106
+      - 1.009343882178803
+      orientation_xyzw:
+      - -0.26201796984768183
+      - -0.6359931157731109
+      - 0.7246781723084685
+      - 0.04124180822621917
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.2501706866843145
+      - 1.2546367611411589
+      - 1.6561031023064783
+      - 1.51043191910467
+      - 4.847163041038112
+      - 0.08572067235687202
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504639.6998131
+      joint_state_age_ms: 3.775810997467488
+      tf_age_ms: 7.054805755615234
+      tf_fresh: true
+      tf_fk_position_error_mm: 1.2037731057624425e-12
+      tf_fk_orientation_error_deg: 0.0
+  bevel_root_start:
+    key: O
+    label: 시작 끝 베벨-루트 모서리
+    saved: '2026-11-13T02:30:52'
+    wire_tip_world_m:
+    - -0.011309006249626954
+    - -1.8864385914942718
+    - 1.0299934208986135
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.013710232193873156
+      - -1.8673456612333093
+      - 1.0093313957516692
+      orientation_xyzw:
+      - -0.2620051298551021
+      - -0.6359960608796046
+      - 0.7246796507731408
+      - 0.04125198456507461
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.253629600308109
+      - 1.2551455580674185
+      - 1.6535667076842868
+      - 1.5140732592631354
+      - 4.846467955993601
+      - 0.08360574794432081
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504652.5403464
+      joint_state_age_ms: 2.826465992256999
+      tf_age_ms: 7.200479507446289
+      tf_fresh: true
+      tf_fk_position_error_mm: 1.1352675097896258e-12
+      tf_fk_orientation_error_deg: 0.0
+  bevel_top_start:
+    key: P
+    label: 시작 끝 베벨 윗꼭짓점
+    saved: '2026-11-13T02:31:30'
+    wire_tip_world_m:
+    - -0.005662274527125966
+    - -1.8769744581255916
+    - 1.0300928907220368
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.019357798897217143
+      - -1.8578781889522253
+      - 1.0094349626818275
+      orientation_xyzw:
+      - -0.26201807544788214
+      - -0.6360441716013278
+      - 0.7246340823155838
+      - 0.041228469013796454
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.262966643089928
+      - 1.2534597770973983
+      - 1.661441675027651
+      - 1.5223506302472107
+      - 4.844152071109669
+      - 0.08967712272894257
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504689.8038456
+      joint_state_age_ms: 6.625565991271287
+      tf_age_ms: 9.66644287109375
+      tf_fresh: true
+      tf_fk_position_error_mm: 1.1487589816380691e-12
+      tf_fk_orientation_error_deg: 0.0
+  wall_root_goal:
+    key: J
+    label: 끝 쪽 직각면-루트 모서리
+    saved: '2026-11-13T02:32:00'
+    wire_tip_world_m:
+    - -0.01704365768801875
+    - -1.8946513810541277
+    - 1.227341900761628
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.00797622504235694
+      - -1.8755582800081458
+      - 1.2066808136164215
+      orientation_xyzw:
+      - -0.26201640335529713
+      - -0.6359986961893003
+      - 0.7246739258061432
+      - 0.04124032098538728
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.2449194656468965
+      - 1.0398339107825287
+      - 1.7714137164491652
+      - 1.5192029069967916
+      - 4.854198580005883
+      - -0.014500674947696867
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504720.2919254
+      joint_state_age_ms: 2.2560940124094486
+      tf_age_ms: 11.298656463623047
+      tf_fresh: true
+      tf_fk_position_error_mm: 1.562283910984794e-12
+      tf_fk_orientation_error_deg: 0.0
+  bevel_root_goal:
+    key: K
+    label: 끝 쪽 베벨-루트 모서리
+    saved: '2026-11-13T02:32:17'
+    wire_tip_world_m:
+    - -0.01288348460452092
+    - -1.8941428286084605
+    - 1.2278605974878045
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.01213471993601932
+      - -1.8750484815601602
+      - 1.2071986296777821
+      orientation_xyzw:
+      - -0.26198613643741747
+      - -0.6360160621475708
+      - 0.7246681587569708
+      - 0.04126612034920509
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.248568528972523
+      - 1.0397997557415484
+      - 1.7697202123119837
+      - 1.522897377219004
+      - 4.853070997600343
+      - -0.016383978206519538
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504737.867891
+      joint_state_age_ms: 12.914798047859222
+      tf_age_ms: 11.291265487670898
+      tf_fresh: true
+      tf_fk_position_error_mm: 0.0015927329207365045
+      tf_fk_orientation_error_deg: 0.0002136209226674241
+  bevel_top_goal:
+    key: L
+    label: 끝 쪽 베벨 윗꼭짓점
+    saved: '2026-11-13T02:32:31'
+    wire_tip_world_m:
+    - -0.00683724731208591
+    - -1.884175276261709
+    - 1.2278862217633422
+    wire_tip_tcp_m:
+    - 0.0072324865668785725
+    - -0.02275275936569443
+    - 0.029110558921504232
+    tcp_pose_world:
+      position_m:
+      - 0.018181351424965908
+      - -1.8650830960248952
+      - 1.2072227290175586
+      orientation_xyzw:
+      - -0.2619936662527938
+      - -0.6359891397491088
+      - 0.7246884753718331
+      - 0.04127646578689714
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.258414235522546
+      - 1.0375443246143603
+      - 1.7780090348887463
+      - 1.5314064432179162
+      - 4.849573734456851
+      - -0.010396137214558386
+    capture_provenance:
+      capture_source: measured_joint_fk
+      tcp_source: moveit_fk
+      joint_state_timestamp: 1794504751.3005633
+      joint_state_age_ms: 5.0381990149617195
+      tf_age_ms: 10.703325271606445
+      tf_fresh: true
+      tf_fk_position_error_mm: 5.900916318210353e-13
+      tf_fk_orientation_error_deg: 0.0
+history:
+- key: I
+  label: 시작 끝 직각면-루트 모서리
+  saved: '2026-11-12T12:16:35'
+  wire_tip_world_m:
+  - -0.01689616676905234
+  - -1.8828364983051356
+  - 0.9955001932463741
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.007395574974922756
+    - -1.862829861259563
+    - 0.9748345861034328
+    orientation_xyzw:
+    - -0.25044868701055456
+    - -0.638716314003529
+    - 0.7272046809020649
+    - 0.022142210245623815
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.2389507890118105
+    - 1.2902638644139663
+    - 1.6563537057650548
+    - 1.4500636498308628
+    - 4.85588808940143
+    - 0.13346012355060416
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453395.4950266
+    joint_state_age_ms: 6.369239010382444
+    tf_age_ms: 8.160829544067383
+    tf_fresh: true
+    tf_fk_position_error_mm: 5.566705740848049e-13
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_start
+- key: O
+  label: 시작 끝 베벨-루트 모서리
+  saved: '2026-11-12T12:17:00'
+  wire_tip_world_m:
+  - -0.012526897135167053
+  - -1.8835331597862357
+  - 0.9954330935054952
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.011765904581613487
+    - -1.8635245821970965
+    - 0.9747706113452071
+    orientation_xyzw:
+    - -0.2504670461367446
+    - -0.6387462566589367
+    - 0.7271726064154248
+    - 0.02212416965059704
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.242295719340951
+    - 1.290852423014874
+    - 1.6529668306487464
+    - 1.4537619816366558
+    - 4.855671840720915
+    - 0.13055543039441153
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453420.5749753
+    joint_state_age_ms: 3.567169012967497
+    tf_age_ms: 11.668205261230469
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.159854329713212e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_root_start
+- key: P
+  label: 시작 끝 베벨 윗꼭짓점
+  saved: '2026-11-12T12:17:26'
+  wire_tip_world_m:
+  - -0.006403575583593009
+  - -1.8743777519837428
+  - 0.9948844904134768
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.017887802364967398
+    - -1.8543728266440174
+    - 0.9742167986960195
+    orientation_xyzw:
+    - -0.2504419265967386
+    - -0.6386941577652613
+    - 0.7272259145782844
+    - 0.022160401729572614
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.252023714170792
+    - 1.2903739861250412
+    - 1.6595090190245807
+    - 1.4624835678905563
+    - 4.852949557454636
+    - 0.13645974175490128
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453446.6229465
+    joint_state_age_ms: 3.9302970399148762
+    tf_age_ms: 9.33980941772461
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.0175362097255203e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_top_start
+- key: J
+  label: 끝 쪽 직각면-루트 모서리
+  saved: '2026-11-12T12:18:10'
+  wire_tip_world_m:
+  - -0.012701685770094815
+  - -1.8925390960128503
+  - 1.1910886048690354
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.011590265362633967
+    - -1.8725343390447233
+    - 1.1704214238753214
+    orientation_xyzw:
+    - -0.2504526902972959
+    - -0.6386877397937663
+    - 0.7272284675918812
+    - 0.02213993866167007
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.237743311773569
+    - 1.0760077610271295
+    - 1.774967704923876
+    - 1.463163339758799
+    - 4.867032353298975
+    - 0.03746482174420591
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453490.7828808
+    joint_state_age_ms: 3.5219559795223176
+    tf_age_ms: 12.547492980957031
+    tf_fresh: true
+    tf_fk_position_error_mm: 2.0859196845419632e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_goal
+- key: K
+  label: 끝 쪽 베벨-루트 모서리
+  saved: '2026-11-12T12:18:30'
+  wire_tip_world_m:
+  - -0.008845890976273637
+  - -1.8930541809898933
+  - 1.1910994024426096
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.015445451099257462
+    - -1.8730503867440222
+    - 1.1704305738025045
+    orientation_xyzw:
+    - -0.2504416559945501
+    - -0.6386758096797709
+    - 0.7272421790514053
+    - 0.02215852163753858
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.240720193240059
+    - 1.0767481863891988
+    - 1.7720060034755987
+    - 1.4663755115075983
+    - 4.866360171439839
+    - 0.03512967887664037
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453509.9988446
+    joint_state_age_ms: 6.951050949282944
+    tf_age_ms: 9.668588638305664
+    tf_fresh: true
+    tf_fk_position_error_mm: 0.0018205935829938408
+    tf_fk_orientation_error_deg: 0.00024412552290864893
+  name: bevel_root_goal
+- key: L
+  label: 끝 쪽 베벨 윗꼭짓점
+  saved: '2026-11-12T12:18:48'
+  wire_tip_world_m:
+  - -0.0027467536357523026
+  - -1.8827735980120297
+  - 1.1915779454643167
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.021546638326564838
+    - -1.862764884327769
+    - 1.1709162890669669
+    orientation_xyzw:
+    - -0.2504785112602434
+    - -0.6387416236510268
+    - 0.72717360730204
+    - 0.022095213414705325
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.2508695001543515
+    - 1.0739687783175376
+    - 1.7810238664007705
+    - 1.475188311028834
+    - 4.863091407517875
+    - 0.0410985344428617
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794453528.6870074
+    joint_state_age_ms: 1.8635040032677352
+    tf_age_ms: 10.164737701416016
+    tf_fresh: true
+    tf_fk_position_error_mm: 0.0018207281788167806
+    tf_fk_orientation_error_deg: 0.00024413149459497722
+  name: bevel_top_goal
+- key: I
+  label: 시작 끝 직각면-루트 모서리
+  saved: '2026-11-12T17:51:11'
+  wire_tip_world_m:
+  - -0.015928059970811564
+  - -1.8826970818279158
+  - 0.9950240173608428
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.00825627845715228
+    - -1.8628212986903407
+    - 0.9741076940490022
+    orientation_xyzw:
+    - -0.2487285190199517
+    - -0.6357413210436125
+    - 0.7304217221118077
+    - 0.02124157270745628
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.238878351030161
+    - 1.296073284015865
+    - 1.652454172138906
+    - 1.4455035190963201
+    - 4.8484195204404115
+    - 0.14064022223129635
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473471.5269969
+    joint_state_age_ms: 0.9111810359172523
+    tf_age_ms: 7.522344589233398
+    tf_fresh: true
+    tf_fk_position_error_mm: 6.120403370557511e-13
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_start
+- key: I
+  label: 시작 끝 직각면-루트 모서리
+  saved: '2026-11-12T17:51:33'
+  wire_tip_world_m:
+  - -0.015923806022265192
+  - -1.882485700934721
+  - 0.9941495186090378
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.008261639378564195
+    - -1.8626084714333042
+    - 0.973235849884322
+    orientation_xyzw:
+    - -0.2487478974171809
+    - -0.635761702347131
+    - 0.7303980671652605
+    - 0.02121803102227857
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.238984877473764
+    - 1.2969617145555157
+    - 1.6520365884799817
+    - 1.4455414691418538
+    - 4.848427509923681
+    - 0.1411148474718189
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473492.663054
+    joint_state_age_ms: 3.1425999477505684
+    tf_age_ms: 12.632608413696289
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.0681389886409906e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_start
+- key: O
+  label: 시작 끝 베벨-루트 모서리
+  saved: '2026-11-12T17:51:51'
+  wire_tip_world_m:
+  - -0.012349267320952782
+  - -1.8830155447351271
+  - 0.9941780251404442
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.011834836063857268
+    - -1.863138805238439
+    - 0.9732623388770375
+    orientation_xyzw:
+    - -0.24872457778837448
+    - -0.6357533993025198
+    - 0.7304126510358141
+    - 0.02123814695590496
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.241741249201996
+    - 1.2974097914089213
+    - 1.649321762064755
+    - 1.448556300653878
+    - 4.848115920076142
+    - 0.1387531146052446
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473511.5350778
+    joint_state_age_ms: 0.7370639941655099
+    tf_age_ms: 23.328542709350586
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.0053497077208614e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_root_start
+- key: P
+  label: 시작 끝 베벨 윗꼭짓점
+  saved: '2026-11-12T17:52:27'
+  wire_tip_world_m:
+  - -0.005530197245434947
+  - -1.8734308227415872
+  - 0.9942041355842315
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.01865461065871571
+    - -1.8535525260500776
+    - 0.9732907439726518
+    orientation_xyzw:
+    - -0.24873655543407716
+    - -0.6357777139714497
+    - 0.7303877148687301
+    - 0.02122758528102796
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.252274051313259
+    - 1.296153045690513
+    - 1.6565397275671967
+    - 1.458132228985476
+    - 4.845495902195722
+    - 0.14446758419190373
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473547.4309998
+    joint_state_age_ms: 9.201617969665676
+    tf_age_ms: 9.716272354125977
+    tf_fresh: true
+    tf_fk_position_error_mm: 9.019494489765867e-13
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_top_start
+- key: J
+  label: 끝 쪽 직각면-루트 모서리
+  saved: '2026-11-12T17:53:12'
+  wire_tip_world_m:
+  - -0.014760010756116927
+  - -1.8914324944667043
+  - 1.1914328323395027
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.00942548644922804
+    - -1.8715557901847717
+    - 1.170518724344312
+    orientation_xyzw:
+    - -0.2487487614454429
+    - -0.6357546877849088
+    - 0.7304038177554242
+    - 0.021220123637086183
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.235597869199401
+    - 1.0800477764007796
+    - 1.775840955445313
+    - 1.4554629426248895
+    - 4.8603914948047535
+    - 0.04784577373906434
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473591.935038
+    joint_state_age_ms: 3.2806589733809233
+    tf_age_ms: 10.890483856201172
+    tf_fresh: true
+    tf_fk_position_error_mm: 7.407411431505094e-13
+    tf_fk_orientation_error_deg: 1.7075472925031877e-06
+  name: wall_root_goal
+- key: K
+  label: 끝 쪽 베벨-루트 모서리
+  saved: '2026-11-12T17:53:30'
+  wire_tip_world_m:
+  - -0.010404563456860035
+  - -1.8918680937348993
+  - 1.1914892885360608
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.013779682584619271
+    - -1.8719929671488564
+    - 1.1705722345367613
+    orientation_xyzw:
+    - -0.24872694470249418
+    - -0.6357318564087614
+    - 0.7304304009047986
+    - 0.02124483843404084
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.239041869121092
+    - 1.0807957917719557
+    - 1.772704683787581
+    - 1.459127052810675
+    - 4.85959787279991
+    - 0.04533216995013907
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473609.7750173
+    joint_state_age_ms: 7.877222029492259
+    tf_age_ms: 16.14975929260254
+    tf_fresh: true
+    tf_fk_position_error_mm: 9.92334611189791e-13
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_root_goal
+- key: L
+  label: 끝 쪽 베벨 윗꼭짓점
+  saved: '2026-11-12T17:53:44'
+  wire_tip_world_m:
+  - -0.004234056951236596
+  - -1.8823029041498849
+  - 1.1921817991168373
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.019950469354371905
+    - -1.8624274086443433
+    - 1.1712654197169945
+    orientation_xyzw:
+    - -0.2487319456284804
+    - -0.635736393383783
+    - 0.7304249769631782
+    - 0.021237004958144252
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.248917935707541
+    - 1.0781416854295827
+    - 1.780856753042368
+    - 1.4678449106390494
+    - 4.856267856172875
+    - 0.05056061263785873
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794473624.5670507
+    joint_state_age_ms: 1.338756992481649
+    tf_age_ms: 19.62757110595703
+    tf_fresh: true
+    tf_fk_position_error_mm: 0.0018137958428350795
+    tf_fk_orientation_error_deg: 0.00021360727320428327
+  name: bevel_top_goal
+- key: I
+  label: 시작 끝 직각면-루트 모서리
+  saved: '2026-11-13T02:30:39'
+  wire_tip_world_m:
+  - -0.015499007747950676
+  - -1.886477800790101
+  - 1.03000527218405
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.009520955663460312
+    - -1.867385133209106
+    - 1.009343882178803
+    orientation_xyzw:
+    - -0.26201796984768183
+    - -0.6359931157731109
+    - 0.7246781723084685
+    - 0.04124180822621917
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.2501706866843145
+    - 1.2546367611411589
+    - 1.6561031023064783
+    - 1.51043191910467
+    - 4.847163041038112
+    - 0.08572067235687202
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504639.6998131
+    joint_state_age_ms: 3.775810997467488
+    tf_age_ms: 7.054805755615234
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.2037731057624425e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_start
+- key: O
+  label: 시작 끝 베벨-루트 모서리
+  saved: '2026-11-13T02:30:52'
+  wire_tip_world_m:
+  - -0.011309006249626954
+  - -1.8864385914942718
+  - 1.0299934208986135
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.013710232193873156
+    - -1.8673456612333093
+    - 1.0093313957516692
+    orientation_xyzw:
+    - -0.2620051298551021
+    - -0.6359960608796046
+    - 0.7246796507731408
+    - 0.04125198456507461
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.253629600308109
+    - 1.2551455580674185
+    - 1.6535667076842868
+    - 1.5140732592631354
+    - 4.846467955993601
+    - 0.08360574794432081
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504652.5403464
+    joint_state_age_ms: 2.826465992256999
+    tf_age_ms: 7.200479507446289
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.1352675097896258e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_root_start
+- key: P
+  label: 시작 끝 베벨 윗꼭짓점
+  saved: '2026-11-13T02:31:30'
+  wire_tip_world_m:
+  - -0.005662274527125966
+  - -1.8769744581255916
+  - 1.0300928907220368
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.019357798897217143
+    - -1.8578781889522253
+    - 1.0094349626818275
+    orientation_xyzw:
+    - -0.26201807544788214
+    - -0.6360441716013278
+    - 0.7246340823155838
+    - 0.041228469013796454
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.262966643089928
+    - 1.2534597770973983
+    - 1.661441675027651
+    - 1.5223506302472107
+    - 4.844152071109669
+    - 0.08967712272894257
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504689.8038456
+    joint_state_age_ms: 6.625565991271287
+    tf_age_ms: 9.66644287109375
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.1487589816380691e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_top_start
+- key: J
+  label: 끝 쪽 직각면-루트 모서리
+  saved: '2026-11-13T02:32:00'
+  wire_tip_world_m:
+  - -0.01704365768801875
+  - -1.8946513810541277
+  - 1.227341900761628
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.00797622504235694
+    - -1.8755582800081458
+    - 1.2066808136164215
+    orientation_xyzw:
+    - -0.26201640335529713
+    - -0.6359986961893003
+    - 0.7246739258061432
+    - 0.04124032098538728
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.2449194656468965
+    - 1.0398339107825287
+    - 1.7714137164491652
+    - 1.5192029069967916
+    - 4.854198580005883
+    - -0.014500674947696867
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504720.2919254
+    joint_state_age_ms: 2.2560940124094486
+    tf_age_ms: 11.298656463623047
+    tf_fresh: true
+    tf_fk_position_error_mm: 1.562283910984794e-12
+    tf_fk_orientation_error_deg: 0.0
+  name: wall_root_goal
+- key: K
+  label: 끝 쪽 베벨-루트 모서리
+  saved: '2026-11-13T02:32:17'
+  wire_tip_world_m:
+  - -0.01288348460452092
+  - -1.8941428286084605
+  - 1.2278605974878045
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.01213471993601932
+    - -1.8750484815601602
+    - 1.2071986296777821
+    orientation_xyzw:
+    - -0.26198613643741747
+    - -0.6360160621475708
+    - 0.7246681587569708
+    - 0.04126612034920509
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.248568528972523
+    - 1.0397997557415484
+    - 1.7697202123119837
+    - 1.522897377219004
+    - 4.853070997600343
+    - -0.016383978206519538
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504737.867891
+    joint_state_age_ms: 12.914798047859222
+    tf_age_ms: 11.291265487670898
+    tf_fresh: true
+    tf_fk_position_error_mm: 0.0015927329207365045
+    tf_fk_orientation_error_deg: 0.0002136209226674241
+  name: bevel_root_goal
+- key: L
+  label: 끝 쪽 베벨 윗꼭짓점
+  saved: '2026-11-13T02:32:31'
+  wire_tip_world_m:
+  - -0.00683724731208591
+  - -1.884175276261709
+  - 1.2278862217633422
+  wire_tip_tcp_m:
+  - 0.0072324865668785725
+  - -0.02275275936569443
+  - 0.029110558921504232
+  tcp_pose_world:
+    position_m:
+    - 0.018181351424965908
+    - -1.8650830960248952
+    - 1.2072227290175586
+    orientation_xyzw:
+    - -0.2619936662527938
+    - -0.6359891397491088
+    - 0.7246884753718331
+    - 0.04127646578689714
+  joint_state:
+    names:
+    - right_manipulator_joint1
+    - right_manipulator_joint2
+    - right_manipulator_joint3
+    - right_manipulator_joint4
+    - right_manipulator_joint5
+    - right_manipulator_joint6
+    positions_rad:
+    - 5.258414235522546
+    - 1.0375443246143603
+    - 1.7780090348887463
+    - 1.5314064432179162
+    - 4.849573734456851
+    - -0.010396137214558386
+  capture_provenance:
+    capture_source: measured_joint_fk
+    tcp_source: moveit_fk
+    joint_state_timestamp: 1794504751.3005633
+    joint_state_age_ms: 5.0381990149617195
+    tf_age_ms: 10.703325271606445
+    tf_fresh: true
+    tf_fk_position_error_mm: 5.900916318210353e-13
+    tf_fk_orientation_error_deg: 0.0
+  name: bevel_top_goal

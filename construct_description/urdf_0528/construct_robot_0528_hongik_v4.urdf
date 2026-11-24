@@ -757,181 +757,6 @@
     <child link="testbed_link" />
     <axis xyz="0 0 0" />
   </joint>
-  <link name="weld_point1_1" />
-  <joint name="weld_point_joint1_1" type="fixed">
-    <origin xyz="-0.25 -0.1 1.110" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_2" />
-  <joint name="weld_point_joint1_2" type="fixed">
-    <origin xyz="-0.25 0.1 1.110" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_2_2" />
-  <joint name="weld_point_joint1_2_2" type="fixed">
-    <origin xyz="-0.25 0.1 1.110" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_2_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_3" />
-  <joint name="weld_point_joint1_3" type="fixed">
-    <origin xyz="-0.25 0.1 1.097" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_3" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_4" />
-  <joint name="weld_point_joint1_4" type="fixed">
-    <origin xyz="-0.25 0.02 1.097" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_4" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_5" />
-  <joint name="weld_point_joint1_5" type="fixed">
-    <origin xyz="-0.25 0.004 1.081" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_5" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_6" />
-  <joint name="weld_point_joint1_6" type="fixed">
-    <origin xyz="-0.25 0.004 0.739" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_6" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_7" />
-  <joint name="weld_point_joint1_7" type="fixed">
-    <origin xyz="-0.25 0.02 0.723" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_7" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_8_1" />
-  <joint name="weld_point_joint1_8_1" type="fixed">
-    <origin xyz="-0.25 0.1 0.723" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_8_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_8_2" />
-  <joint name="weld_point_joint1_8_2" type="fixed">
-    <origin xyz="-0.25 0.1 0.723" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_8_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_9_1" />
-  <joint name="weld_point_joint1_9_1" type="fixed">
-    <origin xyz="-0.25 0.1 0.710" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_9_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_9_2" />
-  <joint name="weld_point_joint1_9_2" type="fixed">
-    <origin xyz="-0.25 0.1 0.710" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_9_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point1_10" />
-  <joint name="weld_point_joint1_10" type="fixed">
-    <origin xyz="-0.25 -0.1 0.710" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point1_10" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_1" />
-  <joint name="weld_point_joint2_1" type="fixed">
-    <origin xyz="0.25 -0.1 1.110" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_2" />
-  <joint name="weld_point_joint2_2" type="fixed">
-    <origin xyz="0.25 0.1 1.110" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_3" />
-  <joint name="weld_point_joint2_3" type="fixed">
-    <origin xyz="0.25 0.1 1.097" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_3" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_4" />
-  <joint name="weld_point_joint2_4" type="fixed">
-    <origin xyz="0.25 0.02 1.097" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_4" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_5" />
-  <joint name="weld_point_joint2_5" type="fixed">
-    <origin xyz="0.25 0.004 1.081" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_5" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_6" />
-  <joint name="weld_point_joint2_6" type="fixed">
-    <origin xyz="0.25 0.004 0.739" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_6" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_7" />
-  <joint name="weld_point_joint2_7" type="fixed">
-    <origin xyz="0.25 0.02 0.723" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_7" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_8_1" />
-  <joint name="weld_point_joint2_8_1" type="fixed">
-    <origin xyz="0.25 0.1 0.723" rpy="-3.1416 0 1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_8_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_8_2" />
-  <joint name="weld_point_joint2_8_2" type="fixed">
-    <origin xyz="0.25 0.1 0.723" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_8_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_9_1" />
-  <joint name="weld_point_joint2_9_1" type="fixed">
-    <origin xyz="0.25 0.1 0.710" rpy="1.5708 1.5708 0" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_9_1" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_9_2" />
-  <joint name="weld_point_joint2_9_2" type="fixed">
-    <origin xyz="0.25 0.1 0.710" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_9_2" />
-    <axis xyz="0 0 0" />
-  </joint>
-  <link name="weld_point2_10" />
-  <joint name="weld_point_joint2_10" type="fixed">
-    <origin xyz="0.25 -0.1 0.710" rpy="0 0 -1.5708" />
-    <parent link="testbed_link" />
-    <child link="weld_point2_10" />
-    <axis xyz="0 0 0" />
-  </joint>
   <joint name="hongik_flange_joint" type="fixed">
     <origin xyz="0 0 0.0605" rpy="0 0 -2.0943951024" />
     <parent link="right_manipulator_link6" />
@@ -965,6 +790,32 @@
       </geometry>
     </collision>
   </link>
+  <!-- Torch cable (not in the CAD): leaves the torch rear (straight body axis x=-143.6 mm, y=0, rear end z=-22 mm)
+       straight back toward the arm. 2026-11-05: on site it touches right_manipulator_link4 about 5 deg of joint6
+       beyond (5.0945, 1.0356, 1.8400, 2.6102, -0.2610, 2.4546) rad; a 200 mm x R20 mm cylinder reproduces that
+       (8.5 mm clearance there, contact at +5 deg) and keeps >= 56 mm at the taught weld / scan poses.
+       2026-11-07: shifted 1.5 mm away from link4 (operator: the cable bends that much on contact); link4 lies at
+       (+0.49, -0.87, 0) of this frame at the 3G fillet poses, so the origin moved by -1.5 mm along it. -->
+  <!-- <joint name="hongik_torch_cable_joint" type="fixed">
+    <origin xyz="-0.144335 0.001308 -0.122" rpy="0 0 0" />
+    <parent link="hongik_eoat_base_link" />
+    <child link="hongik_torch_cable" />
+  </joint>
+  <link name="hongik_torch_cable">
+    <visual>
+      <geometry>
+        <cylinder radius="0.020" length="0.200" />
+      </geometry>
+      <material name="hongik_torch_cable">
+        <color rgba="0.1 0.1 0.1 0.6" />
+      </material>
+    </visual>
+    <collision>
+      <geometry>
+        <cylinder radius="0.020" length="0.200" />
+      </geometry>
+    </collision> -->
+  <!-- </link> -->
   <joint name="hongik_laser_joint" type="fixed">
     <origin xyz="0.057294 0.0 0.023" rpy="3.1416 0.0 3.1416" />
     <parent link="hongik_eoat_base_link" />

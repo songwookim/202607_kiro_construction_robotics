@@ -372,3 +372,34 @@ def test_pre_off_crater_state_continuing_after_off_is_not_new_native_crater():
     timeline = event_timeline(samples, tx_frames=frames)
     assert timeline["CRATER_ENTER"]["elapsed_s"] is None
     assert timeline["CRATER_EXIT"]["elapsed_s"] is None
+
+
+def test_left_is_the_plus_a_peak_of_the_commanded_weave_vector():
+    """2026-11-08 (3G groove): the generator puts +A along weld_weave_transverse_vector and the LEFT dwell there; the
+    report must call that peak L whatever the axis selector says (it named it R)."""
+    points = []
+
+    def add(along, offset, hold=1):
+        for _ in range(hold):
+            points.append(_tcp(len(points) * .02, along, along * .001, offset * .001))
+    add(0, 0)
+    for start in (0, 4):
+        add(start + 1, 1.0, 8)                   # +A (+y): long hold = the LEFT dwell
+        add(start + 2, 0)
+        add(start + 3, -0.6, 2)                  # -A: short hold, short reach = RIGHT
+        add(start + 4, 0)
+    planned = [(0, 0), (1, 1), (2, 0), (3, -1), (4, 0), (5, 1), (6, 0), (7, -1), (8, 0)]
+    weave = analyze_weld_quality({
+        "tcp_trajectory": points, "samples": [], "commanded": {},
+        "production_metrics": {"weld_motion_start_elapsed_s": 0.0,
+                               "weld_motion_complete_elapsed_s": points[-1]["elapsed_s"]},
+        "execution_conditions": {
+            "weld_weave_enabled": True, "weld_weave_pattern": "sine", "weld_weave_axis": "world_x",
+            "weld_weave_transverse_vector": (0.0, 1.0, 0.0), "weld_weave_amplitude_mm": 1.0,
+            "weld_weave_cycles": 2, "weld_weave_actual_pitch_mm": 4.0,
+            "weld_weave_left_dwell_s": .14, "weld_weave_right_dwell_s": .02,
+            "seam_start_xyz": (0.0, 0.0, 0.0), "seam_goal_xyz": (.008, 0.0, 0.0),
+            "planned_weave_waypoints_xyz": [(x * .001, y * .001, 0.0) for x, y in planned]},
+    })["weave"]
+    assert weave["measured_left_amplitude_avg_mm"] == pytest.approx(1.0)
+    assert weave["measured_right_amplitude_avg_mm"] == pytest.approx(0.6)

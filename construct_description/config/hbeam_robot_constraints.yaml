@@ -1,0 +1,20 @@
+schema: hongik.robot_constraints/1
+constraints:
+  - id: keep_scanner_above_torch_vs_gravity
+    kind: tool_order_along_gravity
+    below_frame: torch_tcp
+    above_frame: laser_link
+    frame_aliases:
+      torch_tcp: [right_manipulator_ee_point]
+      laser_link: [hongik_laser_link]
+    active: true
+    applies_to: [scan, transit, dry_run]
+    source: KIRO H-beam scan keeps the scanner above the torch TCP along gravity.
+  - id: keep_wire_untwisted_about_taught_initial_posture
+    kind: cable_twist
+    reference_file: ~/scan_data/cell/taught_initial_posture.yaml
+    limit_deg: 90.0
+    exclusive: true
+    active: false
+    applies_to: [scan, weld, transit, dry_run]
+    source: KIRO site profile keeps the joint-angle cable twist proxy inactive.

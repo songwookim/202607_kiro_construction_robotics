@@ -1,0 +1,31 @@
+format_version: 1
+frame: right_manipulator_ee_point
+method: H-beam 1G pivot on the end-tab corner
+tip_tcp_m:
+- 0.0036879274390651333
+- -0.001904397014684367
+- 0.02505292757310656
+computed: 20261122-215422
+applied: 20261122-215637
+samples: 6
+rms_mm: 2.486413297492123
+residuals_mm:
+- 4.5222295425777785
+- 1.7464102623156514
+- 1.039078215619457
+- 3.0603110594785274
+- 0.9518459084459957
+- 1.4972640793201388
+spread_deg: 25.37159129708112
+point_world_m:
+- 0.09978303618860336
+- -1.8143861353400772
+- 1.1503312703561115
+stickout_mm_at_calibration: 19.5
+stickout_mm: 19.5
+wire_direction_tcp:
+- 0.0
+- 0.0
+- 1.0
+note: 'active wire-tip model from the H-beam 1G pivot (hongik_v5 ee_point); the 1G
+  specimen hand-eye was not moved (previous model: scan_teaching/history/wire_tip_offset_20261122-215637.yaml)'

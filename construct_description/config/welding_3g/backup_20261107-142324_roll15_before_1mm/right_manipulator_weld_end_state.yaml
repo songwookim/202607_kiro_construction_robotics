@@ -1,0 +1,39 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.251567449969037
+  - 1.0494018924380986
+  - 1.7094341650556517
+  - 4.937890539301152
+  - 1.4907158138911056
+  - 2.407024216350174
+tcp_pose_world:
+  position_m:
+    x: -0.047722324580420944
+    y: -1.8287817278879623
+    z: 1.0424133050122313
+  orientation_xyzw:
+    x: 0.18563305579128148
+    y: 0.7874056135734696
+    z: -0.52536820245899
+    w: -0.2636683905127603
+capture_provenance:
+  capture_source: measured_joint_fk_rolled_about_torch_axis
+  tcp_source: moveit_fk
+  joint_state_timestamp: 1794027906.7696502
+  joint_state_age_ms: 4.26456902641803
+  tf_age_ms: 19.99831199645996
+  tf_fresh: true
+  tf_fk_position_error_mm: 9.489809492268386e-13
+  tf_fk_orientation_error_deg: 0.0
+  roll_about_torch_axis_deg: -15.0
+  roll_reason: hongik_torch_cable vs right_manipulator_link4 model contact (MoveIt
+    99999)

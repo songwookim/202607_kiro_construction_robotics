@@ -1,0 +1,7 @@
+{
+  "construct_robot/construct_robot/application/weld_execution_controller.py": "aca8c3bc19758e213df15f631ed3c3f5523ec922244cd3c155a103c14d04d2a6",
+  "construct_robot/construct_robot/application/scan_four_pass.py": "ce94ba9ab16e88afb4525ae3258cca4930f165b23481f480f83ccdb88a5de178",
+  "construct_robot/test/test_weld_execution_controller.py": "85cf0d40a5290969924e89701262b36a0ecef5122df3357441e66bd2d5e7811d",
+  "construct_robot/test/test_scan_four_pass.py": "beaa8dbd6a617c87f20825de6267f42c877587dc1f0df95b678f4005c141f8f5",
+  "construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": "3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9"
+}

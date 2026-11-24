@@ -1,0 +1,33 @@
+--- move_plan.py
++++ move_plan.py
+@@ -189,15 +189,21 @@
+ def _heights(chain, Q, n, Tt, tool_points_flange) -> tuple:
+     """(TCP heights (m,), the lowest tool point's heights (m,) or None) along n over the joint rows Q."""
+     from scan_core.trajectory import fast_fk
+-    fk = fast_fk(chain)
+-    P = None if tool_points_flange is None else np.asarray(tool_points_flange, dtype=float).reshape(-1, 3)
+-    ht, hp = [], []
+-    for q in Q:
+-        F = np.asarray(fk(np.asarray(q, dtype=float)), dtype=float)
+-        ht.append(float(n @ (F @ Tt)[:3, 3]))
+-        if P is not None:
+-            hp.append(float(np.min((P @ F[:3, :3].T + F[:3, 3]) @ n)))
+-    return np.asarray(ht), (None if P is None else np.asarray(hp))
++    batch = getattr(chain, "fk_batch", None)
++    if callable(batch):
++        flange = np.asarray(batch(np.asarray(Q, dtype=float)), dtype=float)
++    else:
++        fk = fast_fk(chain)
++        flange = np.asarray([fk(np.asarray(q, dtype=float)) for q in Q], dtype=float).reshape(-1, 4, 4)
++    rotation = flange[:, :3, :3]
++    height = flange[:, :3, 3] @ n
++    # Project the gravity/clearance axis into each flange. Only that scalar projection of the tool hull is needed.
++    local_axis = np.einsum("i,nij->nj", n, rotation)
++    tcp = height + local_axis @ Tt[:3, 3]
++    if tool_points_flange is None:
++        return tcp, None
++    points = np.asarray(tool_points_flange, dtype=float).reshape(-1, 3)
++    return tcp, height + (local_axis @ points.T).min(axis=1)
+ 
+ 
+ def lift_path(chain, q0, q1, up, height_m: float, *, step_m: float, max_joint_step_rad: float, T_flange_tcp=None,

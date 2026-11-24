@@ -1,0 +1,15 @@
+derived:
+  role: cap
+  estimator: kiro
+  frames:
+    tcp_frame: right_manipulator_ee_point
+    tcp_to_aim_point_mm: 21.200271
+    aim_point_World_m:
+      start:
+      - -0.024477532104817807
+      - -1.8003274327268426
+      - 0.8941625550295382
+      goal:
+      - -0.026377705549171758
+      - -1.7978790020749682
+      - 1.0941205893690729

@@ -1,0 +1,30 @@
+tip_model_m:
+- 0.0
+- 0.0
+- 0.018
+attitude_xyzw:
+- 0.7079236105113451
+- -0.6709569647015868
+- 0.15010028452010032
+- 0.16165029472908413
+note: the 1G hand-eye translation (eoat_kiro_handeye.yaml) was fitted to the 2026-11-05
+  I/J root truths taken in this torch attitude, with this wire-tip model (18 mm along
+  the torch axis, operator 2026-11-06)
+truth_joints_rad:
+  I_weld_start:
+  - 5.016576837990194
+  - 1.2134661549012968
+  - 1.6716859236348045
+  - 3.4871295492281953
+  - 0.7234656198783559
+  - 1.432973479325552
+  J_weld_end:
+  - 5.0941073162768
+  - 1.1819625571023133
+  - 1.9088986087761788
+  - 3.507701403384621
+  - 0.9204036527495981
+  - 1.5155502484036933
+scans:
+- scan_data/explore/20261105-204409_scan
+- scan_data/explore/20261105-205924_scan

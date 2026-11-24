@@ -1,0 +1,53 @@
+--- a/scan_l0/scan_back_forth.py
++++ b/scan_l0/scan_back_forth.py
+@@ -1654,6 +1654,12 @@
+                 k_ = self._configuration_key(c)
+                 if c.get("ok") and (k_ is None or wrist_family(k_) != self.arm_configuration):
+                     c["ok"], c["reason"] = False, f"arm configuration {k_}: not of the requested wrist family {self.arm_configuration}"
++
++        # KIRO local patch: the approach already refuses another reference
++        # branch. Apply that same admission rule before candidate ranking too,
++        # so a lower-cost forbidden branch cannot hide an admissible view.
++        from .reference_branch_filter import filter_reference_branch
++        filter_reference_branch(self.rs, cands)
+ 
+     def _margin_filter(self, cands: list) -> None:
+         """In place: an arm configuration that comes closer to a joint limit than the platform's joint tolerance anywhere on the
+@@ -2952,14 +2958,28 @@
+                           step_m=float(getattr(mj, "cartesian_step_m", 0.005)),
+                           max_joint_step_rad=float(getattr(mj, "max_joint_step_rad", None) or 0.05),
+                           speed_mps=v, speed_source="the positioning speed", stop=self._check_stop)
++        if self.dry_run:
++            from .approach_diagnostic import snapshot
++            snapshot(ctx, plan["ranked"], self.rs)
+         try:
+             mp = move_to([np.asarray(c["q"], dtype=float) for c in plan["ranked"]], ctx)
++            if not mp.ok:
++                direct_reason = mp.reason
++                from .reference_approach import move_via_reference
++                via = move_via_reference([np.asarray(c["q"], dtype=float) for c in plan["ranked"]], ctx)
++                if via.ok:
++                    self._decide("approach", "direct approach refused; using the taught reference i via two checked move_to legs", direct_reason=direct_reason)
++                    mp = via
++                else:
++                    mp.reason += "; " + via.reason
+         except PlatformUnavailable as e:
+             raise _Stop(STATUS_REFUSED, f"{name}: move_group not answering ({e}) - nothing sent", category="motion")
+         if not mp.ok:
+             if not self.dry_run:
+                 self._record_move(name, "joint", self._T_now(), plan["T_pre"], v, refused=mp.reason)["move_plan"] = mp.record()
+             raise _Stop(STATUS_REFUSED, f"{name}: {mp.reason}", category="motion")
++        from .approach_diagnostic import checked_seal_diagnostic
++        checked_seal_diagnostic(be, mp.check, "after_approach")
+         return mp
+ 
+     def _configuration_key(self, candidate):
+@@ -2996,6 +3016,8 @@
+         mto = self.motion_timeout_s
+         T_from = self._T_now()
+         chk = mp.check
++        from .approach_diagnostic import checked_seal_diagnostic
++        checked_seal_diagnostic(be, chk, "before_execution")
+         c = next((c_ for c_ in plan["ranked"] if np.array_equal(np.asarray(c_["q"], dtype=float), mp.q_goal)), {"q": mp.q_goal})
+         d = self._record_move(name, "joint", T_from, plan["T_pre"], v)
+         pl = chk.get("plan") or {}

@@ -1,0 +1,65 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.291117971969181
+  - 1.342249023684094
+  - 1.6712610962856842
+  - 1.534537285570108
+  - 4.748148951503476
+  - 0.28831737756360976
+tcp_pose_world:
+  position_m:
+    x: 0.003676133519977226
+    y: -1.779178126750219
+    z: 0.9776562715229106
+  orientation_xyzw:
+    x: -0.2644234720679011
+    y: -0.5851209485458735
+    z: 0.7658809915004401
+    w: 0.033764031907294365
+capture_provenance:
+  capture_source: shifted_along_scanned_seam
+  shift_mm: 55.000238334906214
+  across_toward_wall_mm: 0.0
+  seam_u:
+  - -0.01089628786056659
+  - 0.010331569264481102
+  - 0.9998872584383666
+  scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+  from_capture:
+    capture_source: shifted_along_scanned_seam
+    shift_mm: -0.0017532377262980958
+    across_toward_wall_mm: -1.86
+    seam_u:
+    - -0.01089628786056659
+    - 0.010331569264481102
+    - 0.9998872584383666
+    scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+    from_capture:
+      capture_source: shifted_along_scanned_seam
+      shift_mm: 55.418087790714196
+      seam_u:
+      - -0.010781067599192012
+      - 0.01030855468959268
+      - 0.9998887449519736
+      scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261108-035235_scan/hongik_estimate/estimate.json
+      from_capture:
+        capture_source: measured_joint_fk
+        tcp_source: moveit_fk
+        joint_state_timestamp: 1794080654.9867527
+        joint_state_age_ms: 3.465639994828962
+        tf_age_ms: 18.753528594970703
+        tf_fresh: true
+        tf_fk_position_error_mm: 0.0032149574819759093
+        tf_fk_orientation_error_deg: 0.00021360044814562815
+      written: '2026-11-08 12:33:34'
+    written: '2026-11-08 12:39:34'
+  written: '2026-11-08 13:09:08'

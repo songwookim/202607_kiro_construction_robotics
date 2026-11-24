@@ -42,7 +42,8 @@ def weld_weave_settings_text(conditions):
         f"· actual pitch {actual_pitch:.2f} mm/cycle · {cycles} cycles{crescent_text} · "
         f"axis {conditions.get('weld_weave_axis', 'tool_y')} · "
         f"dwell L/R {float(conditions.get('weld_weave_left_dwell_s', 0.0)):.2f}/"
-        f"{float(conditions.get('weld_weave_right_dwell_s', 0.0)):.2f} s"
+        f"{float(conditions.get('weld_weave_right_dwell_s', 0.0)):.2f} s · "
+        f"first side {conditions.get('weld_weave_start_side', 'left')}"
     )
 
 
@@ -408,6 +409,7 @@ def read_last_execution_settings(path):
         ("weld_weave_pitch_mm", float),
         ("weld_weave_left_dwell_s", float),
         ("weld_weave_right_dwell_s", float),
+        ("weld_weave_start_side", str),
         ("weld_weave_cycles", lambda value: int(float(value))),
         ("weld_weave_samples_per_cycle", lambda value: int(float(value))),
         ("weld_weave_axis", str),
@@ -557,6 +559,9 @@ def analyze_saved_weld_log(path):
                       for axis in "xyz"]
             if all(value is not None for value in values):
                 conditions[target] = tuple(values)
+        vector = [_number(conditions.get(f"{prefix}.weld_weave_transverse_vector[{i}]")) for i in range(3)]
+        if all(value is not None for value in vector):
+            conditions["weld_weave_transverse_vector"] = tuple(vector)
         waypoints = {}
         expression = re.compile(rf"{re.escape(prefix)}\.waypoints\[(\d+)\]\.position_m\.([xyz])")
         for key, value in conditions.items():

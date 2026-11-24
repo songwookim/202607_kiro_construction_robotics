@@ -10,21 +10,21 @@ joint_state:
   - right_manipulator_joint6
   positions_rad:
   - 5.333218160194819
-  - 1.1622829289871235
+  - 1.2247657162085206
   - 1.0214186354339185
   - 5.802345640099647
-  - 0.6005606296711682
+  - -5.682624677508418
   - -0.6592387471576463
 tcp_pose_world:
   position_m:
-    x: 0.5816127700025033
-    y: -1.777449939923123
-    z: 0.925225168433781
+    x: 0.5531350900864407
+    y: -1.7970879729179527
+    z: 0.714611275189001
   orientation_xyzw:
-    x: 0.7264418137154868
-    y: -0.6869164460271749
-    z: -0.019310185323665567
-    w: -0.00742995329164426
+    x: 0.7255482128512917
+    y: -0.6862250192160918
+    z: -0.04995365544976363
+    w: -0.013403213695938773
 capture_provenance:
   capture_source: measured_joint_fk
   tcp_source: hand-edited TCP (z -4 mm), joints from MoveIt IK 2026-10-15
@@ -34,3 +34,15 @@ capture_provenance:
   tf_fresh: false
   tf_fk_position_error_mm: 0.0034353212832813475
   tf_fk_orientation_error_deg: 3.818191820832845e-06
+  j2_offset_correction:
+    time: '2026-11-24T14:52:01+09:00'
+    j2_added_deg: 3.58
+    recorded_positions_rad:
+    - 5.333218160194819
+    - 1.1622829289871235
+    - 1.0214186354339185
+    - 5.802345640099647
+    - -5.682624677508418
+    - -0.6592387471576463
+    note: 'right arm J2 reads ~+3.58 deg since 11-24 ~12:00; same physical pose (operator:
+      re-correct the cleaner)'

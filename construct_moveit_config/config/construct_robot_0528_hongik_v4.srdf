@@ -3,9 +3,8 @@
     This is a format for representing semantic information about the robot structure.
     A URDF file must exist for this robot as well, where the joints and the links that are referenced are defined
 -->
-<!-- Hongik v4 / v2 r4 variant (robot_model:=hongik_v4). Groups and end
-     effectors follow construct_robot_0528.srdf; keep them in sync. The
-     collision matrix below is regenerated for this model (no right_D435_link). -->
+<!-- Hongik v4 (robot_model:=hongik_v4): the active robot model.
+     Groups, end effectors and the collision matrix below belong to this model. -->
 <robot name="construct_robot_0528">
     <!--GROUPS: Representation of a set of joints and links. This can be useful for specifying DOF to plan for, defining arms, end effectors, etc-->
     <!--LINKS: When a link is specified, the parent joint of that link (if it exists) is automatically included-->
@@ -103,6 +102,9 @@
     <disable_collisions link1="hongik_eoat_base_link" link2="right_manipulator_link3" reason="Never"/>
     <disable_collisions link1="hongik_eoat_base_link" link2="right_manipulator_link5" reason="Never"/>
     <disable_collisions link1="hongik_eoat_base_link" link2="right_manipulator_link6" reason="Adjacent"/>
+    <!-- torch cable: checked against link4 / link5 / everything else (it hits link4 on site) -->
+    <disable_collisions link1="hongik_eoat_base_link" link2="hongik_torch_cable" reason="Adjacent"/>
+    <disable_collisions link1="hongik_torch_cable" link2="right_manipulator_link6" reason="Never"/>
     <disable_collisions link1="left_D435_link" link2="left_manipulator_link3" reason="Never"/>
     <disable_collisions link1="left_D435_link" link2="left_manipulator_link5" reason="Never"/>
     <disable_collisions link1="left_D435_link" link2="left_manipulator_link6" reason="Never"/>

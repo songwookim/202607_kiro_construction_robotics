@@ -1,0 +1,66 @@
+--- lab_hbeam_touch.py
++++ lab_hbeam_touch.py
+@@ -207,8 +207,16 @@
+     if ((N @ a) >= 0.0).any():
+         raise ValueError("the wire leans into a face of the corner (its side, not its end, meets the face): no seat of the wire end there")
+     A = N if bounds is None else np.vstack([N, np.asarray(bounds, dtype=float).reshape(-1, 3)])
+-    d = float(radius_m) * np.sqrt(1.0 - (A @ a) ** 2)
++    d = float(radius_m) * np.sqrt(np.maximum(0.0, 1.0 - (A @ a) ** 2))
+     return v + np.linalg.solve(A @ A.T, d) @ A
++
++
++def newest_touch_result(path):
++    from .lab_hbeam_arrive import newest_record
++
++    return newest_record(path, "LAB_HBEAM_RESULT.json",
++                         lambda d: not d.get("dry_run") and bool(d.get("end_estimate") or d.get("touch_candidate")),
++                         "finished lab_hbeam run with ends for touch")
+ 
+ 
+ def scan_points(result_path, feature: str) -> dict:
+@@ -217,16 +225,25 @@
+         raise ValueError(f"feature must be one of {list(FEATURES)}")
+     rp = Path(result_path).expanduser().resolve()
+     res = json.loads(rp.read_text(encoding="utf-8"))
+-    ep = (res.get("end_estimate") or {}).get("path")
++    reference = res.get("end_estimate") or res.get("touch_candidate") or {}
++    ep = reference.get("path")
+     if not ep:
+         raise ValueError(f"{rp}: not a lab_hbeam run result with an end estimate")
+     est = json.loads(Path(ep).read_text(encoding="utf-8"))
++    shift = None
+     if est.get("status") != "ENDS_ESTIMATED":
+-        raise ValueError(f"{ep}: the ends are not estimated (status {est.get('status')})")
++        if (est.get("status") != "SENSING_INCOMPLETE" or est.get("touch_ready") is not True
++                or not res.get("touch_candidate") or _sha(ep) != reference.get("sha256")):
++            raise ValueError(f"{ep}: the ends are not estimated for touch (status {est.get('status')})")
++        shift = np.asarray(est["touch_candidate"]["translation_m"], dtype=float).reshape(3)
++        if not np.isfinite(shift).all():
++            raise ValueError(f"{ep}: invalid touch candidate translation")
+     mp = Path(ep).with_name("measured_joint.json")
+     mj = json.loads(mp.read_text(encoding="utf-8"))
+     sec = mj["sections"]
+     pts = np.array([sec[0][feature + "_m"], sec[-1][feature + "_m"]], dtype=float)
++    if shift is not None:
++        pts += shift
+     u = _unit(pts[1] - pts[0])
+     n = np.asarray(mj["centerline"]["n"], dtype=float)
+     n = _unit(n - (n @ u) * u)
+@@ -247,6 +264,7 @@
+                 frame=str(est["frame"]), points_m=pts, ends=("S", "E"), axes=dict(along=u, normal=n, across=np.cross(n, u)),
+                 wire_tip_tcp_m=np.asarray(wire["tip_tcp_mm"], dtype=float) * 1e-3, wire_mm=float(wire["length_mm"]),
+                 tcp_frame=str((ps[0].get("tcp_frame") if ps else "") or wire.get("tcp_frame") or ""),
++                touch_candidate=dict(est["touch_candidate"], **reference) if shift is not None else None,
+                 attitudes=[np.asarray(p_[k + "_tcp_pose_base_mm"], dtype=float)[:3, :3] for p_ in ps[:1] for k in ("start", "goal")])
+ 
+ 
+@@ -442,7 +460,8 @@
+     return dict(schema=SCHEMA, time=_dt.datetime.now().isoformat(timespec="seconds"), joint=sc["joint"], frame=sc["frame"],
+                 feature=feature, wire_mm=sc["wire_mm"], tcp_frame=sc["tcp_frame"], C_base_m=C.tolist(), fit=rec, points=pts,
+                 joint_axes_base={k: v.tolist() for k, v in ax.items()},
+-                reference_scan=dict(result=sc["result"], measured_joint=sc["measured_joint"]), scan_view=scan_view(sc["result"]["path"]),
++                reference_scan=dict(result=sc["result"], measured_joint=sc["measured_joint"], touch_candidate=sc["touch_candidate"]),
++                scan_view=scan_view(sc["result"]["path"]),
+                 robot_model_sha256=sc.get("robot_model_sha256"),
+                 scan_design=sc["design"], arrival_programme=sc["programme"],
+                 records=dict(tp["file"], robot_description_sha256=tp["robot_description_sha256"]),

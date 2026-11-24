@@ -1,0 +1,214 @@
+# Local planning resolution 1 mm (base 2 mm); joint-jump and collision limits unchanged.
+# Base SHA256 2b4cc352c5aa579f1c76b6f2c04480fa2f58263c532e2fe5dc29e222cfc6bfb9
+/**:
+  ros__parameters:
+    platform: hongik_kiro
+    pose_source: ros_tf
+    motion_backend: moveit_jtc
+    use_sim_time: false
+    execution:
+      unattended: true
+      source: 'user decision D3 2026-11-04: on KIRO the PrecisionSensing goal runs
+        without an operator (no RUN, confirm none); a motion is stopped by KIRO''s
+        own safety layer, the stop request topic /hongik_fine_sensing/estop_request
+        and the action cancel'
+    base_frame: robot_base_link
+    flange_frame: hongik_flange
+    eoat_frame: hongik_eoat_base_link
+    laser_frame: hongik_laser_link
+    tool_frame: profiler_optical_frame
+    optical_transform_source: calibration_record
+    torch_frame: hongik_weld_link
+    world_frame: World
+    gravity:
+      frame: World
+      axis:
+      - 0.0
+      - 0.0
+      - -1.0
+    joint_names: []
+    progression_sign: 1
+    kiro:
+      tcp_frame: right_manipulator_ee_point
+      flange_frame: hongik_flange
+      tool_links:
+      - hongik_eoat_base_link
+      arm_links:
+      - right_manipulator_link4
+      - right_manipulator_link5
+      - right_manipulator_link6
+      source: KIRO v4 robot description (config/kiro/robot/urdf_0528/construct_robot_0528_hongik_v4_split.urdf
+        = KIRO's v4 + the wire link)
+    moveit_jtc:
+      move_group_name: right_manipulator
+      fk_service: /compute_fk
+      jtc_action: /right_manipulator_controller/follow_joint_trajectory
+      controller_name: right_manipulator_controller
+      controller_state_topic: /right_manipulator_controller/controller_state
+      robot_status_topic: ''
+      controller_status_interpreter: ''
+      controller_manager: /controller_manager
+      joint_states_topic: /joint_states
+      trajectory_execution_event_topic: /trajectory_execution_event
+      robot_description_topic: /robot_description
+      cartesian_step_m: 0.001
+      max_joint_step_rad: 0.05
+      avoid_collisions: true
+      rotation_radius_m: 0.2
+      path_check_tol_m: 0.0005
+      path_on_moveit_tol_rad: 0.02
+      goal_pose_tol_m: 0.001
+      goal_pose_tol_deg: 0.2
+      prepared_start_tol_mm: 0.1
+      prepared_start_tol_deg: 0.05
+      hand_guiding: false
+      limits:
+        max_tcp_speed_mps: 0.05
+        max_tcp_accel_mps2: 0.2
+        max_joint_velocity_rad_s: 0.5
+        max_joint_accel_rad_s2: 1.0
+      tracking_error_max_rad: 0.02
+      stop_decel_tcp_mps2: 0.2
+      stop_decel_joint_rad_s2: 2.0
+      joint_states_timeout_s: 0.5
+      weld_phase_data_time:
+        topic: null
+        max_interval_s: null
+        source: ''
+      execution_profile: equipment
+      feedback_measurement_clock:
+        clock: publisher_header_host_system_epoch
+        receive: subscription_callback_monotonic
+        source: 'KIRO real robot on one PC with us (memory 2026-10-10: our algorithm
+          and sensor are built on the KIRO PC): /joint_states and controller_state
+          stamped by the controller_manager on the same host''s system clock (use_sim_time
+          false) - to be confirmed by KIRO [T1]'
+      goal_time_margin_s: 5.0
+      tf_timeout_s: 0.5
+      history_s: 600.0
+      hardware_mode_check: false
+      controller_switch_off_on_estop: false
+      estop:
+        request_topic: /hongik_fine_sensing/estop_request
+        request_type: bool
+    scan_defaults:
+      standoff_m: 0.32
+      speed_mps: 0.03
+      accel_mps2: 0.2
+      profile_fps: 150.0
+      lead_in_m: 0.04
+      lead_out_m: 0.04
+      pitch_deg: -5.0
+      incidence_tilt_deg: 0.0
+      bidirectional: false
+      table_z_m: null
+      specimen_top_z_m: null
+      gravity_axis_base: null
+      vertical_direction: down
+      reference_point: optical
+      direction_tol_deg: 20.0
+      check_torch_tip: true
+    weld_torch:
+      tcp_frame: right_manipulator_ee_point
+      tip_in_tcp:
+        axes:
+          x:
+          - 1.0
+          - 0.0
+          - 0.0
+          y:
+          - 0.0
+          - 1.0
+          - 0.0
+          z:
+          - 0.0
+          - 0.0
+          - 1.0
+        source: 'the v4 TCP frame (right_manipulator_ee_point): +z = the nozzle /
+          wire axis toward the work (r4 README); the wire tip = TCP + 20 mm along
+          +z (the physical-wire family''s current_wire_reference, R74)'
+        status: axes of the v4 TCP; the stick-out is the process input
+      flange_frame: hongik_flange
+      flange_from_tcp:
+        xyz_m:
+        - -0.0004517690127838203
+        - 0.23785689726220477
+        - 0.2971721291851659
+        quat_xyzw:
+        - 0.1830122392526195
+        - 0.18301241159209455
+        - 0.683012844599671
+        - -0.6830127609341229
+        source: KIRO's construct_robot_0528_hongik_v4.urdf (sha256 030ca514e7cb0846ae261d2c6b285ebd136326446882e5dbe3a71e01c9fb6ccc;
+          KIRO reply on 353eaac, 2026-11-05) = config/kiro/robot/urdf_0528/construct_robot_0528_hongik_v4_split.urdf
+          (additions only, REPORT_v4_split.json)
+        status: KIRO v4 model (pure URDF kinematics); the actual mount / TCP calibration
+          on KIRO's robot is a site check (KIRO corrects with its own calibration)
+          [T8]
+      on_this_arm: true
+      source: our 1st-bracket torch on KIRO's arm as KIRO's v4 model defines it (torch
+        turned 180 deg, TCP = right_manipulator_ee_point)
+      status: KIRO v4; site TCP calibration check [T8]
+    specimen:
+      source: job_file
+    judgement:
+      k: 3.0
+    safety:
+      clearance_m: 0.02
+      approach_plane_m: 0.05
+      approach_plane_source: 'user 2026-11-05: approach clearance plane 50 mm above
+        the target TCP'
+      tool_body_mesh: package://construct_description/meshes_0528/hongik_eoat_base_link_collision.stl
+      tool_body_boxes:
+      - - 0.165
+        - -0.016
+        - -0.006
+        - 0.2
+        - 0.016
+        - 0.054
+      - - 0.03
+        - -0.037
+        - 0.005
+        - 0.201
+        - 0.037
+        - 0.152
+      kill_switch: false
+    auto_teach:
+      guard:
+        first_frame_timeout_s: 2.0
+    sensor:
+      ip: 192.168.3.15
+      port: 1096
+      frame_id: profiler_optical_frame
+      init_params:
+        DataMode: 4
+        TransferAllPos_MM: 1
+        EthernetPackNr: 1
+        EthernetSendNoWait: 1
+        TriggerMode: -1
+        AutoTriggerFPS: 150.0
+        AutoTriggerError: 0
+        ExposureMode: 0
+        ShutterTime: 100
+        GainVal: 250
+        AutoShutterMin: 5
+        AutoShutterMax: 100
+        ROI_X_PIX: 0
+        ROI_Y_PIX: 0
+        ROI_DX_PIX: 1408
+        ROI_DY_PIX: 1080
+        LaserMode: 1
+        LaserSelect: 0
+        TriggerDelayNs: 0
+      points_expected: 1408
+      z_valid_mm:
+      - 233.1
+      - 544.0
+      ghost_burst_frames: 2
+      quickack: false
+      data_wait_ms: 1000
+    time_model:
+      mode: warmup_fixed
+      fps_nominal: 150.0
+      min_span_s: 25.0
+      min_frames: 2500

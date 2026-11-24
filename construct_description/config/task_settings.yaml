@@ -1,8 +1,8 @@
 format_version: 1
 welding_position: 1G
 values:
-  teaching_pose_name: "2 \xB7 Weld wait pose"
-  velocity_percent: 29.136842105263156
+  teaching_pose_name: "6 \xB7 Reference TCP 2 / Weld goal"
+  velocity_percent: 40.6
   speed_mode: scale
   tcp_speed_mm_s: 10.0
   interpolation_step_mm: 5.0
@@ -12,10 +12,12 @@ values:
   weave_left_dwell_s: 0.2
   weave_right_dwell_s: 0.2
   weave_axis: world_y
+  weave_start_side: left
   weld_weave_reference: touch_pair
   weave_base: linear
   weave_pattern: sine
-  weld_weave_enabled: true
+  weld_weave_enabled: false
+  weld_3g_enabled: false
   work_cycle_repeats: 4
   corner_touch_target: start_floor
   corner_touch_count: 10
@@ -37,12 +39,13 @@ values:
   weld_lead_in_mm: 0.0
   weld_lead_out_mm: 0.0
   weld_arc_off_delay_ms: 0.0
+  weld_arc_on_delay_s: 0.0
   weld_tcp_speed_mm_s: 5.0
-  four_pass_folder: /home/irs/ros2_ws/weld_feedback/scan_four_pass_20261019-135249_scan
-  selected_pass_number: 4
+  four_pass_folder: /home/irs/ros2_ws/weld_feedback/scan_four_pass_20261106-152851_scan
+  selected_pass_number: 1
   auto_seam_move_to_end_pose: false
-  weld_current_raw: 220
-  weld_voltage_raw: 260
+  weld_current_raw: 190
+  weld_voltage_raw: 245
   weld_material: FE-SOLID
   weld_diameter_mm: 1.2
   weld_mode: LSM
@@ -50,17 +53,17 @@ values:
   weld_synergic: false
   weld_correction: 0.0
   weld_hot_start_enabled: false
-  weld_hot_start_percent: 5.0
-  weld_hot_start_hold_adjustment: -1
+  weld_hot_start_percent: 20.0
+  weld_hot_start_hold_adjustment: 0
   weld_custom_hot_start_enabled: true
-  weld_custom_hot_start_hold_s: 0.75
+  weld_custom_hot_start_hold_s: 0.15
   weld_custom_hot_start_percent: 20.0
   weld_expect_native_crater: true
   weld_crater_panel_current_ref_a: 60.0
   weld_crater_panel_voltage_ref_v: 25.0
   weld_crater_panel_time_ref_s: 1.0
   weld_software_crater_enabled: true
-  weld_software_crater_ratio_percent: 30.0
-  weld_software_crater_voltage_v: 26.0
-  weld_software_crater_hold_s: 1.25
+  weld_software_crater_ratio_percent: 35.0
+  weld_software_crater_voltage_v: 24.5
+  weld_software_crater_hold_s: 0.6
   weld_wire_consumable_alpha_mm: 0.0

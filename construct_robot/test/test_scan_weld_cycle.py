@@ -111,7 +111,7 @@ def test_initial_scan_only_version_retains_four_welds_three_cleans_and_validatio
 def test_capping_preset_reaches_plan_and_fresh_scan_execution(rescans, tmp_path):
     rows = cycle(rescan_after_passes=rescans)
     p4 = next(row for row in rows if row.get("scan_cycle_pass") == 4 and row["type"] == "scan_weld_pass")
-    assert p4["scenario"].weave_amplitude_mm == 4.0
+    assert p4["scenario"].weave_amplitude_mm == 5.5
     assert p4["scenario"].weave_pitch_mm == 4.0
     assert p4["scenario"].weave_left_dwell_s == p4["scenario"].weave_right_dwell_s == 0.2
     for sensed in (None, inspection(tmp_path)):
@@ -133,29 +133,6 @@ def test_initial_scan_only_execution_still_finishes_four_fake_arc_sessions(tmp_p
     assert host._sequence_finished.call_args.args[0] is True
     assert all(c.args[0]["type"] != "hongik_post_weld_scan" for c in host._run_sequence_step.call_args_list)
     assert sum(c.args[0] == "completed (fake ARC)" for c in host._finish_weld_feedback_record.call_args_list) == 4
-
-
-def test_hongik_execute_sends_only_action_inputs_and_plan_never_submits_a_scan(tmp_path):
-    from construct_robot.gui.weld_action_gui import WeldActionGui
-    sensed = inspection(tmp_path)
-    submitted = []
-    def scan(*, a, b, frame, action_name, status_service, log_topic, on_progress,
-             on_result, on_error, on_finished, cancel_requested):
-        submitted.append((a, b, frame))
-        assert not cancel_requested()
-        return sensed
-    panel = SimpleNamespace(busy=False, direct=None, bridge=SimpleNamespace(busy=False, scan=scan),
-                            _set_busy=Mock(), show_result=Mock())
-    host = SimpleNamespace(precision_sensing_test_panel=panel, sequence_stop_requested=False,
-                           node=SimpleNamespace(scanner_live=SimpleNamespace(active=False)),
-                           log=Mock(), post=lambda f, *args: f(*args))
-    rows = cycle(rescan_after_passes=False)
-    rows[0]["scan"].update(source="hongik", plate_normal_world=[0, 0, 1])
-    WeldActionGui._prepare_scan_weld_cycle(host, rows, False)
-    assert not submitted
-    expanded = WeldActionGui._prepare_scan_weld_cycle(host, rows, True)
-    assert len(submitted) == 1
-    assert len([r for r in expanded if r.get("weld_scenario_stage") == "weld_motion"]) == 4
 
 
 def test_expansion_is_serial_between_passes_and_preserves_weld_groups():
@@ -285,10 +262,10 @@ def test_second_pass_failure_restores_second_pass_recipe(tmp_path):
     assert host._software_crater_restore.call_args.args[0]["current_a"] == 230
 
 
-@pytest.mark.parametrize("scan_source", ["hongik", "local_1g"])
 @pytest.mark.parametrize("rescans", [True, False])
 @pytest.mark.parametrize("traverse", [True, False])
-def test_gui_build_snapshots_each_current_pass_without_motion_or_arc(scan_source, rescans, traverse, tmp_path):
+def test_gui_build_snapshots_each_current_pass_without_motion_or_arc(rescans, traverse, tmp_path):
+    scan_source = "local_1g"
     from construct_robot.gui.weld_action_gui import WeldActionGui
     from construct_robot.application.weld_sequence_builder import cleaner_cut_only_tokens, build_cleaner_sequence_steps
     from construct_robot.io.teaching_yaml import teaching_config_dir, load_cleaner_order, load_initial_state_yaml
@@ -311,18 +288,13 @@ def test_gui_build_snapshots_each_current_pass_without_motion_or_arc(scan_source
         item.get = lambda: item.value
         item.set = lambda new: setattr(item, "value", new)
         return item
-    panel = SimpleNamespace(busy=False, bridge=SimpleNamespace(busy=False), direct=None,
-        a=[var(0), var(0), var(0)], b=[var(200), var(0), var(0)], frame=var("World"),
-        action=var("precision"), status_service=var("status"), log_topic=var("log"),
-        post_weld_orientation=var("Sensing pass"), post_weld_speed=var("0"), post_weld_confirm=var("each"),
-        post_weld_action=var("post"), post_weld_direction=var("Auto"))
-    if scan_source == "local_1g":
-        paths = [tmp_path / "c.yaml", tmp_path / "d.yaml"]
-        for path in paths:
-            path.write_text("local scan teaching")
-        cfg = dict(source="local_1g", start_path=str(paths[0]), end_path=str(paths[1]),
-                   relative="measured_layout", apply_correction=True, plate_normal_world=(0, 0, 1))
-        panel.local_cycle_scan_config = lambda: (cfg, cfg)
+    panel = SimpleNamespace(busy=False, estimating=False, direct=None)
+    paths = [tmp_path / "c.yaml", tmp_path / "d.yaml"]
+    for path in paths:
+        path.write_text("local scan teaching")
+    cfg = dict(source="local_1g", start_path=str(paths[0]), end_path=str(paths[1]),
+               relative="design_layout", apply_correction=False, plate_normal_world=(0, 0, 1))
+    panel.local_cycle_scan_config = lambda: (cfg, cfg)
     folder = teaching_config_dir() / "torch_cleaner_teaching"
     def build_cleaner(cut_only=False):
         tokens = load_cleaner_order(folder)
@@ -336,8 +308,6 @@ def test_gui_build_snapshots_each_current_pass_without_motion_or_arc(scan_source
         return replace(inp, endpoints=replace(inp.endpoints, start=kwargs["teaching_poses"]["weld_start"][3],
                                                goal=kwargs["teaching_poses"]["weld_end"][3])), MOTION
     host = SimpleNamespace(sequence_running=False, precision_sensing_test_panel=panel,
-        SCAN_CYCLE_SOURCE="local_1g" if scan_source == "hongik" else "hongik",
-        hongik_cycle_scan_enabled=var(scan_source == "hongik"),
         scan_cycle_traverse_enabled=var(traverse),
         four_pass_references=refs, four_pass_corrected=corrected, error=Mock(), log=Mock(),
         _validate_four_pass_source_hashes=Mock(), build_sensed_weld_sequence=snapshot,
@@ -359,9 +329,8 @@ def test_gui_build_snapshots_each_current_pass_without_motion_or_arc(scan_source
                 if row.get("weld_scenario_stage") == "start_contact"]
     assert [bool(row.get("start_touch_probe")) for row in contacts] == [traverse] * 4
     assert [row["touch_guard"] for row in contacts] == [traverse] * 4
-    if scan_source == "local_1g":
-        assert host.sequence_steps[0]["scan"]["apply_correction"] is True
-        assert host.sequence_steps[0]["scan"]["relative"] == "measured_layout"
+    assert host.sequence_steps[0]["scan"]["apply_correction"] is False
+    assert host.sequence_steps[0]["scan"]["relative"] == "design_layout"
     for k in (1, 2, 3):
         cleaner_rows = [r for r in host.sequence_steps if r.get("scan_cycle_phase") == "clean" and r["scan_cycle_pass"] == k]
         labels = [r["pose_label"] for r in cleaner_rows if r["type"] == "named_pose"]

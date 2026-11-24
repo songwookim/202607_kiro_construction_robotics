@@ -1,0 +1,26 @@
+schema: fill_aim_reference_3g_v1
+enabled: true
+id: P2_IJ_20261113_1954
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-193700_scan
+baseline_method: bevel_bead_toe
+residual_inward_bevel_normal_mm:
+  start:
+  - 0.11989405591881783
+  - 1.47130864364599
+  - -3.144762204269386
+  goal:
+  - -0.47027214428258907
+  - 1.4266707578896267
+  - -0.191123684834526
+note: P2 I/J empirical target correction, fitted AFTER persistent P2 World Z +7.9
+  mm and existing common adjustments/inset; do not add 7.9 again. Local residual follows
+  new scan frame. Not a new hand-eye calibration.
+evidence:
+  I:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/tools/p2_ij_reference_20261113_1954/I.yaml
+    sha256: 056197ea5d813acb82ef62a7f1c0942ef522b22d20f47c4938e8ba3734088109
+    joint_state_timestamp: 1794567214.7972023
+  J:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/tools/p2_ij_reference_20261113_1954/J.yaml
+    sha256: bd55a66b98fd1931fcb9c6bb1cdb937aa0ad132b1990c19c9cb2e9de231a2509
+    joint_state_timestamp: 1794567274.8851328

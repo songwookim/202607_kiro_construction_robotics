@@ -3,8 +3,10 @@
 # Operator 2026-10-15: P2 (lateral, along, up) = (2, 0, 5) mm from the pass-1 root wire tip.
 # With P2 as position anchor, its measured wire tip defines the root; other old reference XYZ are ignored.
 # P3 / P4 retain their existing design positions.
+# Operator 2026-11-06: P2 aims at the 90 deg wall like a fillet: lateral +5 mm toward the wall (gap ~6 mm), up +5 mm
+# (3..7). Previous (2, 0, 5): history/pass_design_layout_before_P2wall_20261106.yaml.
 format_version: 1
 passes_mm:
-  2: [0.0, 2.0, 5.0]
+  2: [0.0, 5.0, 5.0]
   3: [0.0, -4.0, 6.5]
   4: [0.0, 0.0, 10.0]

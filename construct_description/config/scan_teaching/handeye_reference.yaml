@@ -1,0 +1,31 @@
+tip_model_m:
+- 0.0072324865668785725
+- -0.02275275936569443
+- 0.029110558921504232
+attitude_xyzw:
+- 0.70075941693313
+- -0.6784070372289541
+- 0.14730666714374707
+- 0.16431943656419473
+note: the 1G hand-eye translation was fitted along + lateral to the 2026-11-06 13:08
+  I/J root truths and in height to the automatic pass-1 start touches (13:24 / 13:29),
+  in this torch attitude with this wire-tip model
+truth_joints_rad:
+  I_weld_start:
+  - 5.029448428170765
+  - 1.2167049582609966
+  - 1.6681243451509868
+  - 3.532666674391351
+  - 0.7265867115178742
+  - 1.4160541506041695
+  J_weld_end:
+  - 5.105068887323565
+  - 1.1860025724759637
+  - 1.9071406561406175
+  - 3.543123576411547
+  - 0.9232551659077732
+  - 1.5109596244746692
+scans:
+- /home/irs/ros2_ws/scan_data/kiro_scan/20261106-130616_scan
+- /home/irs/ros2_ws/scan_data/kiro_scan/20261106-104804_scan
+updated: 20261106-134142

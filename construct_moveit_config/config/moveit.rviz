@@ -135,11 +135,6 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          right_D435_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
           right_manipulator_base_link:
             Alpha: 1
             Show Axes: false
@@ -209,106 +204,6 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          weld_point1_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_10:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_2_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_3:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_4:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_5:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_6:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_7:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_8_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_8_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_9_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_9_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_10:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_3:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_4:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_5:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_6:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_7:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_8_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_8_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_9_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_9_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
           zed2i_link:
             Alpha: 1
             Show Axes: false
@@ -365,6 +260,11 @@ Visualization Manager:
           Expand Link Details: false
           Expand Tree: false
           Link Tree Style: Links in Alphabetic Order
+          hongik_welding_wire_link:
+            Alpha: 1
+            Show Axes: false
+            Show Trail: false
+            Value: false
           World:
             Alpha: 1
             Show Axes: false
@@ -433,11 +333,6 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          right_D435_link:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-            Value: true
           right_manipulator_base_link:
             Alpha: 1
             Show Axes: false
@@ -507,106 +402,6 @@ Visualization Manager:
             Show Axes: false
             Show Trail: false
             Value: true
-          weld_point1_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_10:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_2_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_3:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_4:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_5:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_6:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_7:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_8_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_8_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_9_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point1_9_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_10:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_3:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_4:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_5:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_6:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_7:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_8_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_8_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_9_1:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
-          weld_point2_9_2:
-            Alpha: 1
-            Show Axes: false
-            Show Trail: false
           zed2i_link:
             Alpha: 1
             Show Axes: false
@@ -681,6 +476,18 @@ Visualization Manager:
         Value: /hongik_test/path_markers
       Namespaces:
         hongik_test: true
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Enabled: true
+      Name: Welding Wire (stick-out)
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /wire_tip_markers
+      Namespaces:
+        right_welding_wire: true
       Value: true
     - Class: rviz_default_plugins/TF
       Enabled: true

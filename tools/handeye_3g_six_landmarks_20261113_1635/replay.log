@@ -1,0 +1,82 @@
+{
+  "initial_before": {
+    "rms_3d_mm": 4.023751829240324,
+    "max_3d_mm": 4.954551360653859,
+    "max_abs_xyz_mm": [
+      1.1360475262468632,
+      1.084138720770067,
+      4.818059386828111
+    ]
+  },
+  "initial_translation_only": {
+    "rms_3d_mm": 0.9773653312035068,
+    "max_3d_mm": 1.1573832653777616,
+    "max_abs_xyz_mm": [
+      0.8990765982186538,
+      0.5065585690882113,
+      1.0168552148868324
+    ]
+  },
+  "additional_world_translation_mm": [
+    -0.5089721013386006,
+    -0.7260372138888638,
+    -3.8012041719412784
+  ]
+}
+recording re-based to the calib /home/irs/ros2_ws/src/construct_robot_ros2/tools/handeye_3g_six_landmarks_20261113_1635/eoat_kiro_handeye_3g_candidate.yaml
+KIRO estimate: 2048691 points, 2594 profiles - specimen 10T bevel 30 deg gap 5.0 length 200 mm (/home/irs/ros2_ws/src/hongik_kiro_delivery_2026-10-14_ec00145/bundle_2026-10-14_kiro-1g-next_ec00145/hongik_fine_sensing_ec00145/hongik_fine_sensing/scan_l0/scan_l0/jobs/groove_10T_1G.yaml) - fitting the groove...
+bevel plate outer edge: not in view (a covered opening cannot be located from this scan pose)
+specimen model: opening 10.87 mm (root gap 5.10) from [1332, 1428] edge profiles (rms 0.08 / 0.08 mm, 100 % of the seam), bevel side right (groove wall), seam 1.62 deg off the scan line
+groove interior check: model - interior root corner (along, across, normal) S [-0.17, 0.11, -0.15] E [0.17, 0.07, 0.3] mm
+specimen: the 200 mm groove (scanned root line 198.9 mm)
+groove: 1332 sections, bevel side right, scan line 1.6 deg off the seam
+root line straightness: 0.24 mm off a straight line (lateral 0.24, height 0.00)
+  weld_length_mm: 198.89 (design 200.0 +/- 1.0) OUT OF TOLERANCE
+  root_gap_mm: 5.10 (design 5.0 +/- 0.5) OK
+  groove_depth_mm: 10.00 (design 10.0 +/- 0.5) OK
+  bevel_angle_deg: 30.00 (design 30.0 +/- 2.0) OK
+seam length 198.89 mm scanned -> 200.00 mm (each end +0.55 mm along the seam)
+{
+  "candidate_xyz_m": [
+    0.034265,
+    0.005061,
+    -0.106228
+  ],
+  "additional_world_translation_mm": [
+    -0.5089721013386006,
+    -0.7260372138888638,
+    -3.8012041719412784
+  ],
+  "before": {
+    "rms_3d_mm": 4.023751829240324,
+    "max_3d_mm": 4.954551360653859,
+    "max_abs_xyz_mm": [
+      1.1360475262468632,
+      1.084138720770067,
+      4.818059386828111
+    ]
+  },
+  "after": {
+    "rms_3d_mm": 0.9773757396428202,
+    "max_3d_mm": 1.1572476668538572,
+    "max_abs_xyz_mm": [
+      0.8989136537357195,
+      0.5062043455923426,
+      1.0171630450617197
+    ]
+  },
+  "after_with_existing_work_insets": {
+    "rms_3d_mm": 0.7315270604323951,
+    "max_3d_mm": 1.3001450240840604,
+    "max_abs_xyz_mm": [
+      0.9389136537357196,
+      0.6362043455923426,
+      0.6356589220081811
+    ]
+  },
+  "scan_teaching_seam_angle_deg": 0.17848159613945808,
+  "duration_s": {
+    "estimate": 16.68640638497891,
+    "targets_and_write": 3.208791881974321
+  }
+}

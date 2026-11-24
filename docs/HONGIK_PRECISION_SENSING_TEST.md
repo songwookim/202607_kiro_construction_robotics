@@ -23,7 +23,7 @@
   마지막 레이저 ON/OFF 명령은 유지하므로 레이저를 끄려면 `Laser OFF`를 누릅니다.
   GUI 종료와 EMERGENCY STOP은 시각화를 정지하고 레이저도 OFF로 설정합니다.
 - `Calib YAML`이 있으면 `hongik_laser_link → hongik_profiler_optical_frame` 정적 TF를 발행합니다.
-  기본 모델 `hongik_v4`에서는 로봇 툴에 붙어 보입니다. `robot_model:=kiro_legacy`이면 RViz Fixed Frame을
+  모델 `hongik_v4`에서 로봇 툴에 붙어 보입니다. 로봇 모델 없이 센서만 보려면 RViz Fixed Frame을
   `hongik_profiler_optical_frame`으로 둡니다. 기본 `moveit.rviz`에 `Hongik Scanner Raw Profile` 표시가 있습니다.
   RViz에서 점을 선택하면 원본 mm 값과 열 번호를 확인할 수 있습니다. raw/유효점이 모두 0이면
   센서가 측정 대상을 보지 못한 상태일 수 있으므로 대상 위치·거리·레이저 신호를 확인합니다.

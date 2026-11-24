@@ -1,0 +1,21 @@
+{
+  "change": "3G completed-motion endpoint: two distinct fresh explicit zero-current samples trigger confirmed ARC OFF without waiting for WCR clearance, crater TX echo or remaining crater HOLD",
+  "freshness_s": 0.25,
+  "gates": [
+    "successful motion complete",
+    "standstill",
+    "existing endpoint error <=2 mm",
+    "explicit clear hardware fault flags",
+    "connected feedback",
+    "no STOP",
+    "confirmed ARC OFF / idle before continuation"
+  ],
+  "scope": "software_crater execution only; no mid-motion success inference; no 1G change",
+  "tests_controller_passed": 48,
+  "hardware_executed": false,
+  "gui_restarted": false,
+  "files_sha256": {
+    "construct_robot/construct_robot/application/weld_execution_controller.py": "cae8dc8a297e4371697cc8b10096a70f78f19e306be2b7f8276d05e348c2568d",
+    "construct_robot/test/test_weld_execution_controller.py": "85d568b0b17a1f2aa6db7b23cd9a2c04208c38859f934b6c8916546af57a8eb1"
+  }
+}

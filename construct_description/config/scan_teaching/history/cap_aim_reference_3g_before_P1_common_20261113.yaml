@@ -1,0 +1,82 @@
+schema: cap_aim_reference_3g_v1
+enabled: true
+id: P3_CENTER_20261113
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-121522_scan
+ends:
+  start:
+    inset_mm: 1.7992510999651603
+    opening_fraction: 0.5
+    above_top_mm: 2.065408749016301
+  goal:
+    inset_mm: 3.4799064890528495
+    opening_fraction: 0.5
+    above_top_mm: -1.4342097181072333
+evidence_directory: /home/irs/ros2_ws/src/construct_robot_ros2/tools/cap_reference_20261113_1228/evidence
+evidence_manifest:
+  I_start.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml
+    sha256: 291c102ebb10018a390caca89ee2b13e8b97ddf58fd69aba4366fdd24f8150b0
+  J_goal.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml
+    sha256: 6360df9945bc956596b0ce7a7aa9427ab96004665e2988dca71dcb75252b18d2
+  estimate.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-121522_scan/hongik_estimate/estimate.json
+    sha256: 84f4ff2b293b463c7b73c45901d94716607c7cbf840b3fe6c8b7abf6227289ab
+  calib_used.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-121522_scan/hongik_estimate/calib_used.json
+    sha256: 8378e4384ee50bb1c34edd7bf43a71deb2f59afccfe0ad03301b9df586619909
+  scan.json:
+    source: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-121522_scan/scan.json
+    sha256: 535934f6c4a13c4870a5506faf3a4f3934e9bc8ff0ce76c85ea4e6aee5d21fa0
+  previous_cap_reference.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml
+    sha256: 74720defa4dce754d3186ba476dc8bbae76da510cbb463cfc46bcb4689004b9b
+  adjustment.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+    sha256: 3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9
+  wire_tip_offset.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml
+    sha256: e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da
+  pass_orientations_3g.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations_3g.yaml
+    sha256: d39da84affed18b6c732d910f25a0011c548e5a050272d3ee222f2d2b30457b8
+  pass_orientations.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations.yaml
+    sha256: 4c635bb1282f7af73ae98d1216f2e689a080525b117ebbdcd5f09ded477747b5
+  cap_posture.yaml:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-222023.yaml
+    sha256: 3885b9e98d1e0f1bdee6ec103bab2cbf352c11ea7104db19e4fa834a09335dd5
+  scan_four_pass.py:
+    source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_robot/construct_robot/application/scan_four_pass.py
+    sha256: ce94ba9ab16e88afb4525ae3258cca4930f165b23481f480f83ccdb88a5de178
+reference_wire_model_m:
+- 0.0072324865668785725
+- -0.02275275936569443
+- 0.029110558921504232
+reference_target_adjustment:
+  file: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+  note: 'hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99,
+    1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13,
+    -1.16] mm'
+  tcp_shift_world_m:
+  - -0.00199
+  - 0.00199
+  - 0.00467
+  start_shift_world_m:
+  - 4.0e-05
+  - 0.00013000000000000002
+  - 0.00091
+  goal_shift_world_m:
+  - -4.0e-05
+  - -0.00013000000000000002
+  - -0.00116
+reference_posture_3g: cap_20261112-222023.yaml
+note: '2026-11-13 operator override: weave centre at 50% of the scanned opening at both ends;
+  taught height and end insets retained. Original fit: operator-designated P3 I/J target positions
+  (I lower START, J upper GOAL). Per-end
+  inset/opening fraction/top offset in each new scan frame, retaining saved cap orientation.
+  Uses current global TCP adjustment exactly once. Teaching contains calibration/contact
+  uncertainty; same-data fit is not independent validation. Reference scan used groove-interior
+  fallback after P2 filling; GUI logged these captures under fill posture slot, but
+  operator explicitly assigned these points to P3. P2 settings and global hand-eye
+  unchanged.'

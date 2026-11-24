@@ -1,0 +1,11 @@
+{
+  "sync": [
+    "P2 moved to the current four_pass_adjustment_3g.yaml: start (+0.00, -0.00, +7.90) mm, goal (+0.00, +0.00, +7.90) mm"
+  ],
+  "start_z_m": 1.0379113896250785,
+  "goal_z_m": 1.234644798985121,
+  "requires_ik": true,
+  "reload_idempotent": true,
+  "robot_commands_sent": false,
+  "runtime_requires_gui_restart": true
+}

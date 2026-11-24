@@ -12,7 +12,7 @@ import pytest
 
 from construct_robot.nodes import scanner_live
 from construct_robot.nodes import precision_sensing_test as module
-from test_precision_sensing_test import bridge, completed, panel_state
+from test_precision_sensing_test import bridge, completed
 
 
 def valid_mask(x, z):
@@ -389,59 +389,6 @@ def test_confirm_move_sends_setbool(monkeypatch):
         call_async=lambda req: requests.append(req) or completed(SimpleNamespace(success=True, message="ok"))))
     assert b.confirm_move("/confirm", False) == (True, "ok")
     assert requests[0].data is False
-
-
-def post_weld_panel(monkeypatch, *, dry_run, live_active=False, connected=True):
-    panel = panel_state()
-    interp = tk.Tcl()
-    panel.host.robot_connected = {"right": connected}
-    panel.host.node.scanner_live = SimpleNamespace(active=live_active)
-    panel.host.node.precision_sensing_test.post_weld_scan = Mock()
-    for field, value in (("post_weld_run", ""), ("post_weld_pass", "1"), ("post_weld_speed", "45"),
-                         ("post_weld_confirm", "each"), ("post_weld_action", "/post"), ("post_weld_status", ""),
-                         ("post_weld_direction", "Auto"), ("post_weld_orientation", "Sensing pass")):
-        setattr(panel, field, tk.StringVar(interp, value))
-    panel.post_weld_dry_run = tk.BooleanVar(interp, dry_run)
-    monkeypatch.setattr("construct_robot.gui.precision_sensing_test_panel.threading.Thread",
-                        lambda target, kwargs, **kw: SimpleNamespace(start=lambda: target(**kwargs)))
-    return panel
-
-
-def test_panel_dry_run_needs_no_robot_but_motion_does(monkeypatch):
-    panel = post_weld_panel(monkeypatch, dry_run=True, connected=False)
-    panel.start_post_weld()
-    sent = panel.bridge.post_weld_scan.call_args.kwargs
-    assert sent["measure_speed_mps"] == pytest.approx(0.045) and sent["dry_run"] is True
-    panel = post_weld_panel(monkeypatch, dry_run=False, connected=False)
-    panel.start_post_weld()
-    panel.bridge.post_weld_scan.assert_not_called()
-    assert "Right robot" in panel.post_weld_status.get()
-
-
-def test_panel_blocks_scans_while_live_view_owns_the_sensor(monkeypatch):
-    panel = post_weld_panel(monkeypatch, dry_run=True, live_active=True)
-    panel.start_post_weld()
-    panel.bridge.post_weld_scan.assert_not_called()
-    assert "live view" in panel.post_weld_status.get()
-    panel.start_scan()
-    panel.bridge.scan.assert_not_called()
-    assert "live view" in panel.show_error.call_args[0][0]
-
-
-@pytest.mark.parametrize("choice,direction", [("Auto", ""), ("S->E", "S->E"), ("E->S", "E->S")])
-def test_panel_forwards_selected_post_weld_direction(monkeypatch, choice, direction):
-    panel = post_weld_panel(monkeypatch, dry_run=True)
-    panel.post_weld_direction.set(choice)
-    panel.start_post_weld()
-    assert panel.bridge.post_weld_scan.call_args.kwargs["direction"] == direction
-    assert panel.bridge.post_weld_scan.call_args.kwargs["tool_orientation"] == "pass"
-
-
-def test_panel_forwards_least_rotation_orientation(monkeypatch):
-    panel = post_weld_panel(monkeypatch, dry_run=True)
-    panel.post_weld_orientation.set("Least rotation")
-    panel.start_post_weld()
-    assert panel.bridge.post_weld_scan.call_args.kwargs["tool_orientation"] == "least_rotation"
 
 
 def test_old_post_weld_message_requires_gui_restart_before_submission(monkeypatch):

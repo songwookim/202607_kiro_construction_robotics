@@ -1,0 +1,224 @@
+{
+  "robot_commands_sent": false,
+  "runtime_restarted": false,
+  "additional_margin_per_end_mm": 0.5,
+  "welds": [
+    {
+      "path": "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_174230_852.log",
+      "sha256": "10a572844100308fda27bb14b94b914d657f3c294b22d17ea86f11893ba6fcb5",
+      "result": "completed",
+      "motion_duration_s": 67.01132554298965,
+      "motion_end_elapsed_s": 103.79293508501723,
+      "crater_command_elapsed_s": 104.38972448499408,
+      "motion_end_to_crater_command_s": 0.5967893999768421,
+      "crater": {
+        "enabled": "True",
+        "main_current_a": "180",
+        "main_voltage_v": "24.5",
+        "target_current_a": "63",
+        "target_voltage_v": "24.5",
+        "ratio_percent": "35.0",
+        "requested_hold_s": "0.6",
+        "status": "NOT_OBSERVED",
+        "endpoint_error_mm": "0.06851083612817929",
+        "command_elapsed_s": "104.38972448499408",
+        "tx_status": "SENT",
+        "tx_elapsed_s": "104.3899404979893",
+        "rx_echo.current_a": "63",
+        "rx_echo.voltage_v": "24.5",
+        "feedback_confirmed": "True",
+        "hold_start_elapsed_s": "105.09002881299239",
+        "hold_end_elapsed_s": "105.69086831901222",
+        "actual_hold_s": "0.6008395060198382",
+        "main_restored": "True"
+      },
+      "first_zero_current_after_motion": {
+        "elapsed_s": "106.075",
+        "raw0": "0x28",
+        "state": "idle",
+        "arc": "0",
+        "gas": "1",
+        "fwd": "0",
+        "wcr": "1",
+        "current_a": "0",
+        "voltage_v": "60.4",
+        "wire_feed_m_min": "2.2",
+        "set_current_a": "63",
+        "set_voltage_v": "24.5",
+        "error": "0",
+        "db": "0",
+        "collision": "0"
+      },
+      "first_WCR_off_zero_current_after_motion": {
+        "elapsed_s": "106.528",
+        "raw0": "0x08",
+        "state": "idle",
+        "arc": "0",
+        "gas": "1",
+        "fwd": "0",
+        "wcr": "0",
+        "current_a": "0",
+        "voltage_v": "0.0",
+        "wire_feed_m_min": "2.2",
+        "set_current_a": "63",
+        "set_voltage_v": "24.5",
+        "error": "0",
+        "db": "0",
+        "collision": "0"
+      }
+    },
+    {
+      "path": "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_175055_358.log",
+      "sha256": "a66b89437f3c6907884b6e1504875ad47b567a89ec38b13af6c6348fc217f0fc",
+      "result": "failed: software_crater failed: software_crater setpoint feedback timeout (1.5 s)",
+      "motion_duration_s": 72.84043088904582,
+      "motion_end_elapsed_s": 97.54929686902324,
+      "crater_command_elapsed_s": 98.15219979401445,
+      "motion_end_to_crater_command_s": 0.6029029249912128,
+      "crater": {
+        "enabled": "True",
+        "main_current_a": "190",
+        "main_voltage_v": "25.0",
+        "target_current_a": "66",
+        "target_voltage_v": "25.0",
+        "ratio_percent": "35.0",
+        "requested_hold_s": "0.6",
+        "status": "FAILED",
+        "endpoint_error_mm": "0.14032901532176387",
+        "command_elapsed_s": "98.15219979401445",
+        "tx_status": "SENT",
+        "tx_elapsed_s": "98.1879322869936",
+        "rx_echo.current_a": "66",
+        "rx_echo.voltage_v": "25.0",
+        "feedback_confirmed": "False",
+        "failure": "software_crater setpoint feedback timeout (1.5 s)",
+        "main_restored": "True"
+      },
+      "first_zero_current_after_motion": {
+        "elapsed_s": "97.934",
+        "raw0": "0x2B",
+        "state": "main_weld",
+        "arc": "1",
+        "gas": "1",
+        "fwd": "1",
+        "wcr": "1",
+        "current_a": "0",
+        "voltage_v": "63.3",
+        "wire_feed_m_min": "3.4",
+        "set_current_a": "190",
+        "set_voltage_v": "25.0",
+        "error": "0",
+        "db": "0",
+        "collision": "0"
+      },
+      "first_WCR_off_zero_current_after_motion": {
+        "elapsed_s": "98.365",
+        "raw0": "0x0B",
+        "state": "main_weld",
+        "arc": "1",
+        "gas": "1",
+        "fwd": "1",
+        "wcr": "0",
+        "current_a": "0",
+        "voltage_v": "0.0",
+        "wire_feed_m_min": "3.4",
+        "set_current_a": "190",
+        "set_voltage_v": "25.0",
+        "error": "0",
+        "db": "0",
+        "collision": "0"
+      }
+    }
+  ],
+  "offline_target_preview": [
+    {
+      "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-174009_scan_3G/pass_1.yaml",
+      "source_sha256": "458d18dc2789dd3c970128a2c86b6a33080c2c0610aea4455121eb2ac096716e",
+      "pass": 1,
+      "start_shift_world_mm": [
+        -0.014978086503756108,
+        -0.02408134568487874,
+        0.49919509784723815
+      ],
+      "goal_shift_world_mm": [
+        0.01497808650375524,
+        0.02408134568487874,
+        -0.49919509784723815
+      ],
+      "previous_path_length_mm": 197.94787802215095,
+      "new_path_length_mm": 196.94787802215092,
+      "resync_idempotent": true,
+      "source_unchanged": true
+    },
+    {
+      "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-174705_scan_3G/pass_2.yaml",
+      "source_sha256": "a0d33f34376db43031aa082e5bad6062df837dfcd4c1e31de289c3182ab518ba",
+      "pass": 2,
+      "start_shift_world_mm": [
+        0.0006612174294901019,
+        -0.022561779122964865,
+        0.4994902690886871
+      ],
+      "goal_shift_world_mm": [
+        -0.0006612174294901019,
+        0.022561779122964865,
+        -0.4994902690886871
+      ],
+      "previous_path_length_mm": 197.09148264895572,
+      "new_path_length_mm": 196.09148264895578,
+      "resync_idempotent": true,
+      "source_unchanged": true
+    }
+  ],
+  "validation": {
+    "focused_tests": "72 passed (test_weld_execution_controller.py, test_scan_four_pass.py)",
+    "integration_tests": "88 passed; 4 failed in test_scan_weld_cycle.py at cleaner feed duration assertion (configured 1.0 s, expected 0.75 s)",
+    "baseline_confirmation": "The same 4 failures reproduced with both modified application modules replaced in memory by their pre-change snapshots. Production sources and the 1.0 s cutter setting were not reverted.",
+    "hardware_tested": false
+  },
+  "recovery_policy": {
+    "scope": "3G software_crater only after successful completed weld motion and settled endpoint",
+    "trigger": "two post-command samples with WCR=false, 0<=current<=10 A, explicit clear welder_error/db_unavailable/torch_collision bits",
+    "continuation": "confirm ARC OFF, idle and clear post-sequence outputs before returning success to the cleanup sequence",
+    "weld_quality": "SKIPPED_ARC_EXTINGUISHED; completed_with_warning log is not accepted as a completed reference weld",
+    "no_automatic_restrike": true,
+    "stop_disconnect_motion_failure_hardware_fault_and_off_timeout_remain_failures": true
+  },
+  "pre_arc_interrupted_attempts": [
+    {
+      "path": "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_174758_695.log",
+      "result": "result=failed: 3 · Weld start wait pose stopped by Fastech DI0 · sequence stopped"
+    },
+    {
+      "path": "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_174841_161.log",
+      "result": "result=failed: 2 · Weld wait pose stopped by Fastech DI0 · sequence stopped"
+    },
+    {
+      "path": "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_174900_878.log",
+      "result": "result=failed: 3 · Weld start wait pose stopped by Fastech DI0 · sequence stopped"
+    }
+  ],
+  "changed_files": {
+    "construct_robot/construct_robot/application/weld_execution_controller.py": {
+      "before_sha256": "aca8c3bc19758e213df15f631ed3c3f5523ec922244cd3c155a103c14d04d2a6",
+      "after_sha256": "a7621711ef94746f172bf8b3c3777664d94ae15c3ee1cf532d6a1f261e9d1cf1"
+    },
+    "construct_robot/construct_robot/application/scan_four_pass.py": {
+      "before_sha256": "ce94ba9ab16e88afb4525ae3258cca4930f165b23481f480f83ccdb88a5de178",
+      "after_sha256": "00f072ec5765844e322aedaf37a1920b499c999f91da3a6b97cc8d4a0430e1a7"
+    },
+    "construct_robot/test/test_weld_execution_controller.py": {
+      "before_sha256": "85cf0d40a5290969924e89701262b36a0ecef5122df3357441e66bd2d5e7811d",
+      "after_sha256": "84d3de3d47be513504d5ff0f750f3d683cc3ef6f871673b59ddb5c956be015c5"
+    },
+    "construct_robot/test/test_scan_four_pass.py": {
+      "before_sha256": "beaa8dbd6a617c87f20825de6267f42c877587dc1f0df95b678f4005c141f8f5",
+      "after_sha256": "652f5d37bc57ce13585a577ddb95345effb5f2130bd1c5cda1c99cfc3774efaa"
+    },
+    "construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": {
+      "before_sha256": "3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9",
+      "after_sha256": "b8ab9e7beb2fe7c768a25e820f8d7fc8ff84a25c5df03b4cd186ce229c123adb"
+    }
+  },
+  "activation": "Restart GUI, load the selected P# again and rebuild the welding scenario. Already loaded targets and built sequences are unchanged. No robot or arc command was sent."
+}

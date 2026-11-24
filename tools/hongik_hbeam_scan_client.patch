@@ -1,0 +1,29 @@
+--- scan_back_forth_client.py
++++ scan_back_forth_client.py
+@@ -20,7 +20,7 @@
+   --set KEY=VALUE        (repeatable) any other run-time job override (a dotted path into the job document, e.g.
+                          job.profile_fps=100, job.lead_in_m=0.025); --set-file FILE = a YAML mapping of such paths, --set on top.
+                          The job file is not changed; the server applies and records them (run_log.json job overrides).
+-  --confirm MODE         each (default: every move asks - a new robot motion mode, supervised first runs) | scan | auto | none
++  --confirm MODE         each (default: every move asks) | once (KIRO: approve the full checked scan) | scan | auto | none
+   --dry-run              plan and print the tool pose, the line and the candidates; nothing is sent, the sensor is not opened
+   --out NAME             the run folder name under the server's out_root (default <time>_bf)
+   --result-json FILE     also write the action's terminal result (status, message, out_dir, ...) to this NEW JSON file (the loop
+@@ -50,7 +50,7 @@
+            "goal_line", "result_lines", "main"]
+ 
+ ACTION = "/hongik_fine_sensing/scan_back_forth"
+-CONFIRM_CHOICES = ("each", "large", "scan", "auto", "none")          # = the server's (scan_l0.motion_confirm.CONFIRM_MODES)
++CONFIRM_CHOICES = ("each", "large", "scan", "auto", "none", "once")
+ from scan_l0.arm_configuration import WRIST_FAMILIES as _WRIST_FAMILIES   # noqa: E402 - the one arm-configuration vocabulary
+ CONFIGURATION_CHOICES = ("",) + tuple(_WRIST_FAMILIES)              # '' + the wrist families ('w2neg', 'w2pos')
+ OK_STATUSES = ("OK", "DRY_RUN")                   # exit code 0
+@@ -132,6 +132,8 @@
+     from .client_common import check_overrides
+     rr = str(getattr(a, "replay_record", "") or "")
+     if rr:
++        if a.confirm == "once":
++            raise ValueError("whole-scan approval requires a newly checked scan path")
+         q = Path(rr).expanduser()
+         if not q.is_absolute() and cwd is not None:
+             q = Path(cwd) / q

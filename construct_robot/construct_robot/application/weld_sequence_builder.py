@@ -22,7 +22,9 @@ from dataclasses import dataclass
 import math
 import time
 
+from construct_robot.core.trajectory_limits import MAX_WEAVE_ACCELERATION_FACTOR
 from construct_robot.core.cartesian_path_common import (
+    WEAVE_START_SIDES,
     WELD_WEAVE_SAMPLES_PER_CYCLE,
     linear_pose_waypoints,
     validated_seam_speed_factor,
@@ -44,6 +46,11 @@ from construct_robot.io.teaching_yaml import (
     cleaner_pose_path, load_cleaner_pose,
 )
 
+
+# operator 2026-11-11: 3G weave legs keep the requested seam speed (22:20 cap ±6/3.16 ran 5 % slow, 1G ±5.5/4/5 mm/s
+# 20 %); 1G keeps the configured joint limits so its 10-23..10-29 welds stay reproducible.
+# 2026-11-23: 2 -> 3 (the cap: H-beam 3G cap ±2.5/2.5 mm at 3.25 mm/s ran 3.11 mm/s = 4 % slow at 2x)
+WEAVE_ACCELERATION_FACTOR_3G = 3.0
 
 @dataclass(frozen=True)
 class WeldEndpoints:
@@ -93,10 +100,22 @@ class WeldScenarioInput:
     seam_geometry: object = None
     # Geometry-derived weave direction ``e_w`` when weaving a sensed seam.
     weave_transverse_vector: tuple = None
+    # World offset [m] of the weave centre line from the taught seam (H-beam 1G fillet, 2026-11-23); the first point
+    # (the touched START) stays on the seam
+    weave_center_offset: tuple = None
+    # Circle weave plane: "cross_section" (perpendicular to the seam) or "travel" (seam + transverse; 3G).
+    weave_circle_plane: str = "cross_section"
     # Corrected START WAIT TCP, used by the non-sensed lead-in retract.
     start_wait_tcp_override: object = None
     # Weld wait pose (approach before START WAIT) or None: when taught, the scenario starts with a joint move to it.
     weld_wait: tuple = None
+    # Wait between the START touch stop (Fastech DO0 OFF / lead-in) and ARC ON.
+    arc_on_delay_s: float = 0.0
+    # Sine/crescent first excursion: "left" = to the left-dwell (+A) peak first (original), "right" = to -A first.
+    weave_start_side: str = "left"
+    # Dwell-to-dwell weave legs the joint limits timed slower than the seam speed may use up to this multiple of the
+    # joint acceleration limit (cartesian_path_server). 1 = joint limits as configured (1G); 3G: WEAVE_ACCELERATION_FACTOR_3G.
+    weave_acceleration_factor: float = 1.0
 
 
 @dataclass(frozen=True)
@@ -179,6 +198,41 @@ def validate_required_weld_poses(poses):
         raise ValueError(
             "Weld goal, goal-wait, and end poses must belong to the right arm"
         )
+
+
+# A taught START / GOAL (I / J) and its WAIT (O / K) are taught together, a few mm apart with the same attitude.
+# A larger gap means one of them was saved at another robot pose (a stray key press after jogging away): the
+# scenario would then run start-wait -> START (or GOAL -> goal-wait) along an unintended straight line.
+TAUGHT_WAIT_MAX_MM = 100.0       # 60 -> 100 (2026-11-23: 1G waits taught ~70 mm back from the seam, same attitude)
+TAUGHT_WAIT_MAX_DEG = 20.0
+TAUGHT_WAIT_PAIRS = (("weld_start", "weld_start_wait"), ("weld_end", "weld_goal_wait"))
+
+
+def taught_pair_gap(first, second):
+    """(distance mm, attitude change deg) between two stored teaching entries (group, names, q, tcp Pose)."""
+    a, b = first[3], second[3]
+    distance = 1000.0 * math.sqrt(sum((getattr(a.position, k) - getattr(b.position, k)) ** 2 for k in "xyz"))
+    dot = abs(sum(getattr(a.orientation, k) * getattr(b.orientation, k) for k in "xyzw"))
+    norm = math.sqrt(sum(getattr(a.orientation, k) ** 2 for k in "xyzw")
+                     * sum(getattr(b.orientation, k) ** 2 for k in "xyzw"))
+    angle = math.degrees(2.0 * math.acos(min(1.0, dot / norm))) if norm > 0.0 else 180.0
+    return distance, angle
+
+
+def validate_taught_weld_layout(poses, *, start_is_sensed=False, goal_is_sensed=False):
+    """Refuse a Build whose taught START / GOAL lies away from its WAIT (see TAUGHT_WAIT_MAX_MM)."""
+    problems = []
+    for (endpoint, wait), sensed in zip(TAUGHT_WAIT_PAIRS, (start_is_sensed, goal_is_sensed)):
+        if sensed or poses.get(endpoint) is None or poses.get(wait) is None:
+            continue
+        distance, angle = taught_pair_gap(poses[endpoint], poses[wait])
+        if distance > TAUGHT_WAIT_MAX_MM or angle > TAUGHT_WAIT_MAX_DEG:
+            problems.append(f"{TEACHING_POSES[endpoint]} is {distance:.0f} mm / {angle:.0f} deg from "
+                            f"{TEACHING_POSES[wait]} (limit {TAUGHT_WAIT_MAX_MM:.0f} mm / "
+                            f"{TAUGHT_WAIT_MAX_DEG:.0f} deg)")
+    if problems:
+        raise ValueError("Taught weld poses do not belong together: " + "; ".join(problems)
+                         + " · re-teach them at the seam (I/O start, J/K goal)")
 
 
 def resolve_weld_endpoints(
@@ -266,6 +320,11 @@ def validate_weld_scenario_values(inp):
     if not all(math.isfinite(v) and 0.0 <= v <= 10.0 for v in
                (weave_left_dwell_s, weave_right_dwell_s)):
         raise ValueError("weave left/right dwell must be in 0..10 s")
+    if inp.weave_start_side not in WEAVE_START_SIDES:
+        raise ValueError("weave first side must be left or right")
+    if not (math.isfinite(inp.weave_acceleration_factor)
+            and 1.0 <= inp.weave_acceleration_factor <= MAX_WEAVE_ACCELERATION_FACTOR):
+        raise ValueError(f"weave acceleration factor must be in 1..{MAX_WEAVE_ACCELERATION_FACTOR:g}")
 
 
 def plan_weld_approach(inp):
@@ -363,13 +422,26 @@ def plan_weld_path(inp, approach):
          weave_actual_pitch_mm) = weld_weave_geometry(
             start, goal, weave_pattern, weave_amplitude_mm,
             inp.weave_pitch_mm, inp.weave_axis, inp.weave_left_dwell_s,
-            inp.weave_right_dwell_s, geometry_weave_direction,
+            inp.weave_right_dwell_s, geometry_weave_direction, inp.weave_circle_plane,
+            inp.weave_start_side,
         )
         if weave_pattern == "crescent":
             weave_crescent_bulge_mm = min(
                 0.5 * weave_amplitude_mm,
                 weave_actual_pitch_mm / (4.0 * math.pi),
             )
+        if inp.weave_center_offset is not None:
+            offset = [float(v) for v in inp.weave_center_offset]
+            if len(offset) != 3 or not all(math.isfinite(v) for v in offset) or math.sqrt(sum(v * v for v in offset)) > 0.02:
+                raise ValueError("weave centre offset must be a finite World vector up to 20 mm")
+            shifted = [copy.deepcopy(usable_weld_points[0])]
+            for point in usable_weld_points[1:]:
+                point = copy.deepcopy(point)
+                point.position.x += offset[0]
+                point.position.y += offset[1]
+                point.position.z += offset[2]
+                shifted.append(point)
+            usable_weld_points = shifted
     else:
         usable_weld_points = seam_centerline
     seam_distance_m = math.sqrt(sum(
@@ -705,7 +777,10 @@ def build_weld_scenario_steps(inp, approach, path, slots, motion, scenario_id):
         "weld_weave_samples_per_cycle": WELD_WEAVE_SAMPLES_PER_CYCLE,
         "weld_weave_left_dwell_s": inp.weave_left_dwell_s,
         "weld_weave_right_dwell_s": inp.weave_right_dwell_s,
+        "weld_weave_start_side": inp.weave_start_side,
+        "weave_acceleration_factor": inp.weave_acceleration_factor if weave_enabled else 1.0,
         "weld_weave_axis": inp.weave_axis,
+        "weld_weave_circle_plane": inp.weave_circle_plane,
         "usable_weld_points": copy.deepcopy(usable_weld_points),
         "weld_weave_transverse_vector": path.weave_direction if weave_enabled else None,
         "role": "weld_motion",
@@ -730,7 +805,14 @@ def build_weld_scenario_steps(inp, approach, path, slots, motion, scenario_id):
         )
         weld_motion["linear_motion_profile"] = False
 
-    weld_steps = [
+    arc_on_delay_s = float(inp.arc_on_delay_s)
+    if not math.isfinite(arc_on_delay_s) or not 0.0 <= arc_on_delay_s <= 10.0:
+        raise ValueError("ARC ON delay after touch must be in 0..10 s")
+    weld_steps = [{
+        "type": "sleep", "seconds": arc_on_delay_s, "duration": 0.0,
+        "path_kind": "arc_on_delay_after_touch",
+    }] if arc_on_delay_s > 0.0 else []
+    weld_steps += [
         managed({
             "type": "digital_weld", "command": "on",
             "settings": copy.deepcopy(settings),

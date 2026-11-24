@@ -1,0 +1,28 @@
+schema: fill_aim_reference_3g_v1
+enabled: true
+id: P2_IJ_1954_rescan_195918_20261113-200345
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-195918_scan
+baseline_method: bevel_bead_toe
+residual_inward_bevel_normal_mm:
+  start:
+  - 1.0603125973215042
+  - 1.520823584484058
+  - -3.1594531185555432
+  goal:
+  - -1.4104871814528757
+  - 1.4882068800833825
+  - -0.15570897265718492
+note: Persistent P2 calibration from operator I/J (19:53-19:54), refitted against
+  scan 195918. Applies to every newly generated P2. Includes existing World Z +7.9
+  mm exactly once via pass translation; local residual below is additional, not a
+  second +7.9. Target calibration, not sensor ground truth.
+evidence:
+  I:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/tools/p2_persistent_ij_refit_20261113-200345/I.yaml
+    sha256: 056197ea5d813acb82ef62a7f1c0942ef522b22d20f47c4938e8ba3734088109
+    joint_state_timestamp: 1794567214.7972023
+  J:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/tools/p2_persistent_ij_refit_20261113-200345/J.yaml
+    sha256: bd55a66b98fd1931fcb9c6bb1cdb937aa0ad132b1990c19c9cb2e9de231a2509
+    joint_state_timestamp: 1794567274.8851328
+supersedes: P2_IJ_20261113_1954

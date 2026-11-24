@@ -1,0 +1,22 @@
+positions:
+- start
+- clear1_1
+- clear1_2
+- clear1_3
+- DO7:ON
+- clear1_4
+- DO7:OFF
+- WIRE_FORWARD:1.0
+- DO7:ON
+- clear1_5
+- DO7:OFF
+- clear2_top
+- clear2_inside
+- DO6:2
+- clear2_top
+- clear3_top
+- clear3_inside
+- DO5:1
+- clear3_top
+- start
+schema: torch_cleaner_sequence_v2

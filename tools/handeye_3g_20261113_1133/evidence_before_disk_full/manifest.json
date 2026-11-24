@@ -1,0 +1,123 @@
+{
+  "scan_teaching/eoat_kiro_handeye_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+    "sha256": "675bc35b9b586d4f789646149296d7f49b21260992eb6f0286a1facf986b7a8f"
+  },
+  "scan_teaching/eoat_kiro_handeye.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye.yaml",
+    "sha256": "0b9e6c2d9c6c5d09ba39dd82c1956b878bffaed543c605a0ca62f883201105c3"
+  },
+  "scan_teaching/wire_tip_offset.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml",
+    "sha256": "e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da"
+  },
+  "scan_teaching/four_pass_adjustment_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml",
+    "sha256": "3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9"
+  },
+  "scan_teaching/fill_aim_reference_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+    "sha256": "0fddb538b1d11729c08807485bcdbe27358893bc6888f296d0faf868f4180781"
+  },
+  "scan_teaching/cap_aim_reference_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml",
+    "sha256": "74720defa4dce754d3186ba476dc8bbae76da510cbb463cfc46bcb4689004b9b"
+  },
+  "scan_teaching/pass_orientations.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations.yaml",
+    "sha256": "4c635bb1282f7af73ae98d1216f2e689a080525b117ebbdcd5f09ded477747b5"
+  },
+  "scan_teaching/pass_orientations_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations_3g.yaml",
+    "sha256": "9be958aeef121c6b33d74aaa879e4ff11642fdf2acccd50a2d8dd33637c31ffd"
+  },
+  "scan_teaching/hongik_pass_template.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/hongik_pass_template.yaml",
+    "sha256": "04f30eb0b7ef2a5c92203a3f6d948b4c4d9a3bdc84123615817e19cda64a3717"
+  },
+  "I.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml",
+    "sha256": "f950dfed594fef5c0f414b5135e04ca59078bebfea8fdbcf19636d3d7db9f435"
+  },
+  "J.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml",
+    "sha256": "73843b8ef34779286ec7b7a08456fba89f9b3a75a1e7f40ceda1c8a11203a55a"
+  },
+  "postures/root_20261113-113306.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/root_20261113-113306.yaml",
+    "sha256": "da3ae853ec4fc090c079dc355df80b492ec1cfd0ab575f0e45c0003b1dad5a62"
+  },
+  "postures/fill_20261113-054246.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261113-054246.yaml",
+    "sha256": "5ad701d5cc3331c944b05566cda774b2ee446e96fcae597e1e4fcad7863a55b6"
+  },
+  "postures/cap_20261112-222023.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-222023.yaml",
+    "sha256": "3885b9e98d1e0f1bdee6ec103bab2cbf352c11ea7104db19e4fa834a09335dd5"
+  },
+  "scan.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/scan.json",
+    "sha256": "fe77fa5617a3d34038b59423093294653b749d8294937702d35cf38d0e558658"
+  },
+  "original_estimate/estimate.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/estimate.json",
+    "sha256": "ceb70da362e0e879d334801940e5ceb2603c057b7959c3c0a2d0f5bfefc2e61b"
+  },
+  "original_estimate/calib_used.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/calib_used.json",
+    "sha256": "1d300db9ed9a80e6803010f3319d4508bc76430ddc59e04344d696e8b776349f"
+  },
+  "original_estimate/kiro/pass_1_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_1_info.yaml",
+    "sha256": "a0ab72143e4f94b67e305f115c44704b41ac3797e4492965087e72f3e184cc40"
+  },
+  "original_estimate/kiro/pass_2_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_2_info.yaml",
+    "sha256": "0f8ee0cd93a7de22e13428a90c41bdc8f83036bae146d612d5ef5d620232d0eb"
+  },
+  "original_estimate/kiro/pass_2.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_2.yaml",
+    "sha256": "cecd8b7d01dfcba63d6e063411d462684ca3f175ad1441633bfa64309cf3ff7d"
+  },
+  "original_estimate/kiro/pass_3_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_3_info.yaml",
+    "sha256": "a036f5af7a4cf48c545c7a7ae8f2303511cda4d8894c312f72e4fc94a387ed2c"
+  },
+  "original_estimate/kiro/pass_3.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_3.yaml",
+    "sha256": "727e67c4879eb6afd185b01702597d3544e4c86c34c6fcbea547f59fe5bb1ddc"
+  },
+  "original_estimate/kiro/pass_4_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_4_info.yaml",
+    "sha256": "2d94221ed6744e07e565e113c5394f87f817887891dfda2c1ea1aa8e8e8a49b0"
+  },
+  "original_estimate/kiro/pass_4.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_4.yaml",
+    "sha256": "65bcb25dab5f484f3c80dbf346b03698a6fa8727b4124b288cde51e2eeb00c87"
+  },
+  "original_estimate/kiro/pass_1.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/hongik_estimate/kiro/pass_1.yaml",
+    "sha256": "48fc8c9b307d0df3ddecd52aa94b56f0c0ab15db2dbdd12c545467d2fba9fee8"
+  },
+  "original_passes/pass_1.yaml": {
+    "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-113100_scan_3G/pass_1.yaml",
+    "sha256": "55995108ee7ffaf83a39c164800324cf089fa0d092d35dec8eefd3b36719e258"
+  },
+  "original_passes/pass_2.yaml": {
+    "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-113100_scan_3G/pass_2.yaml",
+    "sha256": "c2b12a63aa83a5b37ed9cd6bc48b220997455ac977024eadc6a69d5a5dca4630"
+  },
+  "original_passes/pass_3.yaml": {
+    "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-113100_scan_3G/pass_3.yaml",
+    "sha256": "e9c63426b8edaf498bd93a2328b8446500e6f2d973da0082ca7086402e850c09"
+  },
+  "original_passes/pass_4.yaml": {
+    "source": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-113100_scan_3G/pass_4.yaml",
+    "sha256": "25316127dbc74da370fb7fdce8cb41e0acd1b6279105b7eb27fb6ec30c748d2e"
+  },
+  "scan.npz": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-113100_scan/scan.npz",
+    "sha256": "badb7e72c63df9ac4f1ca091cca8746d71949080d1850fa7f468271e6c1358be",
+    "storage": "read-only input to replay, symlink to original"
+  }
+}

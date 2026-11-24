@@ -1,6 +1,8 @@
 """RViz view of a direct / local scan and its Hongik estimate (display only, never commands).
 
-MarkerArray /hongik_scanner/estimate_markers (World): seam ends S / E, per-pass START/GOAL points and connecting TCP / wire-tip lines.
+MarkerArray /hongik_scanner/estimate_markers (World): seam ends S / E, per-pass START/GOAL points and connecting TCP / wire-tip lines
+(3G: P1-P3 only). After P# load also the loaded pass's targets (ns loaded_*: START/GOAL TCP + wire tip, wait poses) -
+the corrected values the robot executes before its touch.
 Points, lines and TCP z-axis (torch direction) arrows are displayed without labels. PointCloud2
 /hongik_scanner/scan_cloud: the scan's World points. Both latched (transient local).
 
@@ -89,8 +91,48 @@ def _pt(v):
     return Point(x=float(v[0]), y=float(v[1]), z=float(v[2]))
 
 
-def build_markers(ends, passes, stamp, corrected_lines=(), reference_points=()):
-    """Display estimated geometry only; correction/reference inputs remain API-compatible but hidden."""
+def _loaded_markers(loaded, stamp):
+    """Operator 2026-11-13: the loaded P#'s targets (after the adjustment file) - white spheres START / GOAL TCP, its
+    pass colour for the expected real wire tip (model tip + tip_offset_world, i.e. - the common tcp_shift) + line, small cubes for the wait poses joined to their end."""
+    from construct_robot.core.scan_reference import aim_from_tcp
+    k = int(loaded["k"])
+    color = PASS_COLORS[(k - 1) % len(PASS_COLORS)]
+    targets, tip = loaded["targets"], loaded.get("tip")
+    out = []
+    aims = {}
+    for j, end in enumerate(("start", "goal")):
+        pos, quat = targets[end]
+        sphere = _marker("loaded_tcp", j, Marker.SPHERE, (1.0, 1.0, 1.0), (0.006, 0.006, 0.006), stamp)
+        sphere.pose.position = _pt(pos)
+        out.append(sphere)
+        if tip is not None:
+            aims[end] = aim_from_tcp(pos, quat, tip) + np.asarray(loaded.get("tip_offset_world") or (0.0,) * 3, float)
+            aim = _marker("loaded_wire_tip", j, Marker.SPHERE, color, (0.005, 0.005, 0.005), stamp)
+            aim.pose.position = _pt(aims[end])
+            out.append(aim)
+            arrow = _marker("loaded_torch", j, Marker.ARROW, (1.0, 1.0, 1.0), (0.001, 0.002, 0.003), stamp)
+            arrow.points = [_pt(pos), _pt(aims[end])]
+            out.append(arrow)
+        wait = targets.get(f"{end}_wait")
+        if wait is not None:
+            cube = _marker("loaded_wait", j, Marker.CUBE, (0.8, 0.8, 0.8), (0.006, 0.006, 0.006), stamp)
+            cube.pose.position = _pt(wait[0])
+            link = _marker("loaded_wait_link", j, Marker.LINE_STRIP, (0.8, 0.8, 0.8), (0.0008, 0.0, 0.0), stamp)
+            link.points = [_pt(wait[0]), _pt(pos)]
+            out += [cube, link]
+    line = _marker("loaded_tcp_line", 0, Marker.LINE_STRIP, (1.0, 1.0, 1.0), (0.0015, 0.0, 0.0), stamp)
+    line.points = [_pt(targets["start"][0]), _pt(targets["goal"][0])]
+    out.append(line)
+    if len(aims) == 2:
+        seam = _marker("loaded_wire_tip_line", 0, Marker.LINE_STRIP, color, (0.002, 0.0, 0.0), stamp)
+        seam.points = [_pt(aims["start"]), _pt(aims["goal"])]
+        out.append(seam)
+    return out
+
+
+def build_markers(ends, passes, stamp, corrected_lines=(), reference_points=(), loaded=None):
+    """Display estimated geometry only; correction/reference inputs remain API-compatible but hidden. `loaded`
+    ({"k", "targets": {end: (xyz, quat_xyzw)}, "tip"}) adds the loaded pass's targets."""
     markers = MarkerArray()
     clear = Marker()
     clear.action = Marker.DELETEALL
@@ -121,6 +163,8 @@ def build_markers(ends, passes, stamp, corrected_lines=(), reference_points=()):
                 tip = row[end] + 0.03 * row[f"{end}_z"]
             arrow.points = [_pt(row[end]), _pt(tip)]
             markers.markers.append(arrow)
+    if loaded is not None:
+        markers.markers.extend(_loaded_markers(loaded, stamp))
     return markers
 
 
@@ -157,13 +201,26 @@ class EstimateViz:
         self.markers = node.create_publisher(MarkerArray, MARKER_TOPIC, qos)
         self.cloud = node.create_publisher(PointCloud2, CLOUD_TOPIC, qos)
 
-    def show(self, scan_dir, corrected_lines=(), reference_points=()):
-        """Publish the scan cloud and the estimate markers; returns (n ends, n passes)."""
+    def prepare(self, scan_dir, corrected_lines=(), reference_points=(), max_pass=None, loaded=None):
+        """Load/transform display data in a worker without publishing it yet. `max_pass` hides later estimate passes
+        (3G: 3 - the estimator also writes a pass 4)."""
         stamp = self.node.get_clock().now().to_msg()
         ends, passes = load_estimate(scan_dir)
-        self.cloud.publish(scan_cloud(scan_dir, stamp))
-        self.markers.publish(build_markers(ends, passes, stamp, corrected_lines, reference_points))
-        return len(ends), len(passes)
+        if max_pass is not None:
+            passes = [row for row in passes if row["k"] <= int(max_pass)]
+        return (scan_cloud(scan_dir, stamp),
+                build_markers(ends, passes, stamp, corrected_lines, reference_points, loaded),
+                (len(ends), len(passes)))
+
+    def publish_prepared(self, prepared):
+        cloud, markers, counts = prepared
+        self.cloud.publish(cloud)
+        self.markers.publish(markers)
+        return counts
+
+    def show(self, scan_dir, corrected_lines=(), reference_points=()):
+        """Publish the scan cloud and the estimate markers; returns (n ends, n passes)."""
+        return self.publish_prepared(self.prepare(scan_dir, corrected_lines, reference_points))
 
 
 def main(argv=None):

@@ -1,0 +1,64 @@
+schema: fill_aim_reference_3g_v1
+enabled: false
+id: P2_IJ_20261113_0544
+reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan
+baseline_method: bevel_bead_toe
+residual_inward_bevel_normal_mm:
+  start:
+  - 1.4066716876081322
+  - -0.9456140658068756
+  - -3.9152509659341574
+  goal:
+  - -0.5430208191091701
+  - -1.7086561340781434
+  - -3.342912693274158
+note: 'P2 only: empirical target residual with existing 3G global adjustment and saved
+  fill posture. Includes teaching/calibration errors; not sensor truth or independent
+  accuracy validation. Revalidate if wire, posture, calibration or bead class changes.
+  I=start/lower; J=goal/upper.'
+evidence:
+  I.yaml:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml
+    sha256: 6bcc15c227c4008073167b404fcc26396df395c9703115e80f4e60dcdf5c95dc
+  J.yaml:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml
+    sha256: 631c511a6e2262cb269ebde78f8593739e22788220f63eedec862d832fa920c1
+  fill_posture.yaml:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261113-054246.yaml
+    sha256: 5ad701d5cc3331c944b05566cda774b2ee446e96fcae597e1e4fcad7863a55b6
+  target_adjustment.yaml:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+    sha256: 3795fcca55b0887c8d0aaf1ce3a963ec03beac41d57ea2fdb9f6cc7a59a77ed9
+  wire_tip_offset.yaml:
+    path: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml
+    sha256: e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da
+  estimate.json:
+    path: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan/hongik_estimate/estimate.json
+    sha256: 6cb6ad32cc55f6ba2efc12040b0f95af08779dddf8b9fc4eda68d6cd47ca303d
+  scan.json:
+    path: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan/scan.json
+    sha256: 05474d7bebd692e074470212bfb4993d64784a8efb5e38772ec0fd5a54667500
+  calib_used.json:
+    path: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-053911_scan/hongik_estimate/calib_used.json
+    sha256: 1d300db9ed9a80e6803010f3319d4508bc76430ddc59e04344d696e8b776349f
+reference_target_adjustment:
+  file: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml
+  note: 'hand-eye 20261113-025140 + I/J root fit 20261113-034042: tcp_shift [-1.99,
+    1.99, 4.67]; root_aim wall_nominal; start [0.04, 0.13, 0.91], goal [-0.04, -0.13,
+    -1.16] mm'
+  tcp_shift_world_m:
+  - -0.00199
+  - 0.00199
+  - 0.00467
+  start_shift_world_m:
+  - 4.0e-05
+  - 0.00013000000000000002
+  - 0.00091
+  goal_shift_world_m:
+  - -4.0e-05
+  - -0.00013000000000000002
+  - -0.00116
+reference_posture_3g: fill_20261113-054246.yaml
+disabled_reason: 'Operator: use common calibration of completed P1, scan 20261113-191211_scan;
+  remove legacy P2-only I/J residual. Keep bead-relative P2 target computation.'
+common_calibration_reference_scan: /home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-191211_scan

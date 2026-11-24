@@ -137,12 +137,17 @@ def arm_jog(chain):
         create_service=Mock(),
     )
     jog = ArmJog(node, "right", chain)
+    jtc_reference(jog, Q_RIGHT)
+    return jog, clock
+
+
+def jtc_reference(jog, positions):
+    """One JTC controller_state message (the real JTC publishes them at 50 Hz)."""
     jog._controller_state(SimpleNamespace(
-        joint_names=list(chain.joint_names),
-        reference=SimpleNamespace(positions=list(Q_RIGHT)),
+        joint_names=list(jog.chain.joint_names),
+        reference=SimpleNamespace(positions=list(positions)),
         desired=SimpleNamespace(positions=[]),
     ))
-    return jog, clock
 
 
 def twist_message(z, frame="right_manipulator_base_link"):
@@ -193,6 +198,7 @@ def test_stamped_segment_starts_on_the_executing_spline(chain):
     jog, clock = arm_jog(chain)
     jog._start(None, SimpleNamespace())
     clock.t = 5.0
+    jtc_reference(jog, Q_RIGHT)
     jog._twist(twist_message(0.045))   # the press is streamed at once
     message = jog.trajectory_publisher.publish.call_args.args[0]
     assert (message.header.stamp.sec, message.header.stamp.nanosec) == (5, 0)
@@ -256,12 +262,52 @@ def test_delayed_heartbeat_keeps_original_expiry(chain):
     jog, clock = arm_jog(chain)
     jog._start(None, SimpleNamespace())
     clock.t = 1.0
+    jtc_reference(jog, Q_RIGHT)
     jog._twist(stamped_twist(0.015, 0.85))
     assert jog.moving
     clock.t = 1.08
     jog.tick(0.032)
     assert not jog.moving
     assert not any(jog.trajectory_publisher.publish.call_args.args[0].points[-1].velocities)
+
+
+def test_jog_after_another_goal_starts_where_that_goal_left_the_arm(chain):
+    """2026-11-10 15:18: an RViz move with keyboard teaching on, then a jog key
+    snapped the arm back to the pose before the move."""
+    jog, clock = arm_jog(chain)
+    jog._start(None, SimpleNamespace())
+    jog._twist(twist_message(0.005))           # short jog, then release
+    for _ in range(10):
+        clock.t += 0.032
+        jog._twist(twist_message(0.005))
+        jog.tick(0.032)
+    jog._twist(twist_message(0.0))
+    for _ in range(10):
+        clock.t += 0.032
+        jog.tick(0.032)
+    assert not jog.moving
+    stale = jog.q_cmd.copy()
+    moved = stale + np.array([0.0, 0.05, -0.08, 0.06, 0.0, 0.04])  # an RViz goal
+    for fraction in np.linspace(0.0, 1.0, 50):
+        clock.t += 0.032
+        jtc_reference(jog, stale + fraction * (moved - stale))
+        jog.tick(0.032)
+    clock.t += 5.0                            # operator pauses; JTC keeps publishing
+    jtc_reference(jog, moved)
+    jog._twist(twist_message(0.005))
+    message = jog.trajectory_publisher.publish.call_args.args[0]
+    assert np.allclose(message.points[0].positions, moved)
+    assert not any(message.points[0].velocities)
+    assert np.max(np.abs(np.array(message.points[1].positions) - moved)) < 1e-3
+
+
+def test_jog_does_not_start_without_a_fresh_jtc_reference(chain):
+    jog, clock = arm_jog(chain)
+    jog._start(None, SimpleNamespace())
+    clock.t = 1.0                              # controller_state stopped arriving
+    jog._twist(twist_message(0.005))
+    jog.trajectory_publisher.publish.assert_not_called()
+    assert not jog.moving
 
 
 def test_reenable_discards_commands_sent_before_the_new_session(chain):
@@ -467,3 +513,64 @@ def test_node_timer_follows_arm_activity():
     node.arms["right"].active = True
     KeyboardJogNode._sync_timer(node)
     assert not node.timer.canceled
+
+
+def test_a_pivot_twist_keeps_the_pivot_still_while_the_tool_turns():
+    """Rotation about the wire tip: the TCP moves, the tip point (TCP + R offset) does not (first order)."""
+    import numpy as np
+    from construct_robot.core.keyboard_jog_kinematics import pivot_twist_to_tcp, tcp_twist_to_pivot
+    R = np.array([[0.0, -1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    offset = np.array([0.007, -0.023, 0.029])
+    pivot_twist = np.array([0.0, 0.0, 0.0, 0.1, -0.2, 0.05])
+    tcp = pivot_twist_to_tcp(pivot_twist, R, offset)
+    tip_velocity = tcp[:3] + np.cross(tcp[3:], R @ offset)
+    np.testing.assert_allclose(tip_velocity, 0.0, atol=1e-15)
+    np.testing.assert_allclose(tcp[3:], pivot_twist[3:])
+    np.testing.assert_allclose(tcp_twist_to_pivot(tcp, R, offset), pivot_twist, atol=1e-15)
+    np.testing.assert_array_equal(pivot_twist_to_tcp(pivot_twist, R, np.zeros(3)), pivot_twist)
+
+
+def test_held_rotation_turns_about_the_wire_tip_when_a_pivot_is_set(chain):
+    """2026-11-06: RX/RY/RZ keys turn the torch about the calibrated wire tip; the TCP swings around it."""
+    import numpy as np
+    jog, clock = arm_jog(chain)
+    offset = [0.0072, -0.0228, 0.0291]
+    plain = jog.node.get_parameter
+    jog.node.get_parameter = lambda name: (SimpleNamespace(value=offset) if name == "right_pivot_offset_m"
+                                           else plain(name))
+    assert jog._start(None, SimpleNamespace()).success
+
+    def tip(q):
+        p, R = chain.fk(q)
+        return np.asarray(p) + np.asarray(R) @ offset
+    tip0, tcp0 = tip(jog.q_cmd), np.asarray(chain.fk(jog.q_cmd)[0])
+    message = twist_message(0.0)
+    message.twist.angular.z = 0.1745                 # 10 deg/s for 1.5 s
+    for _ in range(int(1.5 / 0.032)):
+        jog._twist(message)
+        clock.t += 0.032
+        jog.tick(0.032)
+    assert np.linalg.norm(np.asarray(chain.fk(jog.q_cmd)[0]) - tcp0) > 0.005        # the TCP swung ~10 mm
+    # the wire tip stays within the jog's own first-order step error (32 ms test cycle; ~4x less at 8 ms)
+    assert np.linalg.norm(tip(jog.q_cmd) - tip0) < 0.0005
+
+
+def test_inside_the_singularity_stop_zone_only_a_step_leaving_it_is_taken(chain):
+    """2026-11-23: at the wrist singularity (J5 ~ 0) every jog halted; a step that raises sigma_min now passes."""
+    q = Q_RIGHT.copy()
+    q[4] = np.radians(-2.2)
+    sigma = np.linalg.svd(chain.jacobian(q), compute_uv=False)[-1]
+    stop = sigma * 1.05                                     # q is inside the stop zone
+    results = {}
+    for sign in (1.0, -1.0):
+        for axis in range(6):
+            twist = np.zeros(6)
+            twist[axis] = sign * 0.02
+            dq, status = jog_step(chain, q, twist, 0.032, stop_sigma=stop, slow_sigma=stop * 3)
+            if np.any(dq):
+                after = np.linalg.svd(chain.jacobian(q + dq), compute_uv=False)[-1]
+                assert after > sigma and status != JOG_HALTED_AT_SINGULARITY
+            else:
+                assert status == JOG_HALTED_AT_SINGULARITY
+            results[(sign, axis)] = bool(np.any(dq))
+    assert any(results.values()) and not all(results.values())

@@ -1,0 +1,11 @@
+# 3G four-pass target adjustment (scan_four_pass.load_target_adjustment), applied to every generated 3G pass.
+# tcp_shift_world_mm: model wire tip at the keyboard-taught groove corners (I/O/P, J/K/L, 2026-11-09 11:21-11:23)
+#   - the scanned corners (scan 20261109-111043): the real wire is ~3.3 mm long and ~3 mm bent. Re-fit after a wire cut.
+# start_shift_world_mm / goal_shift_world_mm: the start-side (start, start wait, weld wait) / goal-side (goal, goal
+#   wait, weld finish) poses move together, so the wait -> pass end line keeps its direction.
+#   goal: operator 2026-11-09 11:5x (scan 115431) World Z -0.2 mm, then 12:3x (scan 122037, turned specimen) another
+#   -0.2 mm -> -0.4 mm. start: operator 2026-11-09 12:3x (scan 122037) World Z +0.5 mm.
+note: "wire 2026-11-09 11:2x (taught corners) + start World Z +0.5 mm + goal World Z -0.4 mm"
+tcp_shift_world_mm: [1.18, 2.34, -3.78]
+start_shift_world_mm: [0.0, 0.0, 0.5]
+goal_shift_world_mm: [0.0, 0.0, -0.4]

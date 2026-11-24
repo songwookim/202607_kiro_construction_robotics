@@ -1,0 +1,32 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 4.967451930333027
+  - 1.3186458131453045
+  - 1.753045970266295
+  - 1.351395966736219
+  - -1.7230110723771304
+  - -0.05695398441643616
+tcp_pose_world:
+  position_m:
+    x: -0.46669974879512444
+    y: -1.8631473404629075
+    z: 1.0045698281832853
+  orientation_xyzw:
+    x: -0.16241641463316014
+    y: -0.6313487754941091
+    z: 0.7185128543727032
+    w: 0.24240237218515281
+capture_provenance:
+  capture_source: derived_from_taught_ij
+  tcp_source: moveit_ik
+  derived_from: pass_postures/hbeam_p1_20261124-121117.yaml
+  written: '2026-11-24T12:14:57+09:00'

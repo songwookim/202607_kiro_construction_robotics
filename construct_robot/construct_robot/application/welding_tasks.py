@@ -144,7 +144,9 @@ class WeldingTaskController:
         fresh = state is None
         if fresh:
             state = copy.deepcopy(self.empty_state)
-            state["values"]["four_pass_folder"] = str(task_feedback_directory(position))
+            from construct_robot.application.scan_four_pass import latest_four_pass_dir
+            latest = latest_four_pass_dir(position)
+            state["values"]["four_pass_folder"] = str(latest or task_feedback_directory(position))
         previous = host.welding_position
         host.welding_position = position
         try:

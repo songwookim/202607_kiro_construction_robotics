@@ -1,0 +1,17 @@
+{
+  "reference_scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-045502_scan",
+  "length_mm": 200.0000000000001,
+  "tcp_scan_span_mm": 426.20236629727833,
+  "foot_min_mm": -94.37410097868506,
+  "foot_max_mm": 331.41369188467183,
+  "same_lower_end_380_margins_mm": [
+    94.37410097868506,
+    -48.586308115328166
+  ],
+  "same_centre_380_margins_mm": [
+    4.374100978685064,
+    41.41369188467172
+  ],
+  "assumption": "Same physical root plane and seam direction; optical-axis/plane intersection. Not a collision or reachability check.",
+  "robot_motion_this_audit_s": 0
+}

@@ -1,0 +1,147 @@
+{
+  "model": "construct_robot_0528_hongik_v5",
+  "source_bundle": "HONGIK_TO_KIRO_01659f8.zip",
+  "source_tar_sha256": "764cf05f632b03d6538f98175327a0dfed79370e89eb5f7bf187efd9b933e196",
+  "local_v4_sha256": "3361a7c64184161d87555afd23b87b35bfebcd026b7fe309678110619c9f88e1",
+  "delivered_eoat2_urdf_sha256": "abe32c2e490c769ab84b64edc891a248d2daaffb291a0c6a2410e409177de176",
+  "eoat_tool": "DIVUS EOAT Bracket ver2.0",
+  "tcp_in_eoat_base_m": [
+    -0.237301943113,
+    0.00024995555,
+    0.426250814105
+  ],
+  "wire": {
+    "status": "nominal; requires site measurement",
+    "length_m": 0.018,
+    "radius_m": 0.0006,
+    "visual": "separate URDF cylinder; original CAD wire removed from the active tool visual mesh"
+  },
+  "hbeam": {
+    "design_model": "hbeam_final_20261106",
+    "design_sha256": "289aff9f8291b4001edf84f1f82e79d4fa77b4296e3f3baa0418bac69afe0e3f",
+    "bounds_model_m": [
+      [
+        0,
+        0,
+        0
+      ],
+      [
+        1.03,
+        0.8,
+        1.516
+      ]
+    ],
+    "mesh_parts": 26,
+    "bolt_box_solids": 28,
+    "casters": "not modelled in delivery",
+    "top_flange_1g": {
+      "weld_plate_thickness_mm": 10,
+      "backing_plate_thickness_mm": 10,
+      "backing_top_model_z_mm": 1003,
+      "weld_plate_top_model_z_mm": 1013
+    },
+    "web_3g": {
+      "web_thickness_mm": 8,
+      "web_end_insert_thickness_mm": 8,
+      "web_model_y_bounds_mm": [396, 404],
+      "backing_plate_thickness_mm": 11
+    }
+  },
+  "placement": {
+    "status": "User selected existing v4 workpiece location; bottom and XY centre aligned, site transform not measured",
+    "parent": "testbed_link",
+    "joint": "hongik_hbeam_joint",
+    "xyz_m": [
+      0.515,
+      0.4,
+      0
+    ],
+    "rpy_rad": [
+      0,
+      0,
+      3.141592653589793
+    ],
+    "base_link_from_model_xyz_m": [
+      0.520744,
+      -1.55,
+      0
+    ]
+  },
+  "local_changes": [
+    "Retain current local v4 kinematics and frame removals; graft only documented EOAT2 definitions.",
+    "Vendor EOAT meshes under construct_description; no eoat_description runtime dependency.",
+    "Replace old testbed geometry with final H-beam visual/collision on new hongik_hbeam_link; retain empty testbed_link anchor.",
+    "Add bolt box solids from design JSON; retain mm scale only for H-beam STL meshes.",
+    "Add matching selectable v5 SRDF/xacro; preserve default hongik_v4.",
+    "Set nominal wire to 18 mm on user request; match visual/collision and wire_tip/weld frames, preserving the contact-tip TCP.",
+    "Seat the 5 mm dust plate between the bracket face at EOAT Z=55 mm and the scanner base plate at Z=60 mm, enclosing the bracket locating bosses.",
+    "Trim the 1G bevel insert and adjoining beam flange at MODEL Z=1013 mm for the site's 10 mm plate thickness."
+  ],
+  "imported_assets_sha256": {
+    "meshes_0528/hongik_eoat2/eoat2_bracket_collision.STL": "cc474ec5b99df458c8fee7b96abbcd91c498f3a7f9c3610ed2a714d2fe5c28d2",
+    "meshes_0528/hongik_eoat2/eoat2_contact_tip_collision.STL": "ed06934f92a130ef01909de10e6c904f2e89fe61d32741211d6adbcd3a59ebc3",
+    "meshes_0528/hongik_eoat2/eoat2_gas_nozzle_collision.STL": "b2c098040a791e6c07e3de519de7eb3caf5391b59de01287283dba46a5ff0a89",
+    "meshes_0528/hongik_eoat2/eoat2_scanner_collision.STL": "66b3950d5cb93be3b6b0b84e77291f610bf7108932dc1a4effbf6314287c8212",
+    "meshes_0528/hongik_eoat2/eoat2_tool.json": "b5cbbbafc953e451cbd8a5f126bc1a26b493884c7053eb3833294c4fef128ea7",
+    "meshes_0528/hongik_eoat2/eoat2_torch_body_collision.STL": "ed425d9613fc716382dd1a6fbde9039da6c5f2d2369b72d1fa97bbd9b9ee21fc",
+    "meshes_0528/hongik_eoat2/eoat2_visual.STL": "8d5a1da8ff3d4b387b349953c139a288742b6fe63605ec6535a5def24c033aa6",
+    "meshes_0528/hongik_hbeam/hbeam_parts.json": "b1052f82684dfe021714dcf5f1210e36f171aafdf936c86b3fdccc10622bc340",
+    "meshes_0528/hongik_hbeam/parts/01_COLUMN_244.stl": "64ce21d649fc76eb59f101cbf33fbeb314a9fc6604db0e853774b66290f97395",
+    "meshes_0528/hongik_hbeam/parts/02_COLUMN_725.stl": "54a4da90bc5c5479e3cfadeffb7bf72c06c9626882f4ce7574abcc9f212e8a1b",
+    "meshes_0528/hongik_hbeam/parts/03_PLATE_WELD_REPL_V1_2_B_173.stl": "2574e3bdad1e2d07789edca8887c1d56ca62e0a3a2f466ef1a7adfc222b42034",
+    "meshes_0528/hongik_hbeam/parts/04_PLATE_WELD_REPL_V1_1_B_193.stl": "ad31307eb369bdc9a946be10b09eb9771b1d77230ade245bced8cc67c1ceb2f0",
+    "meshes_0528/hongik_hbeam/parts/05_PLATE_212.stl": "5b3455176c94566fe72f7ef534399b948cf97ba6b58c229ec204bb7e4acf92ff",
+    "meshes_0528/hongik_hbeam/parts/06_PLATE_307.stl": "1def8aca22ee38f8d2608994c1c0559ad241165a5e7f0fead3b80021b93a6283",
+    "meshes_0528/hongik_hbeam/parts/07_PLATE_326.stl": "896fddc8cee7f8f237b754538702ab90a063bdeaa15e5a90476a37660f094e75",
+    "meshes_0528/hongik_hbeam/parts/08_PLATE_338.stl": "f0768ff8cdc733931d23b1ddea24243651bcdbca60dac9696e356d7ae9022368",
+    "meshes_0528/hongik_hbeam/parts/09_PLATE_349.stl": "127f6fce7437faf21fe4bb62b2023252daf47c5c9c79a1dcce9dfa27972af790",
+    "meshes_0528/hongik_hbeam/parts/10_PLATE_363.stl": "69014f223c037aaf43ae0c07415474b8865211612ca1772c65fa2868a2ca956f",
+    "meshes_0528/hongik_hbeam/parts/11_PLATE_443.stl": "7ad956a2224c28a7f5e76e66819362d98cf751d6a095774f5fa6498174041c38",
+    "meshes_0528/hongik_hbeam/parts/13_PLATE_WELD_REPL_V1_1_532.stl": "ca0c4fc0bff9c40ea29dd1b8c0f792b68a9d838b324775af7322e6ac5f49f527",
+    "meshes_0528/hongik_hbeam/parts/14_PLATE_WELD_REPL_H1_2_551.stl": "af1d4af466ff0f4592c9a76f04fc25e467dc4dca474866dc4ec69d52a2ea3bd8",
+    "meshes_0528/hongik_hbeam/parts/15_PLATE_WELD_REPL_V1_2_598.stl": "1e3a537489461e537ed2d56141e5cecaac2b25e00192e97d5e58b7f16bec7faf",
+    "meshes_0528/hongik_hbeam/parts/16_PLATE_WELD_REPL_V1_3_611.stl": "7dff67ae6acc880add34d7e8006eeec232744422d7eb5549a26d7c95523bddec",
+    "meshes_0528/hongik_hbeam/parts/17_PLATE_WELD_REPL_V2_3_638.stl": "da4b729e4a911828aba71a50023c2b1d954e279dd55c3c67262b980674bc8526",
+    "meshes_0528/hongik_hbeam/parts/18_PLATE_WELD_REPL_V3_3_701.stl": "5aa8b0454fd79428a9be233120bb6aaece29e6f9ccc82c8827c1c55666a0b2df",
+    "meshes_0528/hongik_hbeam/parts/19_PLATE_800.stl": "38064dfb3b4dedeed7ff37f9904d357079bace52c635449bb370c36044611aa5",
+    "meshes_0528/hongik_hbeam/parts/20_PLATE_829.stl": "d2259b66a4455d23e8e936830e025ddc5075ef75788f20717759447c8d37653f",
+    "meshes_0528/hongik_hbeam/parts/21_PLATE_868.stl": "c11594f81544194c41033d9ad4c689428695dc45a6fd4be029abda0bf0a7dad5",
+    "meshes_0528/hongik_hbeam/parts/22_PLATE_880.stl": "bdb0df8c28478014718148a2b167154970bfdcf890d6eb34834b7140d23a0cca",
+    "meshes_0528/hongik_hbeam/parts/23_PLATE_893.stl": "bc2a2a359148b626c3b53bcbfba4cbe5dcbf87e44757aa7dcfb2c80662086c59",
+    "meshes_0528/hongik_hbeam/parts/25_PLATE_924.stl": "91e1f6d7a16e55ed0a52468e152913d5cda6c1d9758b7b0563692b7b487d4f12",
+    "meshes_0528/hongik_hbeam/parts/26_PLATE_937.stl": "aacc248ee09ba49d911590dd830013113015607cce943b8969d7424350990cdc"
+  },
+  "derived_assets_sha256": {
+    "meshes_0528/hongik_eoat2/eoat2_visual_no_wire.STL": "08f08771fcacf48506651410dc61833ba8d94a47cf453d454ec11f0f58efd724",
+    "meshes_0528/hongik_eoat2/eoat2_bracket_collision_no_dust_plate.STL": "726df4bb4466ee674d95f87c320b863a8578563cfe5455738dab6925c73e2ac3",
+    "meshes_0528/hongik_hbeam/parts/12_PLATE_WELD_REPL_H1_1_462.stl": "5a717e086f6f27e650f4130f47550f522ebe99e5b8de423d68d948daad15d3b5",
+    "meshes_0528/hongik_hbeam/parts/24_PLATE_905.stl": "a6560f2ed13028bf1dbf310d50ac7cc935828fccce02ba6283dae3c509323560"
+  },
+  "derived_assets": {
+    "eoat2_visual_no_wire.STL": {
+      "source": "meshes_0528/hongik_eoat2/eoat2_visual.STL",
+      "recipe": "Keep original facets except bracket dust plate at indices [37730, 37742) and 48 trailing CAD wire facets. Both shapes are defined in the URDF.",
+      "triangles": 111040,
+      "removed_wire_triangles": 48,
+      "removed_dust_plate_triangles": 12
+    },
+    "eoat2_bracket_collision_no_dust_plate.STL": {
+      "source": "meshes_0528/hongik_eoat2/eoat2_bracket_collision.STL",
+      "recipe": "Keep the first 37730 STL facets and replace the final 12 dust plate facets with a box in the URDF bracket link.",
+      "triangles": 37730,
+      "removed_dust_plate_triangles": 12
+    },
+    "12_PLATE_WELD_REPL_H1_1_462.stl": {
+      "source": "Delivered 13 mm H-beam bevel insert of the same name",
+      "source_sha256": "3930ca41f4a2522474e2597ee3026d2b7e4108af0066cdd19b3e920dca4e139a",
+      "recipe": "Clip at MODEL Z=1013 mm and close the cut with a planar cap. The original bevel below the cut and the backing contact at Z=1003 mm set the groove geometry.",
+      "triangles": 126
+    },
+    "24_PLATE_905.stl": {
+      "source": "Delivered 13 mm adjoining beam flange of the same name",
+      "source_sha256": "383a992ca9c3a8b6f07b00d7a1a319243d45528a8d93679a19afd30d21e868c9",
+      "recipe": "Clip at MODEL Z=1013 mm and close the cut with a planar cap. The flange shares the 10 mm bevel insert's top and bottom planes.",
+      "triangles": 362
+    }
+  }
+}

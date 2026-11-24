@@ -303,3 +303,126 @@ def test_selected_pass_teaching_save_load_and_apply(tmp_path):
     host.node.resolve_tcp_joint_states.assert_not_called()  # requires_ik False: exact restore
     assert (tmp_path / "init_weld_end.yaml").is_file()
     assert host.linear_tcp_endpoints[0].position.z == pytest.approx(0.010)
+
+
+def test_load_single_3g_p2_without_other_passes_keeps_full_pose_ik(tmp_path, monkeypatch):
+    write_pass_folder(tmp_path)
+    for k in (1, 3, 4):
+        (tmp_path / f"pass_{k}.yaml").unlink()
+    path = tmp_path / "pass_2.yaml"
+    doc = yaml.safe_load(path.read_text())
+    doc.update(requires_ik=True, generated_from={"weld_position": "3G"})
+    doc["poses"]["weld_wait"] = entry(pose(0.2, 0.1, 0.2))
+    path.write_text(yaml.safe_dump(doc))
+    host, controller = make_host(tmp_path, welding_position="3G", selected_pass_number=Var(1))
+    host._selected_pass = lambda: host.selected_pass_number.get()
+    host.linear_tcp_endpoints = [None, None]
+    host._invalidate_seam_correction_runtime = Mock()
+    host._seam_reference_yaml_path = lambda group: tmp_path / "seam_ref.yaml"
+    host.teaching_pose_changed = Mock()
+    ik = Mock()
+    monkeypatch.setattr(controller_module, "start_tcp_ik_batch", ik)
+    assert controller.load_scan_pass_3g(tmp_path, 2)
+    assert set(host.four_pass_references) == {2}
+    assert host.selected_pass_number.get() == 2
+    assert xyz(host.linear_tcp_endpoints[0]) == xyz(pass_poses(2)["start"])
+    assert {t[4] for t in ik.call_args.args[1]} == {
+        "weld_start", "weld_end", "weld_start_wait", "weld_goal_wait", "weld_wait", "weld_finish"}
+    host.node.run_sequence_cartesian_motion.assert_not_called()
+    # An unreadable fill estimate remains blocked, even in the single-pass route.
+    doc["target_review_required"] = ["unmeasured fill fallback"]
+    path.write_text(yaml.safe_dump(doc))
+    ik.reset_mock()
+    assert not controller.load_scan_pass_3g(tmp_path, 2)
+    ik.assert_not_called()
+
+
+def test_applied_scan_pass_keeps_its_scan_estimate_provenance(tmp_path):
+    """Operator 2026-11-12: a pass generated from a scan marks each pose capture_source "scan_estimate"; applying it
+    keeps that mark (the 3G start touch then takes the START height from the touch). A stale capture of another pose
+    is still cleared."""
+    write_pass_folder(tmp_path)
+    for number in range(1, 5):
+        path = tmp_path / f"pass_{number}.yaml"
+        doc = yaml.safe_load(path.read_text())
+        for entry_doc in doc["poses"].values():
+            entry_doc["capture_provenance"] = {"capture_source": "scan_estimate", "joint_state": "IK seed"}
+        doc["requires_ik"] = True
+        path.write_text(yaml.safe_dump(doc))
+    host, controller = make_host(tmp_path)
+    controller.load_references()
+    assert host.four_pass_references[1]["capture_provenance"]["weld_start"]["capture_source"] == "scan_estimate"
+    host.teaching_capture_provenance.update(weld_start={"capture_source": "measured_joint_fk"},
+                                            robot_start={"capture_source": "measured_joint_fk"})
+    host.linear_tcp_endpoints = [None, None]
+    host._invalidate_seam_correction_runtime = Mock()
+    host._seam_reference_yaml_path = lambda group: tmp_path / "seam_ref.yaml"
+    host._initial_state_yaml_path = lambda group, name: tmp_path / f"init_{name}.yaml"
+    host.teaching_pose_changed = Mock()
+    host.selected = 1
+    controller.apply_selected_pass_teaching(False)
+    assert host.teaching_capture_provenance["weld_start"]["capture_source"] == "scan_estimate"
+    assert host.teaching_capture_provenance["weld_end"]["capture_source"] == "scan_estimate"
+    assert "robot_start" not in host.teaching_capture_provenance           # not in the pass file: cleared
+
+
+def test_manual_pass_without_provenance_applies_as_before(tmp_path):
+    write_pass_folder(tmp_path)
+    host, controller = make_host(tmp_path)
+    controller.load_references()
+    assert host.four_pass_references[1]["capture_provenance"] == {}
+    host.teaching_capture_provenance.update(weld_start={"capture_source": "scan_estimate"})
+    host.linear_tcp_endpoints = [None, None]
+    host._invalidate_seam_correction_runtime = Mock()
+    host._seam_reference_yaml_path = lambda group: tmp_path / "seam_ref.yaml"
+    host._initial_state_yaml_path = lambda group, name: tmp_path / f"init_{name}.yaml"
+    host.teaching_pose_changed = Mock()
+    host.selected = 1
+    controller.apply_selected_pass_teaching(False)
+    assert "weld_start" not in host.teaching_capture_provenance
+
+
+def test_review_only_pass_loads_but_cannot_be_applied_or_moved(tmp_path):
+    from construct_robot.io.teaching_yaml import read_pass_teaching_reference
+    write_pass_folder(tmp_path)
+    path=tmp_path/'pass_2.yaml'
+    doc=yaml.safe_load(path.read_text())
+    doc['target_review_required']=['P2 start: no measured bead toe']
+    path.write_text(yaml.safe_dump(doc))
+    ref=read_pass_teaching_reference(path,2)
+    with pytest.raises(ValueError,match='Pass 2 target needs review'):
+        controller_module.require_usable_pass_target(ref,2)
+    controller_module.require_usable_pass_target(read_pass_teaching_reference(tmp_path/'pass_3.yaml',3),3)
+    host=SimpleNamespace(_selected_pass=lambda:2, _validate_four_pass_source_hashes=lambda:None,
+                         four_pass_corrected={2:{'start':pose(0,0,0)}},four_pass_references={2:ref},error=Mock())
+    controller=MultipassController(host)
+    controller.apply_selected_pass_teaching(False)
+    assert 'needs review' in host.error.call_args[0][0]
+    controller.go_to_corrected_endpoint('start')
+    assert 'needs review' in host.error.call_args[0][0]
+
+
+def test_load_single_1g_p4_keeps_ik_and_rejects_3g_files(tmp_path, monkeypatch):
+    write_pass_folder(tmp_path)
+    path = tmp_path / 'pass_4.yaml'
+    doc = yaml.safe_load(path.read_text())
+    doc.update(requires_ik=True, generated_from={'weld_position': '1G'})
+    doc['poses']['weld_wait'] = entry(pose(.2, .1, .2))
+    path.write_text(yaml.safe_dump(doc))
+    host, controller = make_host(tmp_path, welding_position='1G', selected_pass_number=Var(1))
+    host._selected_pass = lambda: host.selected_pass_number.get()
+    host.linear_tcp_endpoints = [None, None]
+    host._invalidate_seam_correction_runtime = Mock()
+    host._seam_reference_yaml_path = lambda group: tmp_path / 'seam_ref.yaml'
+    host.teaching_pose_changed = Mock()
+    ik = Mock()
+    monkeypatch.setattr(controller_module, 'start_tcp_ik_batch', ik)
+    assert controller.load_scan_pass(tmp_path, 4, '1G')
+    assert host.selected_pass_number.get() == 4
+    ik.assert_called_once()
+    host.node.run_sequence_cartesian_motion.assert_not_called()
+    doc['generated_from']['weld_position'] = '3G'
+    path.write_text(yaml.safe_dump(doc))
+    ik.reset_mock()
+    assert not controller.load_scan_pass(tmp_path, 4, '1G')
+    ik.assert_not_called()

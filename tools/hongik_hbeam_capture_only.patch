@@ -1,0 +1,398 @@
+--- lab_hbeam.py
++++ lab_hbeam.py
+@@ -316,7 +316,24 @@
+             _say(f"the body's pose: from the placed joint {decl['body_from']['joint']} ({decl['body_from']['path']}) - the same body; "
+                  "this joint's teach does not see the position along its own groove")
+         prof = HP.load_teach_profiles(Path(a.teach).expanduser(), teach)
++        omitted = {}
++        if a.joint == "web":
++            from construct_robot.application.hbeam_scan_fixture import DESIGN_ID, exclude_magnet_returns
++            if model["doc"].get("id") == DESIGN_ID:
++                prof, omitted = exclude_magnet_returns(teach, model["doc"], decl, prof)
+         res = HP.place(teach, model, a.joint, decl, profiles=prof)
++        if decl["sigma_at"] == "joint":
++            from construct_robot.core.hbeam_placement import JOINT_PLACEMENT_WARNING, joint_line_displacement, joint_line_warning
++            joint = HP.model_hit_line(model["doc"]["joints"][a.joint])
++            check = joint_line_displacement(decl, res["T_base_model"], joint)
++            res["joint_line_check"] = check
++            res["warnings"] = [w for w in res["warnings"] if not w.startswith(JOINT_PLACEMENT_WARNING)]
++            if warning := joint_line_warning(check):
++                res["warnings"].append(warning)
++        if omitted:
++            res["column_recess_filter"] = omitted
++            for name, record in omitted.items():
++                _say(f"  {name}: excluded {record['columns']} laser columns on the near surface inside the column recess")
+     except HP.PlacementError as e:
+         _say(f"REFUSED: {e}")
+         return 2
+@@ -327,7 +344,10 @@
+     op.write_text(json.dumps(gi, indent=1) + "\n", encoding="utf-8")
+     sa = res["sigma_axes"]
+     _say(f"joint {a.joint}: placed design model -> {op}")
+-    _say(f"  shift from the declared placement {np.round(res['shift_from_declared_mm'], 1).tolist()} mm (base)")
++    _say(f"  model origin moved {np.round(res['shift_from_declared_mm'], 1).tolist()} mm (base)")
++    if check := res.get("joint_line_check"):
++        _say(f"  joint ends moved across/normal {np.round(check['ends_across_normal_mm'], 1).tolist()} mm "
++             f"(S, E); maximum {check['worst_mm']:.1f} mm, limit {check['limit_mm']:.1f} mm")
+     _say(f"  1-sigma at the worse end: along {sa['along_mm']:.1f} / across {sa['across_mm']:.1f} / normal {sa['normal_mm']:.1f} mm")
+     for r in res["positions"]:
+         fmt = lambda v: "-" if v is None else f"{v:.2f}"   # noqa: E731
+@@ -506,6 +526,12 @@
+     return rc, time.monotonic() - t0
+ 
+ 
++def _end_estimator_argv(python, request, out):
++    runner = Path(__file__).resolve().parents[1] / "endpoint_estimator" / "hbeam_lateral_native.py"
++    entry = [str(runner)] if runner.is_file() else ["-m", "scan_l0.kiro_ends"]
++    return [python, *entry, "--request", str(request), "--out", str(out)]
++
++
+ def _ends_summary(est: dict) -> dict:
+     """The end estimate's S / E (base, m), sigma along, length - as far as the estimate states them."""
+     out = {}
+@@ -645,7 +671,41 @@
+                   "along the seam")
+ 
+ 
++def _scan_teaching_job(job_path, reference_path):
++    """Copy the case job alongside the original so the capture records the saved posture snapshot."""
++    ref = yaml.safe_load(Path(reference_path).read_text(encoding="utf-8"))
++    teaching = ref.get("hbeam_scan_teaching")
++    if teaching is None:
++        return job_path, None
++    job = Path(job_path)
++    doc = yaml.safe_load(job.read_text(encoding="utf-8"))
++    doc["meta"] = {**(doc.get("meta") or {}), "hbeam_scan_teaching": teaching}
++    derived = job.with_name("job_hbeam_teaching.yaml")
++    derived.write_text(yaml.safe_dump(doc, sort_keys=False), encoding="utf-8")
++    return str(derived), teaching
++
++
+ def cmd_run(a) -> int:
++    if a.capture_only and a.completed_pass is not None:
++        _say("REFUSED: --capture-only requires a scan before welding")
++        return 2
++    p1_baseline = getattr(a, "p1_baseline", None)
++    if p1_baseline and (a.joint != "web" or not a.capture_only or a.completed_pass is not None):
++        _say("REFUSED: --p1-baseline requires a web capture-only run")
++        return 2
++    if p1_baseline:
++        from construct_robot.application.hbeam_p2_rescan import freeze_baseline, touch_baseline
++        from construct_robot.application.hbeam_sensing import latest_touch_correction
++        try:
++            touch_selection = latest_touch_correction(p1_baseline)
++            touch_baseline(p1_baseline, selected=touch_selection)
++        except (OSError, ValueError, KeyError, TypeError) as e:
++            _say(f"REFUSED: P1 rescan: {e}")
++            return 2
++        if a.view_of or a.arm_configuration:
++            _say("REFUSED: the P1 rescan uses the selected baseline's scan view")
++            return 2
++        a.view_of = str(touch_selection[0])
+     from . import kiro_r5_io as K
+     from .kiro_case import CaseError, _r5_env, capture_wire_problem, materialize_goal
+     from scan_l0 import kiro_joint_spec as JS
+@@ -656,11 +716,34 @@
+     from .precision_sensing_server import kiro_platform
+     plat0 = kiro_platform(_params(a.platform_config))
+     p0 = _params(a.platform_config)
++    shared_scene = os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1"
+     scene_srv = (str(((p0.get("moveit_jtc") or {}).get("get_scene_service")) or "/get_planning_scene")
+-                 if (p0.get("kiro") or {}).get("cable_collision") else "")
++                 if shared_scene or (p0.get("kiro") or {}).get("cable_collision") else "")
+     urdf, T_bg, acm, acm_err = robot_description(plat0["robot_description_topic"], a.wait_s, base_frame=plat0["base_frame"],
+                                                  gravity_frame=plat0["gravity_frame"], scene_service=scene_srv)
+     ctx, plat = lab_context(a, urdf, T_bg, acm, acm_err)
++    if shared_scene:
++        from dataclasses import replace
++        from scan_l0.config import excluded_robot_links
++        from .kiro_cable_collision import acm_pair_allowed
++
++        if acm is None:
++            _say(f"REFUSED: MoveIt 충돌 설정을 읽을 수 없습니다 ({acm_err})")
++            return 2
++        if acm_pair_allowed(acm, "hongik_welding_wire_link", "hongik_hbeam_link"):
++            _say("REFUSED: MoveIt에서 와이어와 H형강의 충돌 검사가 꺼져 있습니다.")
++            return 2
++
++        # In the offline cell check the placed specimen replaces its nominal CAD.
++        # The MoveIt server still checks its original robot description and ACM.
++        links, source = excluded_robot_links(ctx.platform_params)
++        params = dict(ctx.platform_params)
++        params["excluded_robot_links"] = list(dict.fromkeys([*links, "hongik_hbeam_link"]))
++        params["excluded_robot_links_source"] = (
++            "H-beam cell preflight: the placed design replaces the nominal specimen CAD"
++            + (f"; other exclusions: {source}" if links else "")
++        )
++        ctx = replace(ctx, platform_params=params)
+     rescan = None
+     if getattr(a, "completed_pass", None) is not None:
+         try:
+@@ -678,7 +761,13 @@
+     os.environ["R5_CELL_REFERENCE_POSTURE"] = ctx.cell_reference_posture
+     t0 = time.monotonic()
+     try:
+-        case = materialize_goal(goal, a.setup, ctx, delivery="ends", global_input_path=a.global_input,
++        setup_file = a.setup
++        if a.joint == "web":
++            from construct_robot.application.hbeam_scan_fixture import protect_column_recess
++            setup_file = protect_column_recess(a.setup, a.out_root, ctx, gi, PLACEMENT)
++            if setup_file != a.setup:
++                _say(f"3G scan protected column recess: {setup_file}")
++        case = materialize_goal(goal, setup_file, ctx, delivery="ends", global_input_path=a.global_input,
+                                 declared_length_mm=getattr(a, "length_mm", None))
+     except (K.InvalidGoal, CaseError) as e:
+         _say(f"REFUSED: case: {type(e).__name__}: {e}")
+@@ -687,6 +776,19 @@
+     res = dict(schema=RESULT_SCHEMA, joint=a.joint, run_dir=str(run), global_input=dict(path=gi["path"], sha256=gi["sha256"]),
+                platform_config=dict(path=str(ctx.platform_config), sha256=_sha(ctx.platform_config)), warnings=case.get("warnings"),
+                case_s=time.monotonic() - t0, dry_run=bool(a.dry_run), confirm=a.confirm)
++    if p1_baseline:
++        try:
++            prospective = json.loads(Path(case["ends_request"]).read_text(encoding="utf-8"))
++            rescan = freeze_baseline(p1_baseline, run, a.weld_references, post_request=prospective,
++                                     selected=touch_selection)
++        except (OSError, ValueError, KeyError, TypeError) as e:
++            _say(f"REFUSED: P1 rescan: {e}")
++            return 2
++        res["p1_rescan"] = rescan["p1_rescan"]
++        _say(f"P1 rescan baseline: {Path(p1_baseline).parent.name} (both ends touched)")
++    for pair in case["robot_model_policy"]["cable_collision"].get("pairs", ()):
++        if pair.get("moveit_exception"):
++            _say(f"  기존 MoveIt 케이블 충돌 검사 예외 적용 · {' ↔ '.join(pair['pair'])}")
+     _say(f"case {case['tag']}: {run} ({res['case_s']:.1f} s)")
+     try:                                           # the joint's length the scan keeps (the design model's, or the one declared here)
+         spec_doc = json.loads((run / "case" / "joint_spec.json").read_text(encoding="utf-8"))
+@@ -702,8 +804,11 @@
+     for w in case.get("warnings") or []:
+         _say("  " + str(w))
+     cap = case["capture"]
++    capture_job, teaching = cap["job"], None
++    if a.joint == "web" and rescan is None and not (a.view_of or a.arm_configuration):
++        capture_job, teaching = _scan_teaching_job(capture_job, ctx.cell_reference_posture)
+     cap_res = run / "capture.json"
+-    argv = [ctx.client_python, "-m", "hongik_scan_ros.scan_back_forth_client", "--job", cap["job"], "--out", cap["out_name"],
++    argv = [ctx.client_python, "-m", "hongik_scan_ros.scan_back_forth_client", "--job", capture_job, "--out", cap["out_name"],
+             "--expected-mode", a.expected_mode, "--confirm", a.confirm,
+             "--measure-speed", repr(float(cap["measure_speed_mm_s"] if a.measure_speed_mm_s is None else a.measure_speed_mm_s)),
+             "--pitch-deg", repr(float(cap["pitch_deg"])), "--result-json", str(cap_res)]
+@@ -723,6 +828,11 @@
+             view_args = ["--configuration", str(pv["arm_configuration"]), "--set", f"job.tool_yaw_along_SE={int(pv['tool_yaw_along_SE']):d}"]
+             view_line = (f"view: arm configuration {pv['arm_configuration']}, tool yaw {int(pv['tool_yaw_along_SE']):+d} along S->E (the "
+                          f"previous scan's: standoff {pv['standoff_mm']:.1f} mm - start the rescan from the posture that scan started from)")
++        elif teaching is not None:
++            family, yaw = teaching["wrist_family"], teaching["tool_yaw_along_SE"]
++            view_args = ["--configuration", family, "--set", f"job.tool_yaw_along_SE={yaw:d}"]
++            view_line = f"3G 저장 교시 · 첫 방향 {teaching['first_direction']} · 손목 {family} · S->E 기준 tool yaw {yaw:+d}"
++            res["scan_teaching"] = teaching
+         else:
+             view_args, view_line = capture_view(a, a.joint)
+     except (OSError, ValueError, KeyError, TypeError) as e:
+@@ -730,6 +840,8 @@
+         return 2
+     argv += view_args
+     _say(view_line)
++    if a.standoff_mm is not None:
++        argv.extend(("--standoff-mm", str(a.standoff_mm)))
+     if a.dry_run:
+         argv.append("--dry-run")
+     _say("capture: " + " ".join(argv[2:]))
+@@ -765,10 +877,22 @@
+     sm = Path(a.sensor_model).expanduser().resolve()
+     req["scan_sensor"] = json.loads(sm.read_text(encoding="utf-8"))
+     res["sensor_model"] = dict(path=str(sm), sha256=_sha(sm))
++    if a.joint == "web":
++        from construct_robot.application.hbeam_scan_fixture import exclude_keepout_from_optics
++        exclude_keepout_from_optics(req, out)
+     rq.write_text(json.dumps(req, indent=1), encoding="utf-8")
++    if a.capture_only:
++        result_path = run / "LAB_HBEAM_RESULT.json"
++        result_path.write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
++        next_step = "P2 correction" if p1_baseline else "the end points"
++        _say(f"capture saved: {result_path}; run estimate for {next_step}")
++        from construct_robot.nodes.hbeam_scan_result_viz import show_shared_result
++
++        show_shared_result(result_path)
++        return 0
+     env = _r5_env(ctx)
+     env.update(PYTHONUNBUFFERED="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+-    rc_e, wall_e = _child([ctx.r5_python, "-m", "scan_l0.kiro_ends", "--request", str(rq), "--out", str(out)], out / "estimator.log",
++    rc_e, wall_e = _child(_end_estimator_argv(ctx.r5_python, rq, out), out / "estimator.log",
+                           env=env, cwd=str(ctx.r5_root), limit_s=float(a.computation_limit_s))
+     res.update(estimator_rc=rc_e, estimator_wall_s=wall_e)
+     for ln in (out / "estimator.log").read_text(errors="replace").splitlines():
+@@ -837,6 +961,15 @@
+         if not rq.is_file():
+             raise ValueError(f"{rq}: the run wrote no estimate request")
+         pc = a.platform_config or res["platform_config"]["path"]
++        p1_rescan = res.get("p1_rescan")
++        if p1_rescan:
++            from .lab_hbeam_touch import scan_view, view_difference
++            from construct_robot.application.hbeam_p2_rescan import validate_rescan_request
++            request = json.loads(rq.read_text(encoding="utf-8"))
++            validate_rescan_request(request, p1_rescan)
++            view = view_difference(scan_view(p1_rescan["baseline"]), scan_view(rp))
++            if not view["same"]:
++                raise ValueError("P1 rescan requires the pre-weld wrist configuration and tool yaw")
+ 
+         def share(pkg):
+             try:
+@@ -849,14 +982,14 @@
+         _say(f"REFUSED: {type(e).__name__}: {e}")
+         return 2
+     _say(f"run {run.name} (joint {res.get('joint')}): the end estimate again on its capture {(res.get('capture') or {}).get('out_dir')}")
+-    keep = run / ("ends_before_" + _dt.datetime.now().strftime("%Y%m%d-%H%M%S"))
++    keep = run / ("ends_before_" + _dt.datetime.now().strftime("%Y%m%d-%H%M%S-%f"))
+     shutil.copytree(out, keep)
+     for f in out.iterdir():
+-        if f.name != "request.json":
++        if f.name not in {"request.json", "optical_geometry"}:
+             shutil.rmtree(f) if f.is_dir() else f.unlink()
+     env = _r5_env(types.SimpleNamespace(r5_root=a.r5_root))
+     env.update(PYTHONUNBUFFERED="1", OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1", MKL_NUM_THREADS="1")
+-    rc_e, wall_e = _child([a.r5_python, "-m", "scan_l0.kiro_ends", "--request", str(rq), "--out", str(out)], out / "estimator.log",
++    rc_e, wall_e = _child(_end_estimator_argv(a.r5_python, rq, out), out / "estimator.log",
+                           env=env, cwd=str(Path(a.r5_root).resolve()), limit_s=float(a.computation_limit_s))
+     for ln in (out / "estimator.log").read_text(errors="replace").splitlines():
+         if ln.startswith("[ends]"):
+@@ -866,12 +999,45 @@
+                                                                  end_estimate=(res.get("end_estimate") or {}).get("sha256"))))
+     res.update(estimator_rc=rc_e, estimator_wall_s=wall_e)
+     res.pop("end_estimate", None)
++    res.pop("touch_candidate", None)
+     pf = out / "end_estimate.json"
+-    if rc_e == 0 and pf.is_file():
++    mj = out / "measured_joint.json"
++    if p1_rescan:
++        from construct_robot.application.hbeam_p2_rescan import make_report, measure_pre_weld_landings
++        from construct_robot.application.hbeam_sensing import read_report, write_report
++        from construct_robot.application.hbeam_weld_reference import source_record
++        res.pop("p2_correction", None)
++        res.pop("p2_error", None)
++        if rc_e == 0:
++            try:
++                validate_rescan_request(request, p1_rescan)
++                estimate = read_report(pf)
++                pre_heights = measure_pre_weld_landings(request, estimate)
++                report = make_report(rp, request, estimate, read_report(mj), view, pre_heights)
++                target = out / "p2_correction.json"
++                write_report(target, report)
++                res["p2_correction"] = source_record(target)
++                _say(f"P2 correction ready for review: {target}")
++            except (OSError, ValueError, KeyError, TypeError, StopIteration) as e:
++                rc_e = 2
++                res["p2_error"] = str(e)
++                _say(f"P2 correction unavailable: {e}")
++        else:
++            diagnostics = read_report(out / "failure_diagnostics.json")
++            res["p2_error"] = diagnostics.get("error") or "see estimator.log"
++            _say(f"P2 correction unavailable: {res['p2_error']}")
++    elif rc_e == 0 and pf.is_file():
+         res["end_estimate"] = dict(path=str(pf), sha256=_sha(pf), summary=_ends_summary(json.loads(pf.read_text(encoding="utf-8"))))
++    elif rc_e == 2 and pf.is_file() and mj.is_file():
++        from construct_robot.application.hbeam_sensing import read_report, touch_candidate, write_report
++        candidate = touch_candidate(read_report(pf), read_report(mj), read_report(rq))
++        if candidate is not None:
++            write_report(pf, candidate)
++            res["touch_candidate"] = dict(path=str(pf), sha256=_sha(pf))
++            _say(f"WARNING: {candidate['warnings'][-1]}")
+     rp.write_text(json.dumps(res, indent=1, default=str), encoding="utf-8")
+     _say(f"result: {rp} (estimator rc {rc_e}, {wall_e:.1f} s; the files of before: {keep.name})")
+-    return 0 if rc_e == 0 else 1
++    return 0 if rc_e == 0 or "touch_candidate" in res else 1
+ 
+ 
+ def keep_previous_teach(d) -> Optional[Path]:
+@@ -913,11 +1079,10 @@
+     """Two touches of the wire tip (Jog tab records) against the same two points of the joint's scan -> the correction the arrival
+     applies (hongik_scan_ros.lab_hbeam_touch). Files only."""
+     from . import lab_hbeam_touch as LT
+-    from .lab_hbeam_arrive import newest_run_result
+     if getattr(a, "against", ""):
+         # a CHECK: the touches against the scan with an existing correction applied (no new correction is written)
+         try:
+-            rp = newest_run_result(a.result)
++            rp = LT.newest_touch_result(a.result)
+             f = LT.newest_correction(a.against)
+             corr = json.loads(Path(f).read_text(encoding="utf-8"))
+             if str(corr.get("joint")) != a.joint:
+@@ -943,14 +1108,20 @@
+         _say(f"wrote {out}")
+         return 0
+     try:
+-        rp = newest_run_result(a.result)
++        rp = LT.newest_touch_result(a.result)
+         keep = None
+         if len(a.labels) == 1:                      # one touch: the rotation of the newest existing correction is kept
+             if not getattr(a, "rotation_of", ""):
+                 raise ValueError("one record label needs --rotation-of (an existing touch correction of this joint)")
+             f0 = LT.newest_correction(a.rotation_of)
+             keep = dict(json.loads(Path(f0).read_text(encoding="utf-8")), file=dict(path=str(f0)))
+-        doc = LT.touch_correction(rp, a.records, a.labels, a.feature, rotation_from=keep)
++        out = Path(a.out).expanduser().resolve()
++        gui_correction = out == Path(rp).resolve().with_name("gui_correction.json") and len(a.labels) == 2
++        records = a.records
++        if gui_correction:
++            from construct_robot.application.hbeam_sensing import freeze_touch_records
++            records = freeze_touch_records(rp, records)
++        doc = LT.touch_correction(rp, records, a.labels, a.feature, rotation_from=keep)
+     except (OSError, ValueError, KeyError, TypeError) as e:
+         _say(f"REFUSED: {type(e).__name__}: {e}")
+         return 2
+@@ -959,7 +1130,8 @@
+         return 2
+     # when the scan was taken against when the wire touched: the pair holds while neither the joint nor the arm moved in between
+     import datetime as _dt
+-    t_scan = _dt.datetime.fromtimestamp(rp.stat().st_mtime)
++    capture_record = rp.with_name("capture.json")
++    t_scan = _dt.datetime.fromtimestamp((capture_record if capture_record.is_file() else rp).stat().st_mtime)
+     ages = []
+     for q in doc["points"]:
+         try:
+@@ -967,17 +1139,23 @@
+         except ValueError:
+             ages.append(None)
+     doc["touch_after_the_scan_h"] = ages
+-    out = Path(a.out).expanduser()
+     out.parent.mkdir(parents=True, exist_ok=True)
+-    out.write_text(json.dumps(doc, indent=1), encoding="utf-8")
++    if gui_correction:
++        from construct_robot.application.hbeam_sensing import write_report
++        write_report(out, doc)
++    else:
++        out.write_text(json.dumps(doc, indent=1), encoding="utf-8")
+     fit = doc["fit"]
++    if candidate := doc["reference_scan"].get("touch_candidate"):
++        _say(f"WARNING: touch used {candidate['observed_end']} observed / {candidate['inferred_end']} inferred from design length.")
+     _say(f"joint {a.joint}: the wire tip ({doc['wire_mm']:g} mm) touched the section's {doc['feature']} at "
+          f"{'both ends' if len(doc['points']) == 2 else 'the end ' + doc['points'][0]['end']} of the scan {rp.parent.name}")
+     for q in doc["points"]:
+         d = q["touched_minus_scan_mm"]
++        tilt = q['tool_rotation_from_arrival_attitude_deg']
++        attitude_note = f"; the tool was turned {tilt:.2f} deg from the arrival attitude" if tilt is not None else ""
+         _say(f"  end {q['end']} (record {q['record']['label']!r}, entry {q['record']['index']}, {q['record']['time']}): touched - scan = "
+-             f"along {d['along']:+.1f} / across {d['across']:+.1f} / normal {d['normal']:+.1f} mm; the tool was turned "
+-             f"{q['tool_rotation_from_arrival_attitude_deg']:.2f} deg from the arrival attitude")
++             f"along {d['along']:+.1f} / across {d['across']:+.1f} / normal {d['normal']:+.1f} mm{attitude_note}")
+         if "wire_seat_from_the_vertex_mm" in q:
+             w = q["wire_seat_from_the_vertex_mm"]
+             _say(f"    the scan's point is where the wire end rests there (the whole end of the {2 * w['wire_radius_mm']:g} mm wire on "
+@@ -1055,7 +1233,10 @@
+     r.add_argument("--client-python", default="")
+     r.add_argument("--confirm", default="each", help="the capture client's confirm mode (lab: supervised)")
+     r.add_argument("--measure-speed-mm-s", type=float, default=None, help="the scan legs' speed setting (default: the case's)")
++    r.add_argument("--standoff-mm", type=float, help="fixed optical scan distance in mm, checked by the capture planner")
+     r.add_argument("--expected-mode", default="real", choices=("real", "simulation"))
++    r.add_argument("--p1-baseline", help="web pre-weld LAB_HBEAM_RESULT.json with both ends touched")
++    r.add_argument("--weld-references", help=argparse.SUPPRESS)
+     r.add_argument("--completed-pass", type=int, default=None,
+                    help="a RESCAN after this pass was welded (1 = the first): the same sweep, then the joint's newest finished "
+                         "estimate before this pass is moved with the faces welding leaves as they were (nothing of the filled "
+@@ -1079,6 +1260,7 @@
+     r.add_argument("--computation-limit-s", type=float, default=180.0)
+     r.add_argument("--computation-limit-source", default="user decision D6 2026-11-04: the computation limit is 3 minutes")
+     r.add_argument("--wait-s", type=float, default=30.0)
++    r.add_argument("--capture-only", action="store_true", help="save the sweep and end-estimate request for a separate estimate step")
+     r.add_argument("--dry-run", action="store_true", help="the case and the capture plan only (nothing is sent)")
+     e = sub.add_parser("estimate", help="the end estimate again on a run's capture (files only): this tree's estimator on the run's request")
+     e.add_argument("--result", required=True, help="the run's LAB_HBEAM_RESULT.json, or a folder: the newest run with a finished capture")

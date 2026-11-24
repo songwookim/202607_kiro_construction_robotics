@@ -1,0 +1,166 @@
+{
+  "I.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_state.yaml",
+    "sha256": "7fcd44dbe525d025af53cd83055bc013f3529af73d31074c090bdc390a3473b6"
+  },
+  "O.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_start_wait_state.yaml",
+    "sha256": "7be1e43fea93f26c44f080dc5fdd5f6658753dc539bfdd44467fd3ef6a1fee33"
+  },
+  "P.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_wait_state.yaml",
+    "sha256": "18869d8d5e538408feef621f619004e169ea451490e4388855aa71bd0bcca7b4"
+  },
+  "J.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_end_state.yaml",
+    "sha256": "541dca24427079e4adf0c7ff55a9f30c5e0275971e458b78084ac91848fffb32"
+  },
+  "K.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_goal_wait_state.yaml",
+    "sha256": "6c81758fac685f258e44b3cf34d51d9edef76a2460690ee62b10bfcafd9a67fa"
+  },
+  "L.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/right_manipulator_weld_finish_state.yaml",
+    "sha256": "980e7cdf8676d70ecf71c40958f850d6caf1ea513cb9420f2eeb5b05ba5b03d5"
+  },
+  "scan.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/scan.json",
+    "sha256": "138f5ac7c92c384df00d4c2616ea1454568d7ac04800e3069b0f1db7c549fc19"
+  },
+  "scan.npz": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/scan.npz",
+    "sha256": "f4afda264dc83adfe9db1800909dfcc1d094ad67c502e13653cf9970a92a2cbf"
+  },
+  "original_estimate/estimate.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/estimate.json",
+    "sha256": "a0b83b309ab749498a6e028d24afde1f90f5d544e7cc19ad38a168545a13ea6b"
+  },
+  "original_estimate/calib_used.json": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/calib_used.json",
+    "sha256": "20b242d2e1b32718eb04c60cf12a77303a9d963b140426a0bb5668da65ab8dcd"
+  },
+  "original_estimate/kiro/pass_1_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_1_info.yaml",
+    "sha256": "564312df2e46722e056aa69aac5f4514697841ef84576e6f031389874ffe0f35"
+  },
+  "original_estimate/kiro/pass_2_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_2_info.yaml",
+    "sha256": "7b3b2f8de82cfc962f3596e64468f383aa72371f4149fa2cf09d187f1a89413e"
+  },
+  "original_estimate/kiro/pass_2.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_2.yaml",
+    "sha256": "9af2a1de51e8176769b1fc711d0456416247446a9e297eedbe961e23e6300444"
+  },
+  "original_estimate/kiro/pass_3_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_3_info.yaml",
+    "sha256": "93f6bf93d00c91ea3030567481ebb439c6329140cbdd3fe7cbc9092b566e1e39"
+  },
+  "original_estimate/kiro/pass_3.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_3.yaml",
+    "sha256": "3223dc002033ed99fe62fb6c4f9b67722cbb2198ba497c9b2b9ce8c82b2e1b57"
+  },
+  "original_estimate/kiro/pass_4_info.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_4_info.yaml",
+    "sha256": "cb3fce10432772f3523b7d07bf61961f6036a8167d15594c28890f8a7068758b"
+  },
+  "original_estimate/kiro/pass_4.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_4.yaml",
+    "sha256": "45dc60287dec2011714b86fbfd136222207ae3b6727cd6745e60b954f4cfa1ed"
+  },
+  "original_estimate/kiro/pass_1.yaml": {
+    "source": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-185255_scan/hongik_estimate/kiro/pass_1.yaml",
+    "sha256": "4065fecd2900b5ddc74e6bcd29ab364fd7d4f9677ea95094095d51d9fde61dc3"
+  },
+  "scan_teaching/eoat_kiro_handeye_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml",
+    "sha256": "966e6927bc6594d4088bb35e9c1724bd6458e8696e3264b7d862ab9c7587148f"
+  },
+  "scan_teaching/eoat_kiro_handeye.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye.yaml",
+    "sha256": "0b9e6c2d9c6c5d09ba39dd82c1956b878bffaed543c605a0ca62f883201105c3"
+  },
+  "scan_teaching/four_pass_adjustment_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml",
+    "sha256": "b8ab9e7beb2fe7c768a25e820f8d7fc8ff84a25c5df03b4cd186ce229c123adb"
+  },
+  "scan_teaching/wire_tip_offset.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/wire_tip_offset.yaml",
+    "sha256": "e8e293ac0db2b98f483b595cab710ce2ba1b3c260dfaa2168528f9dce99f63da"
+  },
+  "scan_teaching/pass_orientations_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations_3g.yaml",
+    "sha256": "6daa0e931b24b9a5c7839ba15a57e7b84983bc461e9689bc168ac157215ecfec"
+  },
+  "scan_teaching/pass_orientations.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/pass_orientations.yaml",
+    "sha256": "4c635bb1282f7af73ae98d1216f2e689a080525b117ebbdcd5f09ded477747b5"
+  },
+  "scan_teaching/fill_aim_reference_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml",
+    "sha256": "0fddb538b1d11729c08807485bcdbe27358893bc6888f296d0faf868f4180781"
+  },
+  "scan_teaching/cap_aim_reference_3g.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml",
+    "sha256": "fd128a9cddd4c70b4d8ef41be802ddde7de3b464703b264feb0ffe55293e0164"
+  },
+  "scan_teaching/hongik_pass_template.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/hongik_pass_template.yaml",
+    "sha256": "04f30eb0b7ef2a5c92203a3f6d948b4c4d9a3bdc84123615817e19cda64a3717"
+  },
+  "postures/fill_20261112-224100.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261112-224100.yaml",
+    "sha256": "f83c557be803b54719b65dabccbab82d98a667ef2396f983d5393b834520cfdb"
+  },
+  "postures/fill_20261111-2204.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261111-2204.yaml",
+    "sha256": "6fdb1d638f194f1b8578bdace6e6a81650dfcc75f8206d7445d6e60d1b92f20d"
+  },
+  "postures/fill_20261113-122802.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261113-122802.yaml",
+    "sha256": "7bf4a47603f19ed3920a0a330f5097603753b3b384c2cdff31cc4606640683ed"
+  },
+  "postures/cap_20261113-185624.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261113-185624.yaml",
+    "sha256": "30983e7d2b73ea3d7b2e202121c19d0dc5b36df45ce15fd836d07cfb00c29b09"
+  },
+  "postures/cap_20261113-163409.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261113-163409.yaml",
+    "sha256": "028bacfe881ef090ebd8044785b74ffcda4911a47f638decf46a0df0bcabf57a"
+  },
+  "postures/cap_20261112-022647.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-022647.yaml",
+    "sha256": "c6c77dd05e8d6246cdbf8906945b7b1dbdbe2634bd5dbead922b3c3be24e2800"
+  },
+  "postures/fill_20261112-230403.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261112-230403.yaml",
+    "sha256": "7d05433ce79160f72521b5670d70c094d450796e0cc215d6f0d17ebdce8f8795"
+  },
+  "postures/root_20261111-1943.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/root_20261111-1943.yaml",
+    "sha256": "dd0a5a4139266aa76cb5de98d403203b90b5fe2de5a32a7f8a1506aa1daa2e72"
+  },
+  "postures/fill_20261113-054246.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261113-054246.yaml",
+    "sha256": "5ad701d5cc3331c944b05566cda774b2ee446e96fcae597e1e4fcad7863a55b6"
+  },
+  "postures/fill_20261112-020350.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261112-020350.yaml",
+    "sha256": "f724d559945782b87cb81eb5909d0b480c81241bbd87be79442623fafd377add"
+  },
+  "postures/root_20261113-113306.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/root_20261113-113306.yaml",
+    "sha256": "206aa9d6a5a1c79b9b2d9a963ae86f64c902bebbdfa369a29ee27e4fbe1ac26a"
+  },
+  "postures/fill_20261112-020642.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/fill_20261112-020642.yaml",
+    "sha256": "6d0db3dd288934f1ee2f7b8107fefde4993430163b58b2c6c50025b45de62228"
+  },
+  "postures/cap_20261111-2259.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261111-2259.yaml",
+    "sha256": "6f8f7f98aa3aa2cd8e9c22faef332a3fc70d86284f3628bd91809f698471de25"
+  },
+  "postures/cap_20261112-222023.yaml": {
+    "source": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/cap_20261112-222023.yaml",
+    "sha256": "3885b9e98d1e0f1bdee6ec103bab2cbf352c11ea7104db19e4fa834a09335dd5"
+  }
+}

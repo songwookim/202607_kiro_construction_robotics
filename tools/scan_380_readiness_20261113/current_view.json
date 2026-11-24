@@ -1,0 +1,46 @@
+[
+  {
+    "angle": 0.0,
+    "centred": false,
+    "standoff_m": 0.435,
+    "centre_x": 67,
+    "raw_length": 380.0,
+    "coverage": 1.0
+  },
+  {
+    "angle": 0.0,
+    "centred": true,
+    "standoff_m": 0.435,
+    "centre_x": 67.0,
+    "raw_length": 380.0,
+    "coverage": 1.0
+  },
+  {
+    "angle": 3.0,
+    "centred": false,
+    "standoff_m": 0.435,
+    "centre_x": 67,
+    "error": "the bevel plate's outer edge is not seen along the seam (scan pose?)"
+  },
+  {
+    "angle": 3.0,
+    "centred": true,
+    "standoff_m": 0.435,
+    "centre_x": 76.94383168615933,
+    "error": "at the S end the laser line does not reach past the 90 deg plate beside the groove (turned / shifted specimen out of the line): centre the scan on the groove"
+  },
+  {
+    "angle": -3.0,
+    "centred": false,
+    "standoff_m": 0.435,
+    "centre_x": 67,
+    "error": "at the E end the laser line does not reach past the 90 deg plate beside the groove (turned / shifted specimen out of the line): centre the scan on the groove"
+  },
+  {
+    "angle": -3.0,
+    "centred": true,
+    "standoff_m": 0.435,
+    "centre_x": 57.05616831384067,
+    "error": "at the E end the laser line does not reach past the 90 deg plate beside the groove (turned / shifted specimen out of the line): centre the scan on the groove"
+  }
+]

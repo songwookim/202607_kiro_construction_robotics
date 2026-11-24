@@ -1,0 +1,68 @@
+{
+  "created_at": "2026-11-13T18:32:54.422894+09:00",
+  "hardware_commands_sent": false,
+  "gui_restarted": false,
+  "recovery": "Replan three guarded legs from measured stop; alignment lies at least 10 mm outward of both stop contact plane and original target, using existing sensed normal. Final targets unchanged; one pre-ARC retry only.",
+  "latency_changes": [
+    "Freeze early plan snapshots",
+    "Reject changed path before waiting for obsolete result",
+    "Schedule corrected plan immediately after touch registration, before DO OFF / configured delay; serialize replacement cache writes",
+    "After confirmed ARC OFF, idle and sequence clear, detach recording and queue ordered background analysis/save; existing GUI shutdown joins writer"
+  ],
+  "preserved": [
+    "touch and collision checks",
+    "ARC preflight and actual start joint matching",
+    "1 s 3G gas preflow",
+    "P2 hot start 1.5 s",
+    "software crater hold 0.6 s",
+    "ARC OFF idle / sequence clear confirmation"
+  ],
+  "observed_baseline": {
+    "sources": [
+      "/home/irs/.ros/log/python3_1365218_1794558544018.log",
+      "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_174230_852.log",
+      "/home/irs/ros2_ws/weld_feedback/3g/weld_feedback_20261113_175055_358.log"
+    ],
+    "P1_replan_s": 5.68,
+    "P2_replan_s": 6.5,
+    "P1_arc_off_step_s": 19.231,
+    "P1_arc_off_to_sequence_clear_s": 3.16958979802439,
+    "P1_remaining_off_step_overhead_s_approx": 16.06141020197561
+  },
+  "test_runs": [
+    {
+      "tests": [
+        "test_prearc_recovery",
+        "test_sequence_executor",
+        "test_weld_execution_controller",
+        "test_scan_start_touch",
+        "test_multipass_3g_steps",
+        "test_sequence_touch_output",
+        "test_weld_sequence_builder"
+      ],
+      "passed": 213,
+      "seconds": 36.81
+    },
+    {
+      "tests": [
+        "test_scan_cycle_log"
+      ],
+      "passed": 20,
+      "seconds": 6.05
+    }
+  ],
+  "limitations": [
+    "No post-change robot timing measurement",
+    "Planning computation still required after changed touch geometry; no promise of eliminating 5-6 s computation",
+    "Estimated surface / contact plane does not prove obstacle-free route; execution retains collision and touch guards"
+  ],
+  "files_sha256": {
+    "construct_robot/construct_robot/application/prearc_recovery.py": "0875334307a4bf6c2097df56bc87e868ecb568ff4c6c3c1ecc619fd952d8740a",
+    "construct_robot/construct_robot/application/sequence_executor.py": "427370c6e634c595262137d557581d4fd908d860bc8f0c8fe6a7c7fc2d27618e",
+    "construct_robot/construct_robot/application/weld_execution_controller.py": "e5b067236e0e35b791fd97dcf3e11a21b4ba8348bf0f10109e3f22334921ae4f",
+    "construct_robot/construct_robot/gui/weld_action_gui.py": "39deb808f415da2c3d1ddbbf8315fe5c8178fcfcfbd08a59a37b1094a231f324",
+    "construct_robot/test/test_sequence_executor.py": "cd201ff1fd186cadda0501f8d9525795f4c1f9a5e196c6b7ac7562d9431e296c",
+    "construct_robot/test/test_weld_execution_controller.py": "fbdaf11da7a10000b6a9221d5fa04b74d2d3eb7e2745001c253260e7d36450f3",
+    "construct_robot/test/test_prearc_recovery.py": "ddb320204c23b0665f914fd324703ff5b7a51e8ea9f55175cb833c0249dd0ebe"
+  }
+}

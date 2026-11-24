@@ -88,6 +88,31 @@ class ArmChain:
         return np.array([[jac[i, j] for j in range(jac.columns())] for i in range(6)])
 
 
+def pivot_twist_to_tcp(twist, tcp_rotation, pivot_offset, dt=0.0):
+    """Base-frame twist of a pivot point fixed to the tool (pivot_offset: TCP frame [m], e.g. the wire tip) -> the
+    TCP twist that moves the tool the same way: v_tcp = v_pivot - w x r, r = R offset (TCP -> pivot). With the
+    integration step dt, r is taken at the middle of the step (the tool turns by w dt), so a constant-twist step keeps
+    the pivot still to second order. Zero offset = unchanged."""
+    twist = np.array(twist, dtype=float)
+    offset = np.asarray(pivot_offset, dtype=float)
+    if not np.any(offset):
+        return twist
+    r = np.asarray(tcp_rotation, dtype=float) @ offset
+    r = r + 0.5 * float(dt) * np.cross(twist[3:], r)
+    twist[:3] = twist[:3] - np.cross(twist[3:], r)
+    return twist
+
+
+def tcp_twist_to_pivot(twist, tcp_rotation, pivot_offset):
+    """Inverse of pivot_twist_to_tcp."""
+    twist = np.array(twist, dtype=float)
+    offset = np.asarray(pivot_offset, dtype=float)
+    if not np.any(offset):
+        return twist
+    twist[:3] = twist[:3] + np.cross(twist[3:], np.asarray(tcp_rotation, dtype=float) @ offset)
+    return twist
+
+
 class TwistRamp:
     """Limit the linear and angular acceleration of a commanded twist."""
 
@@ -135,13 +160,20 @@ def jog_step(
     jacobian = chain.jacobian(q)
     u, sigma, vt = np.linalg.svd(jacobian, full_matrices=False)
     sigma_min = float(sigma[-1])
+    leaving = False
     if sigma_min < stop_sigma:
-        return np.zeros_like(q), JOG_HALTED_AT_SINGULARITY
+        # Inside the stop zone only a step that leaves it is taken (operator 2026-11-23: at J5 -2 deg every jog
+        # halted and the arm could not be jogged out of the wrist singularity).
+        damping = slow_sigma ** 2
+        trial = vt.T @ ((sigma / (sigma ** 2 + damping)) * (u.T @ twist)) * dt
+        if float(np.linalg.svd(chain.jacobian(q + trial), compute_uv=False)[-1]) <= sigma_min:
+            return np.zeros_like(q), JOG_HALTED_AT_SINGULARITY
+        leaving = True
     status = JOG_OK
     damping = 0.0
     if sigma_min < slow_sigma:
         status = JOG_SLOWED_NEAR_SINGULARITY
-        damping = (1.0 - (sigma_min / slow_sigma) ** 2) * slow_sigma ** 2
+        damping = slow_sigma ** 2 if leaving else (1.0 - (sigma_min / slow_sigma) ** 2) * slow_sigma ** 2
     gains = sigma / (sigma ** 2 + damping)
     dq = vt.T @ (gains * (u.T @ twist)) * dt
 

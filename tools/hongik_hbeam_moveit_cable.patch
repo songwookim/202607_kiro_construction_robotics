@@ -1,0 +1,38 @@
+--- kiro_cable_collision.py
++++ kiro_cable_collision.py
+@@ -8,6 +8,7 @@
+                   (recorded: shape, size, origin);
+   checked_against each named link is CHECKED against the cable in move_group's allowed collision matrix (not allowed) - a moving
+                   joint lies between them (KIRO: right_manipulator_link4 / link5: the cable behind the torch against the wrist);
++  follow_moveit_for permits and records existing MoveIt exclusions for these named checked_against links.
+   rigid_excluded  each named link may be excluded (the GUI SRDF: cable <-> right_manipulator_link6, reason Never) ONLY while no moving
+                   joint lies between it and the cable (rigidly attached: their relative pose is the same in every arm posture) and
+                   their collision shapes are apart: the distance between the link's collision triangles and the cable cylinder's axis
+@@ -166,11 +167,12 @@
+ def check(urdf_text: str, spec: dict, acm_allowed: Optional[Callable[[str, str], Optional[bool]]], *, resolve=None,
+           robot_description_source: str = "") -> dict:
+     """The module docstring's items on the running robot description (urdf_text) for spec = the platform config's
+-    kiro.cable_collision {link, checked_against, rigid_excluded, source}; acm_allowed(a, b) -> True (allowed) / False (checked) from
++    kiro.cable_collision {link, checked_against, follow_moveit_for, rigid_excluded, source}; acm_allowed(a, b) -> True (allowed) / False (checked) from
+     move_group's matrix (None: no matrix in this context - an offline tool: the pair statuses are 'not read', acm_read False; the
+     server always gives one, and a matrix it cannot read refuses). -> {schema, ok, problems [English], acm_read, link, pairs [...],
+     robot_description_source, note}."""
+     link = str(spec.get("link") or "")
++    follow_moveit = set(spec.get("follow_moveit_for") or ())
+     probs, pairs = [], []
+     root = ET.fromstring(urdf_text)
+     joints = _joints(root)
+@@ -203,8 +205,11 @@
+             if allowed is None and acm_allowed is not None:
+                 probs.append(f"{link} <-> {other}: move_group's allowed collision matrix was not read ({rec.get('acm_error')})")
+             elif role == "checked_against" and allowed:
+-                probs.append(f"{link} <-> {other}: move_group's allowed collision matrix EXCLUDES this pair - the KIRO site profile "
+-                             "(cable_twist row inactive) relies on MoveIt checking the cable against the wrist")
++                if other in follow_moveit:
++                    rec["moveit_exception"] = True
++                else:
++                    probs.append(f"{link} <-> {other}: move_group's allowed collision matrix EXCLUDES this pair - the KIRO site profile "
++                                 "(cable_twist row inactive) relies on MoveIt checking the cable against the wrist")
+             if role == "rigid_excluded":
+                 if moving:
+                     probs.append(f"{link} <-> {other}: moving joints {moving} lie between them - an exclusion of this pair is not a "

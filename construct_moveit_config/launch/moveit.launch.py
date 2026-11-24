@@ -1,5 +1,9 @@
+import math
 import os
+from pathlib import Path
+import xml.etree.ElementTree as ET
 
+import yaml
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import (
@@ -26,19 +30,20 @@ cb_simulation = LaunchConfiguration("cb_simulation")
 use_rviz = LaunchConfiguration("use_rviz")
 execute_motion = LaunchConfiguration("execute_motion")
 robot_model = LaunchConfiguration("robot_model")
+hbeam_dynamic_scene = LaunchConfiguration("hbeam_dynamic_scene")
+hbeam_mock_reference = LaunchConfiguration("hbeam_mock_reference")
+hbeam_placement = LaunchConfiguration("hbeam_placement")
+hbeam_model = LaunchConfiguration("hbeam_model")
 
-# robot_model -> (URDF xacro, SRDF) under construct_moveit_config/config.
-# hongik_v4 (Hongik EOAT: bracket + torch + VC nano 3D-Z) is the mounted tool.
-# kiro_legacy is the original 0528 model (2nd bracket + chisel gun, right D435);
-# teaching files saved with it do not match hongik_v4 TCP poses.
+# Select the matching geometry and collision matrix together.
 ROBOT_MODEL_FILES = {
     "hongik_v4": (
         "config/construct_robot_0528_hongik_v4.urdf.xacro",
         "config/construct_robot_0528_hongik_v4.srdf",
     ),
-    "kiro_legacy": (
-        "config/construct_robot_0528.urdf.xacro",
-        "config/construct_robot_0528.srdf",
+    "hongik_v5": (
+        "config/construct_robot_0528_hongik_v5.urdf.xacro",
+        "config/construct_robot_0528_hongik_v5.srdf",
     ),
 }
 
@@ -90,13 +95,64 @@ def generate_launch_description():
             "robot_model",
             default_value="hongik_v4",
             choices=list(ROBOT_MODEL_FILES),
-            description="Robot model: hongik_v4 (Hongik right-arm EOAT/TCP, default) "
-            "or kiro_legacy (original 0528 tool)",
+            description="Robot model: hongik_v4 or hongik_v5 (EOAT2 and H-beam)",
+        ),
+        DeclareLaunchArgument(
+            "hbeam_dynamic_scene", default_value="false", choices=["true", "false"],
+            description="Use the sensed H-beam planning scene with hongik_v5",
+        ),
+        DeclareLaunchArgument(
+            "hbeam_mock_reference", default_value="",
+            description="Optional taught right-arm initial posture for H-beam mock hardware",
+        ),
+        DeclareLaunchArgument("hbeam_placement", default_value="", description="Applied H-beam landmark placement YAML"),
+        DeclareLaunchArgument(
+            "hbeam_model", default_value="on", choices=["on", "off"],
+            description="hongik_v5: off = the H-beam model's visual and collision geometry left out (frame kept)",
         ),
     ]
     return LaunchDescription(
         declared_arguments + [OpaqueFunction(function=launch_setup)]
     )
+
+
+def _seed_hbeam_mock_hardware(robot, path):
+    plugins = robot.findall("ros2_control/hardware/plugin")
+    if len(plugins) != 3 or any(p.text != "mock_components/GenericSystem" for p in plugins):
+        raise ValueError("A mock reference requires all hardware to use GenericSystem")
+    reference = yaml.safe_load(Path(path).read_text(encoding="utf-8"))
+    names = reference["joint_names"]
+    positions = reference["joints_rad"]
+    expected = {f"right_manipulator_joint{i}" for i in range(1, 7)}
+    if (reference.get("schema") != "hongik.cell_reference_posture/1" or set(names) != expected
+            or len(names) != len(positions) or len(names) != 6):
+        raise ValueError("The mock reference must contain the six right-arm joints")
+    for name, position in zip(names, positions):
+        q = float(position)
+        limit = robot.find(f"joint[@name='{name}']/limit")
+        if not math.isfinite(q) or not float(limit.get("lower")) <= q <= float(limit.get("upper")):
+            raise ValueError(f"Mock reference for {name} is outside its URDF bounds")
+        joint = robot.find(f"ros2_control/joint[@name='{name}']")
+        joint.find("param[@name='initial_position']").text = str(q)
+        joint.find("state_interface[@name='position']/param[@name='initial_value']").text = str(q)
+
+
+def _hbeam_robot_description(description, mock_reference, *, dynamic_scene=True, placement=None):
+    robot = ET.fromstring(description)
+    beam = robot.find("link[@name='hongik_hbeam_link']")
+    if beam is None:
+        raise ValueError("hongik_v5 has no hongik_hbeam_link")
+    if dynamic_scene:
+        # The standalone sensing stack gets its collision geometry from the placed design model.
+        for geometry in (*beam.findall("visual"), *beam.findall("collision")):
+            beam.remove(geometry)
+    if mock_reference:
+        _seed_hbeam_mock_hardware(robot, mock_reference)
+    if placement is not None:
+        from construct_robot.core.hbeam_placement import move_hbeam_joint
+
+        move_hbeam_joint(robot, placement)
+    return ET.tostring(robot, encoding="unicode")
 
 
 def launch_setup(_context):
@@ -106,7 +162,24 @@ def launch_setup(_context):
         "yes",
         "on",
     )
-    urdf_file, srdf_file = ROBOT_MODEL_FILES[robot_model.perform(_context)]
+    model_name = robot_model.perform(_context)
+    urdf_file, srdf_file = ROBOT_MODEL_FILES[model_name]
+    dynamic_hbeam = hbeam_dynamic_scene.perform(_context) == "true"
+    mock_reference = hbeam_mock_reference.perform(_context)
+    placement_path = hbeam_placement.perform(_context)
+    placement = None
+    if placement_path:
+        doc = yaml.safe_load(Path(placement_path).read_text(encoding="utf-8"))
+        if doc.get("landmark_fit", {}).get("mode") == "real" and doc.get("placeholder") is False:
+            if model_name != "hongik_v5":
+                raise ValueError("H-beam landmark placement requires robot_model:=hongik_v5")
+            placement = doc
+    # operator 2026-11-24 "h형강 urdf에 이제 off": no H-beam geometry in RViz / MoveIt; hongik_hbeam_link stays as a frame
+    hide_hbeam = hbeam_model.perform(_context) == "off" and model_name == "hongik_v5"
+    if dynamic_hbeam and model_name != "hongik_v5":
+        raise ValueError("hbeam_dynamic_scene requires robot_model:=hongik_v5")
+    if mock_reference and model_name != "hongik_v5":
+        raise ValueError("hbeam_mock_reference requires robot_model:=hongik_v5")
     mappings = {
         "left_robot_ip": left_robot_ip,
         "right_robot_ip": right_robot_ip,
@@ -116,6 +189,9 @@ def launch_setup(_context):
         "use_fake_right_hardware": use_fake_right_hardware,
         "use_fake_head_hardware": use_fake_head_hardware,
     }
+    if dynamic_hbeam or hide_hbeam or mock_reference or placement is not None:
+        # Resolve the xacro to XML now, so every node receives the same model.
+        mappings = {name: value.perform(_context) for name, value in mappings.items()}
 
     moveit_builder = (
         MoveItConfigsBuilder(
@@ -151,6 +227,10 @@ def launch_setup(_context):
             moveit_manage_controllers=False,
         )
     moveit_config = moveit_builder.to_moveit_configs()
+    if dynamic_hbeam or hide_hbeam or mock_reference or placement is not None:
+        moveit_config.robot_description["robot_description"] = _hbeam_robot_description(
+            moveit_config.robot_description["robot_description"], mock_reference,
+            dynamic_scene=dynamic_hbeam or hide_hbeam, placement=placement)
     # Start the actual move_group node/action server
     run_move_group_node = Node(
         package="moveit_ros_move_group",
@@ -289,7 +369,7 @@ def launch_setup(_context):
         controllers_spawner,
     ]
 
-    if execution_enabled:
+    if execution_enabled and not dynamic_hbeam:
         nodes_to_start.append(
             RegisterEventHandler(
                 OnProcessExit(

@@ -173,6 +173,8 @@ def record_step_conditions(steps, indices):
             "weld_weave_crescent_bulge_mm",
             "weld_weave_left_dwell_s",
             "weld_weave_right_dwell_s",
+            "weld_weave_start_side",
+            "weave_acceleration_factor",
             "weld_weave_axis",
             "weld_weave_reference",
             "weld_weave_transverse_vector",
@@ -304,7 +306,8 @@ class SequenceExecutor:
                 required_arms.add(
                     step["planning_group"].removesuffix("_manipulator")
                 )
-            elif step["type"] in ("precision_sensing_scan", "hongik_post_weld_scan", "post_weld_scan"):
+            elif step["type"] in ("precision_sensing_scan", "hongik_post_weld_scan", "post_weld_scan",
+                                  "groove_touch_3g"):
                 required_arms.add("right")
             elif step["type"] == "dual_arm_pose":
                 required_arms.update(("left", "right"))
@@ -341,6 +344,7 @@ class SequenceExecutor:
             if step["type"] in (
                 "motion", "named_pose", "planned_trajectory", "dual_arm_pose", "spray_motion",
                 "precision_sensing_scan", "hongik_post_weld_scan", "post_weld_scan", "scan_weld_pass",
+                "groove_touch_3g",
             )
         )
         duplicate_motion_slots = [
@@ -389,6 +393,16 @@ class SequenceExecutor:
         return bool(host.fake_arc_enabled.get())
 
     def run_worker(self, steps, indices, execute_requested):
+        # Welding sequences run without MoveIt collision checking (operator 2026-11-23), restored at the end.
+        from construct_robot.application import welding_collisions
+        welding_collisions.restore_stale(self.host)
+        base = welding_collisions.collisions_off(self.host, steps)
+        try:
+            return self._run_worker(steps, indices, execute_requested)
+        finally:
+            welding_collisions.restore(self.host, base)
+
+    def _run_worker(self, steps, indices, execute_requested):
         host = self.host
         host._scan_cycle_journal = None
         host._scan_cycle_log_error = None
@@ -525,12 +539,16 @@ class SequenceExecutor:
         """
         scenario_id = trigger_step.get("weld_scenario_id")
         preplans = self.__dict__.setdefault("_early_preplans", {})
-        if scenario_id in preplans:
-            return
         weld_motion = self._weld_motion_for(steps, scenario_id)
         node = self.host.node
         if weld_motion is None or not hasattr(node, "path_start_joints"):
             return
+        previous = preplans.get(scenario_id)
+        if previous is not None and previous["path"] == self._path_key(weld_motion):
+            return
+        # Touch registration mutates the live path. Each worker must plan a
+        # frozen snapshot, and a corrected path must not reuse its old plan.
+        weld_motion = copy.deepcopy(weld_motion)
         start_wait = next((
             step for step in steps
             if step.get("weld_scenario_id") == scenario_id
@@ -545,6 +563,9 @@ class SequenceExecutor:
 
         def plan():
             try:
+                # Serialize cache writes when replacing a still-running plan.
+                if previous is not None and not previous["done"].wait(timeout=30.0):
+                    raise RuntimeError("previous approach plan still running")
                 early["names"], early["positions"] = node.path_start_joints(weld_motion, seed)
                 candidate = dict(weld_motion, start_joint_positions=early["positions"],
                                  reuse_approved_plan=False)
@@ -563,12 +584,14 @@ class SequenceExecutor:
         if early is None:
             return False
         waited = time.monotonic()
-        if not early["done"].wait(timeout=30.0):
+        if self._path_key(weld_motion) != early["path"]:
+            reason = "weld path changed after the approach started"
+        elif not early["done"].wait(timeout=30.0):
             reason = "still planning after 30 s"
         elif not early["ok"]:
             reason = early["detail"]
         elif self._path_key(weld_motion) != early["path"]:
-            reason = "weld path changed after the approach started"
+            reason = "weld path changed while waiting for its plan"
         elif not self.host.node.joints_within(
                 early["names"], early["positions"], EARLY_PREPLAN_START_TOLERANCE_RAD):
             reason = "robot did not stop at the planned start joints"
@@ -628,6 +651,8 @@ class SequenceExecutor:
         success = True
         message = "complete"
         active_scenario_id = None
+        approach_recoveries = set()
+        arc_attempted_scenarios = set()
         # Never reuse an early plan left by an aborted earlier run.
         self.__dict__["_early_preplans"] = {}
         groups = defaultdict(list)
@@ -673,6 +698,12 @@ class SequenceExecutor:
                 host.weld_arc_on_done_event.clear()
                 host.weld_arc_on_success = False
             if execute_requested:
+                # An ARC command attempt permanently disqualifies this scenario
+                # from approach recovery, even if the command later fails.
+                arc_attempted_scenarios.update(
+                    row.get("weld_scenario_id") for _index, row in members
+                    if row.get("type") == "digital_weld" and row.get("command") == "on"
+                )
                 arc_on_step = next((
                     step for _stored_index, step in members
                     if step.get("type") == "digital_weld"
@@ -721,6 +752,15 @@ class SequenceExecutor:
                         member_result = False, host._scan_cycle_log_error
                     else:
                         member_result = host._run_sequence_step(member_step, execute_requested)
+                        if (execute_requested and not self.fake_arc() and not member_result[0] and len(members) == 1):
+                            from construct_robot.application.prearc_recovery import recover_approach
+                            recovered = recover_approach(host, steps, member_step, member_result[1],
+                                                         approach_recoveries, arc_attempted_scenarios)
+                            if recovered is not None:
+                                # A fresh preplan must start from the recovered
+                                # state; do not reuse the earlier approach plan.
+                                self._early_preplans.pop(member_step.get("weld_scenario_id"), None)
+                                member_result = recovered
                 except Exception as error:
                     member_result = False, f"{type(error).__name__}: {error}"
                 finally:
@@ -774,12 +814,34 @@ class SequenceExecutor:
             if not success:
                 break
             if execute_requested:
+                for _index, scanned in members:
+                    if scanned.get("type") != "hongik_post_weld_scan" or "rescan_report" not in scanned:
+                        continue
+                    report = scanned.pop("rescan_report")
+                    k = scanned["next_pass"]["pass_number"]
+                    if scanned.get("rescan_update"):
+                        try:
+                            from construct_robot.application.scan_weld_cycle import apply_rescan_update
+                            count = apply_rescan_update(steps, scanned)
+                            host.post(host.log, f"RESCAN TARGETS · pass {k} rebuilt from the rescan ({count} steps)")
+                        except Exception as error:
+                            report = dict(report, applied=False, error=f"rebuild failed: {error}")
+                            host.post(host.error, f"RESCAN TARGETS · pass {k} keeps the initial-scan targets: {error}")
+                    if not record_cycle_event(host, "artifact", kind="rescan_pass_update", pass_number=k, **report):
+                        success, message = False, host._scan_cycle_log_error
+                        break
+                if not success:
+                    break
                 for _index, contact in members:
                     if not contact.get("start_touch_probe") or not contact.get("start_touch_result"):
                         continue
                     try:
                         from construct_robot.application.scan_start_touch import register_touch_height
                         registration = register_touch_height(steps, contact)
+                        if not self.fake_arc():
+                            # Overlap the corrected plan with touch-output OFF
+                            # and any configured pre-ARC delay, not ARC itself.
+                            self.start_early_weld_preplan(steps, contact)
                         for arc in steps:
                             if arc.get("weld_scenario_id") == contact.get("weld_scenario_id") and arc.get("weld_scenario_stage") == "arc_on":
                                 conditions = arc.setdefault("execution_conditions", {})
@@ -788,8 +850,11 @@ class SequenceExecutor:
                         if not record_cycle_event(host, "artifact", kind="start_touch_registration",
                                                   pass_number=contact.get("scan_cycle_pass"), **registration):
                             raise RuntimeError(host._scan_cycle_log_error)
-                        host.post(host.log, f"START TOUCH · pass {contact.get('scan_cycle_pass')} · World Z "
-                                  f"{registration['delta_world_m'][2] * 1000:+.3f} mm · START/GOAL updated before ARC")
+                        shift = registration["delta_world_m"]
+                        text = (f"World Z {shift[2] * 1000:+.3f} mm" if abs(shift[0]) + abs(shift[1]) < 1e-12 else
+                                "World ({:+.3f}, {:+.3f}, {:+.3f}) mm".format(*(v * 1000 for v in shift)))
+                        host.post(host.log, f"START TOUCH · pass {contact.get('scan_cycle_pass')} · {text}"
+                                  " · START/GOAL updated before ARC")
                     except Exception as error:
                         success, message = False, f"start touch registration failed: {error}"
                         break
@@ -802,7 +867,7 @@ class SequenceExecutor:
             ):
                 if not self.fake_arc():
                     final_status = host._pending_weld_final_status()
-                    host._finish_weld_feedback_record("completed", final_status)
+                    host._finish_weld_feedback_record("completed", final_status, background=True)
             if (execute_requested and self.fake_arc() and getattr(host, "_scan_cycle_journal", None) is not None
                     and any(step.get("weld_scenario_stage") == "arc_off" for _index, step in members)):
                 host._finish_weld_feedback_record("completed (fake ARC)")
@@ -889,6 +954,9 @@ class SequenceExecutor:
             return getattr(host.node, f"run_sequence_{step['type']}")(step, execute_requested)
         if step["type"] == "post_weld_scan":
             return host._run_post_weld_scan(step, execute_requested)
+        if step["type"] == "groove_touch_3g":
+            from construct_robot.application.groove_touch_3g import run as run_groove_touch
+            return run_groove_touch(host, step, execute_requested)
         if step["type"] == "hongik_post_weld_scan":
             return host._run_hongik_post_weld_scan(step, execute_requested)
         if step["type"] == "sleep":

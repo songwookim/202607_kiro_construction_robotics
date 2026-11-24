@@ -324,6 +324,30 @@ def weld_scenario_steps():
     return [arc_on, motion]
 
 
+@pytest.mark.parametrize("off_confirmed", [True, False])
+def test_crater_warning_continues_to_goal_wait_only_after_arc_off(off_confirmed):
+    host, executor = make_host()
+    order = []
+    host._execute_software_crater = lambda step: (
+        order.append("software_crater") or True, "WARNING · software_crater skipped"
+    )
+    host._execute_hicomm_weld = lambda kind, settings, conditions: (
+        order.append(kind) or off_confirmed, "ARC OFF confirmed" if off_confirmed else "ARC OFF timeout"
+    )
+    host.node.run_sequence_named_pose.side_effect = lambda step, execute: (
+        order.append(step["weld_scenario_stage"]) or True, "Goal Wait reached"
+    )
+    run(executor, [
+        {"type": "software_crater", "weld_scenario_stage": "software_crater", "parallel_slot": 1},
+        {"type": "digital_weld", "command": "off", "settings": {}, "weld_scenario_stage": "arc_off",
+         "parallel_slot": 2},
+        dict(named(3), weld_scenario_stage="goal_wait"),
+    ])
+
+    assert order == (["software_crater", "off", "goal_wait"] if off_confirmed else ["software_crater", "off"])
+    assert host._sequence_finished.call_args.args[0] is off_confirmed
+
+
 def test_weld_path_is_planned_before_arc_on_and_executed_from_that_plan():
     host, executor = make_host()
     order = []
@@ -492,13 +516,57 @@ def test_early_weld_preplan_falls_back_to_current_state_plan():
 
 
 def test_early_weld_preplan_starts_once_at_start_wait_seeded_with_its_joints():
+    import copy
     executor, steps, weld, node = _early_preplan_fixture()
+    snapshot = copy.deepcopy(weld)
     wait = {"type": "named_pose", "weld_scenario_id": "w1", "weld_scenario_stage": "start_wait",
             "joint_names": ("j1",), "positions": (0.4,)}
     steps.insert(0, wait)
     executor.start_early_weld_preplan(steps, wait)
     executor.start_early_weld_preplan(steps, steps[1])  # contact: already planning
     assert executor.preplan_weld_motion(steps, steps[3]) is None
-    node.path_start_joints.assert_called_once_with(weld, {"j1": 0.4})
+    node.path_start_joints.assert_called_once_with(snapshot, {"j1": 0.4})
     assert node.run_sequence_cartesian_motion.call_count == 1
     assert weld["reuse_approved_plan"]
+
+
+def test_changed_early_plan_is_rejected_without_waiting_for_obsolete_job():
+    from unittest.mock import Mock
+    executor, steps, weld, node = _early_preplan_fixture()
+    done = Mock()
+    executor._early_preplans = {'w1': {'done': done, 'path': executor._path_key(weld)}}
+    weld['points'][0].position.x += .004
+    assert executor.preplan_weld_motion(steps, steps[2]) is None
+    done.wait.assert_not_called()
+    assert node.run_sequence_cartesian_motion.call_count == 1
+
+
+def test_touch_changed_path_gets_a_frozen_replacement_preplan():
+    import threading
+    executor, steps, weld, node = _early_preplan_fixture()
+    entered, release = threading.Event(), threading.Event()
+    planned_x = []
+
+    def plan(candidate, execute, **kwargs):
+        assert execute is False
+        if not planned_x:
+            entered.set()
+            assert release.wait(2)
+        planned_x.append(candidate['points'][0].position.x)
+        return True, 'planned'
+
+    node.run_sequence_cartesian_motion.side_effect = plan
+    executor.start_early_weld_preplan(steps, steps[0])
+    try:
+        assert entered.wait(1)
+        weld['points'][0].position.x = .004
+        executor.start_early_weld_preplan(steps, steps[0])
+        corrected = executor._early_preplans['w1']
+        release.set()
+        assert corrected['done'].wait(2)
+        assert planned_x == [0.0, .004]
+        assert executor.preplan_weld_motion(steps, steps[2]) is None
+        assert weld['reuse_approved_plan']
+        assert node.run_sequence_cartesian_motion.call_count == 2
+    finally:
+        release.set()

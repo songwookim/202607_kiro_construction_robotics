@@ -1,0 +1,39 @@
+format_version: 1
+note: H-beam 3G torch posture (weld_start = Welding 3G I taught on the H-beam 2026-11-22
+  19:47:53). Kept apart from the specimen root / fill / cap postures; not used by
+  Apply P#.
+weld_position: 3G
+specimen: H-beam
+source: TEACH CAPTURE weld_start 2026-11-22 19:47:53 (GUI pid 153521), first written
+  into root_20261122-194753.yaml
+states:
+  weld_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.953523836021478
+      - 1.355928894779832
+      - 1.8744106726596526
+      - 1.2049913105223922
+      - 4.951192504803223
+      - 0.45981833117782767
+    tcp_pose_world:
+      position_m:
+        x: -0.47083063372782386
+        y: -1.7724799965104672
+        z: 0.8137948540082202
+      orientation_xyzw:
+        x: -0.3336392682017786
+        y: -0.6450148410880653
+        z: 0.6873037537846879
+        w: 0.015945015628660065
+taught:
+  weld_start: '2026-11-22T19:47:53+09:00'
+saved: '2026-11-22T19:47:53+09:00'

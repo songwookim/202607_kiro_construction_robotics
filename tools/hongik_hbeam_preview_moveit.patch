@@ -1,0 +1,118 @@
+--- moveit_adapter.py
++++ moveit_adapter.py
+@@ -3935,7 +3935,7 @@
+         except Exception:  # noqa: BLE001 - speed only: the check computes its tracks itself
+             return 0
+ 
+-    def check_linear_sequence_from(self, q, moves, *, timeout_s: Optional[float] = None) -> dict:
++    def check_linear_sequence_from(self, q, moves, *, timeout_s: Optional[float] = None, on_trajectory=None) -> dict:
+         """check_linear (D4: _build_plan - the MoveIt straight line and its fraction, the dense IK of the same line and the IK-branch
+         comparison with move_group's points, the robot model's rows on every dense sample, the end FK, the retiming) of a SEQUENCE of
+         straight moves, without the arm there and without sending: the first move starts at the arm configuration q (dict or chain
+@@ -3970,6 +3970,8 @@
+                 except MotionError as e:
+                     return {"ok": False, "reason": str(e), "move": str(name), "plans": plans}
+                 plans.append(dict(plan["last_plan"], name=str(name)))
++                if on_trajectory is not None:
++                    on_trajectory(plan["goal"].trajectory)
+                 qc = np.asarray(plan["rt"].positions[-1], dtype=float)
+         finally:
+             self._busy.release()
+@@ -4941,7 +4943,8 @@
+ 
+     def reach_candidates(self, T_goal, follow=(), *, q_now=None, avoid_collisions: bool = True, ik_timeout_s: float = 0.1,
+                          sigma_radius_m: float = 0.2,configuration_validator=None, rows_through: Optional[int] = None,
+-                         before_follow=None, follow_now=None) -> list:
++                         before_follow=None, follow_now=None, require_reference_branch=False, seed_hints=(),
++                         keep_reference_winding=False) -> list:
+         """획득 자세 후보 (2026-10-07 범용 시작): T_goal (플랜지) 의 IK 해마다 follow 자세들을 직선으로 차례로 IK 추종 (trajectory.
+         track_polyline — 실행 백엔드와 같은 단계·관절 점프·URDF 한계 규칙) 해 본다. 반환 [{names (체인 순서), q, ok, reason, limit_margin_rad
+         (추종 경로의 최소 관절 한계 여유), min_sigma (야코비안 최소 특이값, 각속도 행 × sigma_radius_m — 손목 특이점에서 0), dist_rad
+@@ -4953,7 +4956,9 @@
+         before_follow: called after the IK requests, before the remaining follow (concurrent callers: scan_l0.scan_back_forth passes
+         the IK turn on there, and may raise to end a candidate that can no longer rank first - nothing more is followed then).
+         follow_now: with before_follow, whether the variants may be followed during the IK already (else they wait for before_follow);
+-        both None: always."""
++        both None: always. require_reference_branch skips tracking when the scan planner's existing reference-branch
++        admission would reject the initial configuration. seed_hints are preferred initial IK guesses in chain order.
++        keep_reference_winding plans only the representation in the taught winding."""
+         from scan_core.trajectory import nearest_turn_equivalent
+         chain = self.chain()
+         names = list(chain.joint_names)
+@@ -4963,10 +4968,20 @@
+         from scan_l0.robot_model_constraints import follow_prefix_samples
+         n_rows = follow_prefix_samples(T_goal, follow, rows_through, self.mj.cartesian_step_m)
+         may = ((lambda: True) if before_follow is None and follow_now is None else (follow_now or (lambda: False)))
+-        sols = self.ik_solution_stream(T_goal, self.ik_seeds(q_now), avoid_collisions=avoid_collisions, timeout_s=ik_timeout_s)
+-        variants: list = []
+-        refs = self._cable_references() if follow else []
+-        wref = self._winding_reference() if follow else None
++        wref = self._winding_reference() if follow or keep_reference_winding else None
++        if keep_reference_winding and wref is None:
++            raise ValueError("cannot plan in the saved winding without an active cell reference")
++        seeds = [*seed_hints, *self.ik_seeds(q_now)]
++        sols = self.ik_solution_stream(T_goal, seeds, avoid_collisions=avoid_collisions, timeout_s=ik_timeout_s)
++        variants, rejected = [], []
++        refs = self._cable_references() if follow and wref is None else []
++        branch, branch_error = None, ""
++        if require_reference_branch:
++            from scan_l0.arm_configuration import branch_problem, reference_branch
++            try:
++                branch = reference_branch(self)
++            except (OSError, ValueError) as error:
++                branch_error = str(error)
+ 
+         def stream():
+             buf: list = []
+@@ -4976,18 +4991,27 @@
+                 # 을 골랐다); exec-viewfix 2026-11-02: and the one nearest to each active cable_twist row's reference posture (the
+                 # representation that row measures the least twist of - it differs from the nearest to the current joints when the
+                 # arm is not at the cell reference)
+-                near = ([nearest_turn_equivalent(q, qc, lo, hi)] if qc is not None else []) + \
+-                    [nearest_turn_equivalent(q, r_, lo, hi) for r_ in refs]
+                 # 2026-11-21: with the cell's reference posture bound (where the torch cable hangs free) ONE representation of
+                 # an IK solution is a candidate - the whole turns nearest to that posture, as the arrival takes them
+                 # (lab_hbeam_arrive.nearest_turns). The representation nearest to the CURRENT joints carries on whatever turn
+                 # the arm happens to stand at: the lab web scans ran a whole turn of wrist3 from the reference (the cable
+                 # wound; the scan lay 16 mm along the joint from the unwound ones), and from a posture 180 deg from both
+                 # twins the check chose one turn and the run the other. A limit stop still tries the twin (below).
+-                for v in ([nearest_turn_equivalent(q, wref, lo, hi)] if wref is not None else [q] + near):
+-                    v = np.asarray(v, dtype=float)
+-                    if all(float(np.max(np.abs(v - o))) > 1e-3 for o in variants):
+-                        variants.append(v)
++                if wref is not None:
++                    representations = [nearest_turn_equivalent(q, wref, lo, hi)]
++                else:
++                    references = ([qc] if qc is not None else []) + refs
++                    representations = [q] + [nearest_turn_equivalent(q, ref, lo, hi) for ref in references]
++                for value in representations:
++                    v = np.asarray(value, dtype=float)
++                    if any(float(np.max(np.abs(v - seen))) <= 1e-3 for seen in variants):
++                        continue
++                    variants.append(v)
++                    why = branch_error or (branch_problem(chain, names, v, branch, what="the scan start") if branch else None)
++                    if why:
++                        distance = None if qc is None else float(np.sum(np.abs(v - qc)))
++                        rejected.append(dict(q=v, ok=False, reason=why, n_track=0, dist_rad=distance))
++                    else:
+                         buf.append(v)
+                 if buf and may():
+                     yield from buf
+@@ -4999,6 +5023,8 @@
+             recs = self._follow(stream(), follow, sigma_radius_m, qc, configuration_validator, n_rows)
+         finally:
+             sols.close()
++        if keep_reference_winding:
++            return [{"names": names, **rec} for rec in [*recs, *rejected]]
+         # exec-viewfix 2026-11-02 (H-beam SG-W: wrist3 6.2849 > 6.2832 rad along the line): a representation whose follow stops at a
+         # URDF limit of a joint that turns more than once has a twin 2 pi away from that limit (the same link poses, the same joint
+         # path shifted by a full turn): when the twin starts inside the limits it is followed as well - every representation of the
+@@ -5056,7 +5082,7 @@
+                         twins.append(v)
+         if twins:
+             recs = list(recs) + list(self._follow(iter(twins), follow, sigma_radius_m, qc, configuration_validator, n_rows))
+-        return [{"names": names, **rec} for rec in recs]
++        return [{"names": names, **rec} for rec in [*recs, *rejected]]
+ 
+     def _winding_reference(self):
+         """The cell's reference posture (chain order, rad; robot_model_constraints.cell_reference - the cable_twist row's

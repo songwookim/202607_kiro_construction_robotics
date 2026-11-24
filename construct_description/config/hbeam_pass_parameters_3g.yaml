@@ -1,0 +1,59 @@
+schema: construct_robot_scan_four_pass_parameters_v1
+saved: '2026-11-24T12:36:17+09:00'
+weld_position: 3G
+passes:
+  1:
+    current_a: 195.0
+    voltage_v: 26.0
+    speed_mm_s: 3.25
+    weave: false
+    weave_pattern: sine
+    weave_amplitude_mm: 1.2
+    weave_pitch_mm: 2.7
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    weave_start_side: left
+    start_touch: true
+    groove_touch: false
+  2:
+    current_a: 175.0
+    voltage_v: 24.5
+    speed_mm_s: 3.25
+    weave: true
+    weave_pattern: sine
+    weave_amplitude_mm: 2.5
+    weave_pitch_mm: 2.5
+    weave_left_dwell_s: 0.2
+    weave_right_dwell_s: 0.2
+    weave_start_side: left
+    start_touch: true
+    groove_touch: false
+start_touch:
+  speed_mm_s: 0.5
+  max_descent_mm: 10.0
+cleaner: cut_only
+arc:
+  use_table: true
+  passes:
+    1:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: false
+      custom_hot_start_percent: 20.0
+      custom_hot_start_hold_s: 0.15
+      software_crater_enabled: true
+      software_crater_ratio_percent: 35.0
+      software_crater_voltage_v: 26.0
+      software_crater_hold_s: 0.6
+    2:
+      hot_start_enabled: false
+      hot_start_percent: 20.0
+      hot_start_hold_adjustment: 0
+      custom_hot_start_enabled: true
+      custom_hot_start_percent: 30.0
+      custom_hot_start_hold_s: 0.5
+      software_crater_enabled: true
+      software_crater_ratio_percent: 35.0
+      software_crater_voltage_v: 24.5
+      software_crater_hold_s: 0.6

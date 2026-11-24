@@ -1,0 +1,45 @@
+{
+  "pass_file": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-193700_scan_3G/pass_2.yaml",
+  "deltas_mm": {
+    "weld_start_wait": [
+      0.0,
+      0.0,
+      7.900000000000018
+    ],
+    "weld_start": [
+      0.0,
+      0.0,
+      7.900000000000018
+    ],
+    "weld_goal_wait": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "weld_end": [
+      0.0,
+      0.0,
+      0.0
+    ],
+    "weld_wait": [
+      0.0,
+      0.0,
+      7.900000000000018
+    ],
+    "weld_finish": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "reload_preserved": true,
+  "common_sync_no_change": true,
+  "requires_ik": true,
+  "protected_sha256": {
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/four_pass_adjustment_3g.yaml": "b8ab9e7beb2fe7c768a25e820f8d7fc8ff84a25c5df03b4cd186ce229c123adb",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/eoat_kiro_handeye_3g.yaml": "28850179e28d7e017e87114e9eb83c3c432ec6db0607861ca10fde925e5ba811",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/fill_aim_reference_3g.yaml": "72ea75ce210250ba4e26bd333c6454c1061ff322f4e854d71d026e1f32759611",
+    "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml": "a0e3c3468fe2ca74afc69d203859537bc257d51b4ffcee688ade812bd15b8f06"
+  },
+  "robot_commands_sent": false
+}

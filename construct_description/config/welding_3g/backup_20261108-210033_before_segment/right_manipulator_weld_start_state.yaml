@@ -1,0 +1,43 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.2767305504639985
+  - 1.4134507532968328
+  - 1.6154546195142556
+  - 1.4788576248134306
+  - 4.750705299932892
+  - 0.2990675869378551
+tcp_pose_world:
+  position_m:
+    x: 0.008669741240529077
+    y: -1.7937122878976632
+    z: 0.914415552205324
+  orientation_xyzw:
+    x: -0.25026671631274133
+    y: -0.5911554558965973
+    z: 0.7664866109783983
+    w: 0.020001821431416586
+capture_provenance:
+  capture_source: scan_segment_3g
+  scan_estimate: /tmp/claude-1000/-home-irs-ros2-ws/8944259a-0a96-4a9b-81ef-489b61398c48/scratchpad/preview2/20261108-182002_scan
+  calib_xyz:
+  - 0.047078
+  - 0.002959
+  - -0.106724
+  segment_mm:
+  - 45.0
+  - 70.0
+  tip_layout_mm:
+  - 45.0
+  - 1.8
+  - 0.4
+  torch_from: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/truth_IJ_root_centre_20261108-1846/right_manipulator_weld_start_state.yaml
+  written: '2026-11-08 19:40:17'

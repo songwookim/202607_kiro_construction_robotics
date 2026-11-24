@@ -200,6 +200,7 @@ def read_pass_teaching_reference(path, expected_pass):
         "source_log": document.get("source_log"),
         "source_log_sha256": document.get("source_log_sha256"),
         "requires_ik": bool(document.get("requires_ik", False)),
+        "target_review_required": copy.deepcopy(document.get("target_review_required", [])),
         "weave_geometry": copy.deepcopy(document.get("weave_geometry")),
         "correction_history": copy.deepcopy(
             document.get("correction_history", [])
@@ -209,6 +210,12 @@ def read_pass_teaching_reference(path, expected_pass):
         **poses,
         "joint_states": joint_states,
         "additional_pose_entries": additional_pose_entries,
+        # per pose, where it came from (scan_four_pass marks capture_source "scan_estimate")
+        "capture_provenance": {
+            pose_name: copy.deepcopy(entry["capture_provenance"])
+            for pose_name, entry in entries.items()
+            if isinstance(entry, dict) and isinstance(entry.get("capture_provenance"), dict)
+        },
     }
 
 

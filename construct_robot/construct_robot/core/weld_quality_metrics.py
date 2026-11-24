@@ -534,6 +534,17 @@ def analyze_weld_quality(document):
     else:
         direction = None
     transverse = _transverse_axis(tcp[0], direction, conditions.get("weld_weave_axis")) if tcp and direction else None
+    weave_vector = conditions.get("weld_weave_transverse_vector")
+    if direction is not None and weave_vector is not None:
+        # The weave that was commanded (sensed / scanned plate plane, e.g. 3G): the generator puts +A along it and
+        # the LEFT dwell on that peak (sine_weaving_with_dwell). The analysis counts + as RIGHT, so it measures
+        # along -vector: L = +A as in the recipe (2026-11-08 the report swapped L / R against the axis selector).
+        try:
+            vector = tuple(float(v) for v in weave_vector)
+            dot = sum(a*b for a, b in zip(vector, direction))
+            transverse = _unit(tuple(-(a-dot*b) for a, b in zip(vector, direction))) or transverse
+        except (TypeError, ValueError, ZeroDivisionError):
+            pass
     if transverse is not None:
         for row in tcp:
             xyz = _xyz(row)

@@ -1,0 +1,155 @@
+{
+ "estimator": "kiro",
+ "u": [
+  -0.029891707604459316,
+  -0.04613922442109337,
+  0.9984876853453474
+ ],
+ "n_plate": [
+  0.0304390758823169,
+  0.9984287512840717,
+  0.047047755193630546
+ ],
+ "bevel_sign_w": 1,
+ "weld_direction": "S->E",
+ "ends": {
+  "S": {
+   "point_m": [
+    -0.008416586944833042,
+    -1.883507868104887,
+    0.9843927839841535
+   ],
+   "sigma_m": 6.140327496155074e-05,
+   "two_sided": true
+  },
+  "E": {
+   "point_m": [
+    -0.014394928465724911,
+    -1.892735712989106,
+    1.184090321053223
+   ],
+   "sigma_m": 6.140327496155074e-05,
+   "two_sided": true
+  }
+ },
+ "groove": {
+  "method": "specimen model",
+  "bevel_side": "right",
+  "bevel_side_source": "groove wall",
+  "bevel_side_votes": {
+   "right": 30568,
+   "left": 10
+  },
+  "length_mm": 200.0,
+  "end_resolution_mm": 0.061403274961550736,
+  "sections": 1332,
+  "sections_skipped": {},
+  "edge_profiles": [
+   1332,
+   1428
+  ],
+  "edge_rms_mm": [
+   0.07956004481695969,
+   0.07836171798731305
+  ],
+  "edges_nonparallel_deg": 0.20321223973714364,
+  "edge_coverage": [
+   1.0,
+   1.0
+  ],
+  "root_line_bend_mm": {
+   "max_mm": 0.2391221815613136,
+   "lateral_mm": 0.2391221815613136,
+   "height_mm": 0.0
+  },
+  "plate_rms_mm": 0.18113398066947975,
+  "scan_skew_deg": 1.6236223147249205,
+  "end_side_difference_mm": [
+   0.07336129190791496,
+   0.20468479427334785
+  ],
+  "opening_mm": 10.87051087097805,
+  "root_gap_mm": 5.100635766047908,
+  "bevel_deg_from_vertical": 30.0,
+  "depth_mm": 10.0,
+  "root_gap_sections": 1332,
+  "root_gap_from_face": 0,
+  "bevel_plate_edge": null,
+  "bevel_world": [
+   0.9990895597872659,
+   -0.031799380163480176,
+   0.028440304943963997
+  ],
+  "interior_check": {
+   "S": [
+    -0.17,
+    0.1,
+    -0.15
+   ],
+   "E": [
+    0.17,
+    0.08,
+    0.3
+   ]
+  },
+  "interior_root_gap_mm": 6.015137637790865,
+  "length_scanned_mm": 198.89379980261106,
+  "end_correction_mm": 0.5531000986944719
+ },
+ "corner2": {
+  "S": [
+   -0.013512578886970578,
+   -1.8833456710491012,
+   0.984247720347597
+  ],
+  "E": [
+   -0.01949092040786244,
+   -1.8925735159333203,
+   1.1839452574166665
+  ]
+ },
+ "template": "/home/irs/ros2_ws/scan_data/kiro_scan/20261015-093152_scan",
+ "specimen": {
+  "thickness_mm": 10.0,
+  "bevel_angle_deg": 30.0,
+  "root_gap_mm": 5.0,
+  "weld_length_mm": 200.0,
+  "length_ambiguous_mm": 5.0,
+  "bevel_side": "left"
+ },
+ "specimen_job": "/home/irs/ros2_ws/src/hongik_kiro_delivery_2026-10-14_ec00145/bundle_2026-10-14_kiro-1g-next_ec00145/hongik_fine_sensing_ec00145/hongik_fine_sensing/scan_l0/scan_l0/jobs/groove_10T_1G.yaml",
+ "qc": [
+  {
+   "name": "weld_length_mm",
+   "measured": 198.89379980261106,
+   "design": 200.0,
+   "tol": 1.0,
+   "diff": -1.1062001973889437,
+   "ok": false
+  },
+  {
+   "name": "root_gap_mm",
+   "measured": 5.100635766047908,
+   "design": 5.0,
+   "tol": 0.5,
+   "diff": 0.10063576604790825,
+   "ok": true
+  },
+  {
+   "name": "groove_depth_mm",
+   "measured": 10.0,
+   "design": 10.0,
+   "tol": 0.5,
+   "diff": 0.0,
+   "ok": true
+  },
+  {
+   "name": "bevel_angle_deg",
+   "measured": 30.0,
+   "design": 30.0,
+   "tol": 2.0,
+   "diff": 0.0,
+   "ok": true
+  }
+ ]
+}

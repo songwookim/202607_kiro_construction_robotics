@@ -1,0 +1,70 @@
+{
+  "start": {
+    "taught_tcp_world_m": [
+      0.009451035375774214,
+      -1.8619922441156755,
+      0.9728646406520242
+    ],
+    "raw_tcp_world_m": [
+      0.010471767509337945,
+      -1.8580408009439389,
+      0.971621135888678
+    ],
+    "delta_world_mm": [
+      -1.0207321335637312,
+      -3.9514431717366794,
+      1.243504763346115
+    ],
+    "raw_fill_diagnostics": {
+      "method": "bevel_bead_toe",
+      "reason": "ok",
+      "aim_across_mm": 7.075,
+      "aim_height_mm": 4.933231912707021,
+      "gap_mm": 4.9043463079531975,
+      "toe_across_mm": 8.625,
+      "toe_height_mm": 6.444361231993791
+    },
+    "corrected_tcp_world_m": [
+      0.009451035375774214,
+      -1.8619922441156755,
+      0.9728646406520242
+    ],
+    "fit_error_mm": 0.0
+  },
+  "goal": {
+    "taught_tcp_world_m": [
+      0.00575550455113133,
+      -1.8702307923294303,
+      1.1697395873021943
+    ],
+    "raw_tcp_world_m": [
+      0.007515359901295312,
+      -1.8668927753055067,
+      1.1693522965020746
+    ],
+    "delta_world_mm": [
+      -1.7598553501639822,
+      -3.3380170239236673,
+      0.3872908001196773
+    ],
+    "raw_fill_diagnostics": {
+      "method": "bevel_bead_toe",
+      "reason": "ok",
+      "aim_across_mm": 8.075000000000003,
+      "aim_height_mm": 3.668507983227926,
+      "gap_mm": 4.9043463079531975,
+      "toe_across_mm": 9.625000000000002,
+      "toe_height_mm": 8.17641203956267
+    },
+    "corrected_tcp_world_m": [
+      0.00575550455113133,
+      -1.8702307923294303,
+      1.1697395873021943
+    ],
+    "fit_error_mm": 0.0
+  },
+  "output_folder": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-053911_scan_3G_P2_IJ",
+  "other_passes_unchanged": true,
+  "robot_motion_s": 0,
+  "validation": "Same-data fit only. No live robot/IK validation; requires_ik=true."
+}

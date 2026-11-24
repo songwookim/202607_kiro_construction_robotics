@@ -69,7 +69,7 @@ def test_duplicate_hardware_launch_is_rejected_before_nodes_start(tmp_path):
 
 def test_srdf_end_effectors_reference_existing_groups():
     import xml.etree.ElementTree as ET
-    path = Path(__file__).parents[2] / "construct_moveit_config" / "config" / "construct_robot_0528.srdf"
+    path = Path(__file__).parents[2] / "construct_moveit_config" / "config" / "construct_robot_0528_hongik_v4.srdf"
     robot = ET.parse(path).getroot()
     groups = {group.attrib["name"] for group in robot.findall("group")}
     for effector in robot.findall("end_effector"):

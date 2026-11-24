@@ -1,0 +1,63 @@
+{
+  "reference_id": "P3_IJ_20261113_1228",
+  "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-121522_scan",
+  "config": "/home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/scan_teaching/cap_aim_reference_3g.yaml",
+  "pass": "/home/irs/ros2_ws/weld_feedback/3g/scan_four_pass_20261113-121522_scan_3G/pass_3.yaml",
+  "ends": {
+    "start": {
+      "fit_residual_mm": [
+        -3.469446951953614e-15,
+        -2.220446049250313e-13,
+        0.0
+      ],
+      "change_from_operating_pass_tip_world_mm": [
+        -1.215073905213568,
+        2.1609417361037053,
+        -22.157105271772835
+      ],
+      "old_operating_rule": {
+        "method": "cap_rule",
+        "reason": "moved 22.5 mm inward past an end defect",
+        "aim_across_mm": 7.211391905107256,
+        "aim_height_mm": 9.276334634678856,
+        "end_inset_mm": 24.0,
+        "opening_mm": 9.615189206809674
+      },
+      "new_rule": {
+        "inset_mm": 1.7992510999651603,
+        "opening_fraction": 0.5676240488347247,
+        "above_top_mm": 2.065408749016301
+      }
+    },
+    "goal": {
+      "fit_residual_mm": [
+        0.0,
+        -2.220446049250313e-13,
+        0.0
+      ],
+      "change_from_operating_pass_tip_world_mm": [
+        -4.352810330388275,
+        -2.426821072005092,
+        4.320358277568381
+      ],
+      "old_operating_rule": {
+        "method": "cap_rule",
+        "reason": "moved 6.5 mm inward past an end defect",
+        "aim_across_mm": 7.211391905107256,
+        "aim_height_mm": 9.276334634678856,
+        "end_inset_mm": 8.0,
+        "opening_mm": 9.615189206809674
+      },
+      "new_rule": {
+        "inset_mm": 3.4799064890528495,
+        "opening_fraction": 0.3193597651162921,
+        "above_top_mm": -1.4342097181072333
+      }
+    }
+  },
+  "other_passes_unchanged": true,
+  "cap_orientation_unchanged": true,
+  "requires_ik_on_load": true,
+  "robot_motion": false,
+  "validation": "Fits archived I/J, not an independent physical accuracy test. Reload P3. Restart the GUI to use the current code on subsequent scans."
+}

@@ -9,7 +9,6 @@ from rclpy.time import Time
 import pytest
 
 from construct_robot.core.precision_sensing_inspection import SensingPose
-from construct_robot.gui.precision_sensing_test_panel import PrecisionSensingTestPanel
 from construct_robot.nodes import precision_sensing_test as module
 
 
@@ -17,6 +16,31 @@ def completed(value):
     future = Future()
     future.set_result(value)
     return future
+
+
+@pytest.mark.parametrize("kind", ["1G", "3G"])
+def test_scan_estimate_generates_all_passes_only_for_1g(monkeypatch, tmp_path, kind):
+    from construct_robot.gui import precision_sensing_test_panel as panel_mod
+    from construct_robot.application import kiro_estimate
+    result = {"status": "OK", "ends": {"S": {"point_mm": [1, 2, 3]}, "E": {"point_mm": [1, 2, 203]}}}
+    monkeypatch.setattr(panel_mod, "run_estimate", lambda *a, **kw: result)
+    monkeypatch.setattr(panel_mod, "check_scan_coverage", lambda scan: (True, "ok"))
+    monkeypatch.setattr(panel_mod, "estimate_summary", lambda result: "KIRO estimate: OK")
+    monkeypatch.setattr(panel_mod.scan_correction, "archive_to_history", lambda *a, **kw: tmp_path)
+    monkeypatch.setattr(kiro_estimate, "uphill_direction", lambda scan: "S_to_E")
+    monkeypatch.setattr(panel_mod.threading, "Thread", lambda target, daemon: SimpleNamespace(start=target))
+    host = SimpleNamespace(log=Mock(), error=Mock(), post=lambda fn, *a: fn(*a))
+    panel = SimpleNamespace(host=host, estimating=False, estimate_buttons={}, estimate_button=Mock(),
+                            estimate_text=Mock(), weld_direction=Mock(get=lambda: "S_to_E"),
+                            _set_result=Mock(), show_estimate=Mock(), write_four_pass=Mock(), result_waits=Mock())
+    panel_mod.PrecisionSensingTestPanel.start_estimate(panel, tmp_path, kind)
+    assert panel.local_estimate_result["status"] == "OK" and not panel.estimating
+    panel._set_result.assert_called_once()
+    if kind == "1G":
+        panel.write_four_pass.assert_called_once()
+    else:
+        panel.write_four_pass.assert_not_called()
+        assert "선택 패스" in panel.result_waits.set.call_args.args[0]
 
 
 def bridge(monkeypatch, status="base_frame=World running=False ready=True"):
@@ -158,79 +182,3 @@ def test_current_tcp_requires_fresh_robot_tf(monkeypatch):
     transform.header.stamp = Time(seconds=98).to_msg()
     with pytest.raises(RuntimeError, match="stale"):
         b.current_tcp("World")
-
-
-def panel_state():
-    interp = tk.Tcl()
-    panel = object.__new__(PrecisionSensingTestPanel)
-    panel.host = SimpleNamespace(sequence_running=False, seam_auto_running=False,
-        node=SimpleNamespace(active_motion_goal=None, precision_sensing_test=SimpleNamespace(scan=Mock())),
-        keyboard_velocity_arm=None, keyboard_velocity_switching=False,
-        keyboard_jog_enabled=tk.BooleanVar(interp, False), execution_allowed=True, robot_connected={"right": True})
-    panel.busy = False
-    panel.a = [tk.StringVar(interp, v) for v in ("100", "200", "300")]
-    panel.b = [tk.StringVar(interp, v) for v in ("100", "400", "300")]
-    for field, value in (("frame", "World"), ("action", "/scan"), ("status_service", "/status"), ("log_topic", "/log"), ("status", "")):
-        setattr(panel, field, tk.StringVar(interp, value))
-    panel.show_error = Mock()
-    panel.clear = Mock()
-    panel._set_busy = Mock()
-    return panel
-
-
-def test_gui_converts_mm_to_m_and_blocks_scan_during_teaching(monkeypatch):
-    panel = panel_state()
-    monkeypatch.setattr("construct_robot.gui.precision_sensing_test_panel.threading.Thread",
-                        lambda target, kwargs, **kw: SimpleNamespace(start=lambda: target(**kwargs)))
-    panel.start_scan()
-    sent = panel.bridge.scan.call_args.kwargs
-    assert sent["a"] == (0.1, 0.2, 0.3)
-    assert sent["b"] == (0.1, 0.4, 0.3)
-    panel.bridge.scan.reset_mock()
-    panel.host.keyboard_jog_enabled.set(True)
-    panel.start_scan()
-    panel.bridge.scan.assert_not_called()
-    assert "Disable Keyboard Teaching" in panel.show_error.call_args[0][0]
-
-
-def test_gui_preview_state_does_not_mutate_production_paths(monkeypatch):
-    panel = panel_state()
-    panel.host.points = ["production path"]
-    panel.host.four_pass_corrected = {1: "current corrected state"}
-    panel.host.sequence_running = True
-    panel.start_scan()
-    panel.bridge.scan.assert_not_called()
-    assert panel.host.points == ["production path"]
-    assert panel.host.four_pass_corrected == {1: "current corrected state"}
-
-
-def test_gui_comparison_uses_mm_and_selected_pose_convention():
-    panel = panel_state()
-    interp = tk.Tcl()
-    panel.selected_pose = lambda: SensingPose(1, "0", "wire", "World", (0.1, 0.2, 0.3), (0., 0., 0., 1.))
-    panel.expected = [tk.StringVar(interp, v) for v in ("103", "204", "300", "0", "0", "0", "-1")]
-    panel.position_tol = tk.StringVar(interp, "4.9")
-    panel.angle_tol = tk.StringVar(interp, "1")
-    panel.comparison = tk.StringVar(interp)
-    panel.compare()
-    assert "OUTSIDE TOLERANCE" in panel.comparison.get()
-    assert "position error=5.0000 mm" in panel.comparison.get()
-    assert "orientation error=0.0000 deg" in panel.comparison.get()
-    panel.position_tol.set("5.1")
-    panel.compare()
-    assert "WITHIN TOLERANCE" in panel.comparison.get()
-
-
-def test_stale_background_file_response_cannot_replace_a_new_scan(monkeypatch):
-    panel = panel_state()
-    panel._generation = 1
-    pending = []
-    panel.host.post = lambda callback, *args: pending.append((callback, args))
-    monkeypatch.setattr("construct_robot.gui.precision_sensing_test_panel.threading.Thread",
-                        lambda target, **kw: SimpleNamespace(start=target))
-    success = Mock()
-    panel._worker(lambda: "old file", success)
-    panel._generation = 2
-    for callback, args in pending:
-        callback(*args)
-    success.assert_not_called()

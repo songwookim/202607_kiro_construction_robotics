@@ -47,6 +47,35 @@ def task_host(tmp_path, monkeypatch):
     return host
 
 
+@pytest.mark.parametrize("packed_page", ["page-1g", "page-3g"])
+def test_task_page_reparents_controls_only_when_needed(task_host, packed_page):
+    host = task_host
+    host._sync_keyboard_fast_jog = Mock()
+    host.keyboard_velocity_active_key = None
+    host.operator_notebook = SimpleNamespace(select=lambda: "task-page")
+    host.task_notebook = SimpleNamespace(master="task-page", select=lambda: "tab-3g",
+                                        tabs=lambda: ("tab-1g", "cleaner", "scan", "tab-3g"))
+    host._welding_task_tabs = {"tab-1g": "1G", "tab-3g": "3G"}
+    host._welding_task_pages = {"1G": "page-1g", "3G": "page-3g"}
+    host._teaching_task_settings = {"welding": (None, None, None, None, 10)}
+    host.velocity_percent = SimpleNamespace(get=lambda: 10)
+    host._welding_controls = Mock()
+    host._welding_controls.pack_info.return_value = {"in": packed_page}
+    host.welding_task_title = Mock()
+    host.welding_task_storage = Mock()
+    host._operator_page_canvases = {}
+    host.welding_tasks = Mock()
+    WeldActionGui._operator_page_changed(host)
+    host._sync_keyboard_fast_jog.assert_called_once()
+    host.welding_tasks.switch.assert_called_once_with("3G")
+    if packed_page == "page-3g":
+        host._welding_controls.pack_forget.assert_not_called()
+        host._welding_controls.pack.assert_not_called()
+    else:
+        host._welding_controls.pack_forget.assert_called_once()
+        host._welding_controls.pack.assert_called_once_with(in_="page-3g", fill=tk.BOTH, expand=True)
+
+
 def test_paths_keep_existing_1g_files_and_separate_3g(task_host, tmp_path):
     assert welding_tasks.task_config_directory("1G") == tmp_path / "config"
     assert welding_tasks.task_config_directory("3G") == tmp_path / "config/welding_3g"
@@ -206,3 +235,24 @@ def test_save_from_cleaner_keeps_welding_speed_scale(task_host):
     host._teaching_task_settings = {"welding": ("XY", "World", 5, 3, 25)}
     path = host.welding_tasks.save_settings()
     assert yaml.safe_load(path.read_text())["values"]["velocity_percent"] == 25
+
+
+def test_ik_result_keeps_the_pose_provenance_in_its_state_yaml(tmp_path, monkeypatch):
+    """Operator 2026-11-12: a scan-generated START keeps capture_source scan_estimate through the IK resolve (and so
+    across a GUI restart), so the 3G start touch still takes its height from the touch."""
+    import construct_robot.gui.weld_action_gui as gui_module
+
+    save_pose = Mock()
+    monkeypatch.setattr(gui_module, "save_initial_state_yaml", save_pose)
+    provenance = {"capture_source": "scan_estimate", "joint_state": "IK seed"}
+    host = SimpleNamespace(
+        welding_position="3G", log=Mock(), error=Mock(), pipeline_result=Mock(), teaching_pose_changed=Mock(),
+        teaching_capture_provenance={"weld_start": provenance}, taught_robot_poses={},
+        teaching_pose_name=Mock(), _initial_state_yaml_path=lambda group, name: tmp_path / f"{name}.yaml",
+        _pose_values=lambda tcp: (0.0,) * 6)
+    WeldActionGui.apply_corrected_tcp_joint_state(
+        host, "start", "weld_start", "right_manipulator", ("j1",), (0.1,), object(), task_position="3G")
+    assert save_pose.call_args.kwargs["provenance"] == provenance
+    WeldActionGui.apply_corrected_tcp_joint_state(
+        host, "goal", "weld_end", "right_manipulator", ("j1",), (0.1,), object(), task_position="3G")
+    assert save_pose.call_args.kwargs["provenance"] is None

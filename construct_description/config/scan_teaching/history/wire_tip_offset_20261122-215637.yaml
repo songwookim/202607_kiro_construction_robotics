@@ -1,0 +1,30 @@
+format_version: 1
+frame: right_manipulator_ee_point
+method: automatic pivot on the bevel corner
+tip_tcp_m:
+- 0.0072324865668785725
+- -0.02275275936569443
+- 0.029110558921504232
+computed: 20261106-124830
+samples: 7
+rms_mm: 0.6101400731335541
+residuals_mm:
+- 0.744851179200799
+- 0.41736508866243616
+- 0.9512090297645679
+- 0.7530313003213457
+- 0.47460890160318203
+- 0.21265086030422542
+- 0.3668388066637634
+spread_deg: 20.003019362524153
+point_world_m:
+- 0.024117551134988004
+- -1.7579610278697873
+- 0.5716420638816013
+note: active wire-tip model; the 1G hand-eye was shifted with it (handeye_reference.yaml)
+stickout_mm_at_calibration: 18.0
+stickout_mm: 19.5
+wire_direction_tcp:
+- 0.0
+- 0.0
+- 1.0

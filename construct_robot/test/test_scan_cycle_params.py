@@ -217,3 +217,271 @@ def test_software_crater_goes_up_to_50_percent():
     params = scp.default_params()
     params["arc"]["passes"][4]["software_crater_ratio_percent"] = 50
     assert scp.validate_params(params)["arc"]["passes"][4]["software_crater_ratio_percent"] == 50.0
+
+
+def test_3g_defaults_are_the_root_fill_cap_conditions(tmp_path):
+    params = scp.default_params("3G")
+    assert scp.passes_for("3G") == (1, 2, 3) and scp.passes_for("1G") == (1, 2, 3, 4)
+    assert sorted(params["passes"]) == sorted(params["arc"]["passes"]) == [1, 2, 3]
+    rows = [params["passes"][k] for k in scp.passes_for("3G")]
+    key = ("current_a", "voltage_v", "speed_mm_s", "weave_amplitude_mm", "weave_pitch_mm",
+           "weave_left_dwell_s", "weave_right_dwell_s", "weave_start_side")
+    # operator 2026-11-12 22:3x table: root / fill / cap
+    assert [tuple(r[k] for k in key) for r in rows] == [
+        (180.0, 24.5, 3.0, 1.2, 2.7, 0.2, 0.2, "left"),
+        (190.0, 25.0, 2.75, 2.5, 2.5, 0.2, 0.2, "right"),
+        (180.0, 24.5, 3.25, 6.0, 4.0, 0.2, 0.2, "right")]
+    assert all(r["weave"] and r["start_touch"] and r["weave_pattern"] == "sine" for r in rows)
+    assert params["arc"]["use_table"] is True
+    for k in scp.passes_for("3G"):
+        arc = params["arc"]["passes"][k]
+        assert arc["software_crater_enabled"] and arc["software_crater_voltage_v"] == params["passes"][k]["voltage_v"]
+        assert arc["software_crater_ratio_percent"] == 35.0 and not arc["hot_start_enabled"]
+        assert arc["custom_hot_start_enabled"] is (k != 1)
+        if k != 1:
+            assert (arc["custom_hot_start_percent"], arc["custom_hot_start_hold_s"]) == ((30.0, 1.0) if k == 2 else (20.0, 0.1))
+    assert scp.default_params()["passes"][1]["weave"] is False                 # 1G unchanged
+    # saved apart from the 1G parameters
+    path = tmp_path / "p3g.yaml"
+    params["passes"][3]["current_a"] = 155
+    scp.save_params(params, path, position="3G")
+    assert scp.load_params(path, position="3G")["passes"][3]["current_a"] == 155.0
+    assert scp.params_path("3G").name == "scan_four_pass_parameters_3g.yaml"
+    summary = scp.summary(scp.load_params(path, position="3G"), "3G")
+    assert "P3 Cap 155A/24.5V" in summary and "P4" not in summary
+    assert "first right" in scp.summary(scp.load_params(path, position="3G"), "3G")
+    with pytest.raises(ValueError):
+        scp.default_params("2G")
+
+
+def test_3g_pass_goes_into_the_welding_tab_variables():
+    params = scp.default_params("3G")
+    values = scp.welding_tab_values(params, 1)
+    assert values["weld_current_raw"] == 180 and values["weld_voltage_raw"] == 245
+    assert values["weld_tcp_speed_mm_s"] == 3.0 and values["weld_weave_enabled"] is True
+    assert (values["weave_amplitude_mm"], values["weave_pitch_mm"], values["weave_left_dwell_s"],
+            values["weave_right_dwell_s"], values["weave_start_side"]) == (1.2, 2.7, 0.2, 0.2, "left")
+    assert values["scan_cycle_traverse_enabled"] is True
+    assert values["weld_software_crater_voltage_v"] == 24.5 and values["weld_software_crater_ratio_percent"] == 35.0
+    cap = scp.welding_tab_values(params, 3)
+    assert cap["weave_start_side"] == "right" and cap["weld_custom_hot_start_enabled"] is True
+    assert (cap["weld_custom_hot_start_percent"], cap["weld_custom_hot_start_hold_s"]) == (20.0, 0.1)
+    old = scp.default_params("3G")
+    del old["passes"][2]["weave_start_side"]                                   # files saved before 11-11
+    assert scp.validate_params(old, "3G")["passes"][2]["weave_start_side"] == "right"   # the P2 default (11-12)
+    old["passes"][2]["weave_start_side"] = "up"
+    with pytest.raises(ValueError, match="first side"):
+        scp.validate_params(old, "3G")
+    params["arc"]["use_table"] = False
+    assert not any(name.startswith(("weld_software", "weld_hot", "weld_custom"))
+                   for name in scp.welding_tab_values(params, 3))
+
+
+def test_3g_panel_applies_a_pass_only_in_the_3g_task(monkeypatch, tmp_path):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from tkinter import ttk
+    from unittest.mock import Mock
+    from construct_robot.gui.scan_cycle_params_panel import ScanCycleParamsPanel
+    monkeypatch.setattr(scp, "params_path", lambda position="1G": tmp_path / f"params_{position}.yaml")
+    host = Mock(welding_position="1G", sequence_running=False, active_weld_feedback_session=None)
+    try:
+        panel = ScanCycleParamsPanel(host, ttk.Frame(root), position="3G")
+        assert panel.params()["passes"][2]["weave_right_dwell_s"] == 0.2
+        assert panel.params()["passes"][3]["weave_start_side"] == "right"
+        assert sorted(panel.params()["passes"]) == [1, 2, 3]
+        assert panel.apply_pass(1) is False and host.error.called            # 1G task selected: refused
+        host.weld_current_raw.set.assert_not_called()
+        host.apply_pass_posture.assert_not_called()
+        host.welding_position = "3G"
+        panel.vars[3]["current_a"].set("158")
+        assert panel.apply_pass(3) is True
+        host.weld_current_raw.set.assert_called_with(158)
+        host.weld_voltage_raw.set.assert_called_with(245)
+        host.weave_amplitude_mm.set.assert_called_with(6.0)
+        host.weave_start_side.set.assert_called_with("right")
+        host.save_welding_task_settings.assert_called_once()
+        host.apply_pass_posture.assert_called_once_with("cap")           # Apply P3 also loads the cap posture
+        host.sequence_running = True
+        assert panel.apply_pass(1) is False                                   # never during a sequence
+        panel.save()
+        assert (tmp_path / "params_3G.yaml").is_file() and not (tmp_path / "params_1G.yaml").exists()
+    finally:
+        root.destroy()
+
+
+def test_1g_panel_apply_buttons_give_each_pass_its_posture(monkeypatch, tmp_path):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from tkinter import ttk
+    from unittest.mock import Mock
+    from construct_robot.gui.scan_cycle_params_panel import ScanCycleParamsPanel
+    monkeypatch.setattr(scp, "params_path", lambda position="1G": tmp_path / f"params_{position}.yaml")
+    host = Mock(welding_position="3G", sequence_running=False, active_weld_feedback_session=None)
+    try:
+        page = ttk.Frame(root)
+        panel = ScanCycleParamsPanel(host, page)
+        buttons = [w for w in page.winfo_children()[2].winfo_children() if isinstance(w, ttk.Button)]
+        assert [b.cget("text") for b in buttons] == ["Apply P1", "Apply P2", "Apply P3", "Apply P4"]
+        assert panel.apply_pass(2) is False and host.error.called            # 3G task selected: refused
+        host.apply_pass_posture.assert_not_called()
+        host.welding_position = "1G"
+        buttons[1].invoke()
+        host.save_welding_task_settings.assert_called_once()
+        host.apply_pass_posture.assert_called_once_with("pass2")
+    finally:
+        root.destroy()
+
+
+@pytest.mark.parametrize("position", ["1G", "3G"])
+def test_hbeam_panel_keeps_its_own_values_and_postures(monkeypatch, tmp_path, position):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from tkinter import ttk
+    from unittest.mock import Mock
+    from construct_robot.gui.scan_cycle_params_panel import ScanCycleParamsPanel
+    monkeypatch.setattr(scp, "params_path", lambda position="1G": tmp_path / f"params_{position}.yaml")
+    monkeypatch.setattr(scp, "hbeam_params_path", lambda position="1G": tmp_path / f"hbeam_{position}.yaml")
+    specimen = scp.default_params(position)
+    specimen["passes"][1]["current_a"] = 171.0
+    scp.save_params(specimen, position=position)
+    before = (tmp_path / f"params_{position}.yaml").read_text()
+    host = Mock(welding_position=position, sequence_running=False, active_weld_feedback_session=None)
+    try:
+        panel = ScanCycleParamsPanel(host, ttk.Frame(root), position=position, variant="hbeam")
+        assert panel.tag == f"H-BEAM {position} PARAMS"
+        assert panel.params()["passes"][1]["current_a"] == 171.0        # starts from the specimen's saved values
+        panel.vars[1]["current_a"].set("205")
+        panel.vars[1]["weave_start_side"].set("right")
+        assert panel.apply_pass(1) is True
+        host.weld_current_raw.set.assert_called_with(205)
+        host.weave_start_side.set.assert_called_with("right")
+        # the H-beam posture (not root / pass1), with its taught weld places (operator 2026-11-23)
+        host.apply_pass_posture.assert_called_once_with("hbeam_p1", restore_positions=True)
+        panel.save()
+        assert scp.load_params(tmp_path / f"hbeam_{position}.yaml", position)["passes"][1]["current_a"] == 205.0
+        assert (tmp_path / f"params_{position}.yaml").read_text() == before
+        panel.vars[1]["current_a"].set("100")
+        panel.load_saved()
+        assert panel.params()["passes"][1]["current_a"] == 205.0
+    finally:
+        root.destroy()
+
+
+def test_3g_file_saved_with_the_old_four_row_layout_is_refused():
+    old = scp.default_params("3G")
+    old["passes"][4] = dict(old["passes"][3])      # the old P3 (2nd fill) must never become the cap
+    with pytest.raises(ValueError, match="old layout"):
+        scp.validate_params(old, "3G")
+
+
+def test_3g_touch_correction_is_allowed_on_every_pass_and_off_by_default():
+    """Operator 2026-11-12: the touch correction can run on P1 / P2 / P3 (20:2x); 21:1x the real scenario is scan +
+    Traverse only, so it is off by default (a development measurement). 1G has none."""
+    params = scp.default_params("3G")
+    assert [params["passes"][k]["groove_touch"] for k in (1, 2, 3)] == [False, False, False]
+    assert all(params["passes"][k]["start_touch"] for k in (1, 2, 3))
+    assert "touch corr. none " in scp.summary(params, "3G")
+    old = scp.default_params("3G")
+    for k in (1, 2, 3):
+        del old["passes"][k]["groove_touch"]                       # files saved before 11-12
+    assert not any(scp.validate_params(old, "3G")["passes"][k]["groove_touch"] for k in (1, 2, 3))
+    params["passes"][1]["groove_touch"] = params["passes"][3]["groove_touch"] = True
+    assert "touch corr. P1,P3 " in scp.summary(scp.validate_params(params, "3G"), "3G")
+    one = scp.default_params()
+    assert not any(one["passes"][k]["groove_touch"] for k in scp.PASSES)
+    one["passes"][1]["groove_touch"] = True
+    with pytest.raises(ValueError, match="3G only"):
+        scp.validate_params(one)
+    assert "groove_touch" not in scp.welding_tab_values(scp.default_params("3G"), 1)
+
+
+def test_hbeam_params_page_has_1g_3g_tabs_and_the_1g_pivot_buttons(monkeypatch, tmp_path):
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from tkinter import ttk
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from construct_robot.gui.scan_cycle_params_panel import ScanCycleParamsPanel
+    from construct_robot.gui.weld_action_gui import WeldActionGui
+    monkeypatch.setattr(scp, "params_path", lambda position="1G": tmp_path / f"params_{position}.yaml")
+    monkeypatch.setattr(scp, "hbeam_params_path", lambda position="1G": tmp_path / f"hbeam_{position}.yaml")
+    sensing = SimpleNamespace(start_pivot_calibration_hbeam_1g=Mock(), stop_touch_calibration=Mock(),
+                              apply_pivot_hbeam_1g=Mock(), pool_pivot_hbeam_1g=Mock(),
+                              tcp_cal_text=tk.StringVar(master=root))
+    host = Mock(welding_position="1G", sequence_running=False, active_weld_feedback_session=None,
+                precision_sensing_test_panel=sensing)
+    try:
+        page = ttk.Frame(root)
+        WeldActionGui._build_hbeam_params_page(host, page, ScanCycleParamsPanel)
+        notebook = page.winfo_children()[0]
+        assert [notebook.tab(t, "text") for t in notebook.tabs()] == ["H-beam 1G", "H-beam 3G", "H-beam Cleaner"]   # cleaner: 2026-11-23
+        assert sorted(host.hbeam_params_panels["1G"].passes) == [1, 2]              # two passes (2026-11-23)
+        assert sorted(host.hbeam_params_panels["3G"].passes) == [1, 2]       # root + cap (2026-11-23)
+
+        def buttons(widget):
+            out = []
+            for child in widget.winfo_children():
+                if isinstance(child, ttk.Button):
+                    out.append(child)
+                out += buttons(child)
+            return out
+        one_g = buttons(root.nametowidget(notebook.tabs()[0]))
+        assert any(b.cget("text") == "위치 계산 (I/O/J + K/L)" for b in one_g)      # H-beam position calibration
+        assert any(b.cget("text").startswith("s 자세로 이동") for b in one_g)        # scan teach poses
+        assert any(b.cget("text").startswith("e 자세로 이동") for b in one_g)
+        start = next(b for b in one_g if b.cget("text").startswith("회전 캘리브레이션 시작"))
+        start.invoke()
+        sensing.start_pivot_calibration_hbeam_1g.assert_called_once()
+        three_g = buttons(root.nametowidget(notebook.tabs()[1]))
+        assert not any(b.cget("text").startswith("회전 캘리브레이션") for b in three_g)
+        for controls in (one_g, three_g):
+            labels = {b.cget("text") for b in controls}
+            assert {"센싱 교시 자세 가져와 저장", "기준 자세 (i) 이동", "시작 자세 (S) 이동", "끝 자세 (E) 이동"} <= labels
+        assert not (tmp_path / "hbeam_1G.yaml").exists()              # building writes nothing
+    finally:
+        root.destroy()
+
+
+def test_connection_page_wire_stickout_shares_the_scan_tab_value_and_apply():
+    tk = pytest.importorskip("tkinter")
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    from tkinter import ttk
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+    from construct_robot.gui.weld_action_gui import WeldActionGui
+    sensing = SimpleNamespace(wire_stickout_mm=tk.StringVar(master=root, value="19.5"), apply_wire_stickout=Mock(),
+                              tcp_cal_text=tk.StringVar(master=root))
+    host = SimpleNamespace(precision_sensing_test_panel=sensing)
+    try:
+        page = ttk.Frame(root)
+        WeldActionGui._build_wire_stickout_controls(host, page)
+        box = page.winfo_children()[0]
+        spin = next(w for w in box.winfo_children() if isinstance(w, ttk.Spinbox))
+        assert spin.get() == "19.5"
+        next(w for w in box.winfo_children() if isinstance(w, ttk.Button)).invoke()
+        sensing.apply_wire_stickout.assert_called_once()
+    finally:
+        root.destroy()
+
+
+def test_hbeam_3g_summary_shows_its_two_passes_root_and_cap():
+    params = scp.default_params("3G")
+    text = scp.summary(params, "3G", passes=(1, 2), names={1: "Root", 2: "Cap"})
+    assert text.startswith("P1 Root ") and " → P2 Cap " in text and "P3" not in text
+    assert text.count(" → ") == 1 and "touch P1,P2 " in text

@@ -61,7 +61,8 @@ def test_pitch_rounds_to_whole_cycles_without_exceeding_requested_pitch():
     assert actual_pitch == pytest.approx(5)
     assert len(points) == len(holds) == 49
     with pytest.raises(ValueError, match="increase pitch"):
-        weave_cycles_for_pitch(.02, .1)
+        weave_cycles_for_pitch(.05, .1)                 # 500 cycles
+    assert weave_cycles_for_pitch(.2875, 2.5) == 115      # 2026-11-24 H-beam 3G cap
 
 
 def test_circle_uses_pitch_and_rejects_peak_dwell():
@@ -117,7 +118,7 @@ def test_hold_plan_is_continuous_and_stationary_during_dwell():
     request = CartesianPath.Goal()
     request.waypoints = [start, goal, goal]
     request.waypoint_hold_s = [0.0, 0.2, 0.3]
-    server = SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock())
+    server = SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock(), _lead_servo_lag=lambda plan, group: None)
     result = CartesianPathActionServer.plan_with_holds(server, request, publish=False)
     points = result.solution.joint_trajectory.points
     times = [p.time_from_start.sec + p.time_from_start.nanosec*1e-9 for p in points]
@@ -214,7 +215,7 @@ def test_pass_through_lead_is_not_planned_as_a_tiny_separate_leg():
     request = CartesianPath.Goal()
     request.waypoints = [start, start, goal, goal, goal]
     request.waypoint_hold_s = [0.0, 0.0, 0.2, 0.0, 0.0]
-    server = SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock())
+    server = SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock(), _lead_servo_lag=lambda plan, group: None)
     response = CartesianPathActionServer.plan_with_holds(server, request, publish=False)
     assert len(calls) == 2
     assert len(response.solution.joint_trajectory.points) == 4
@@ -387,7 +388,7 @@ def test_hold_legs_copy_only_their_own_waypoints_and_keep_the_request():
     request.waypoint_hold_s[-1] = 0.1
     before = copy_module.deepcopy(request)
     CartesianPathActionServer.plan_with_holds(
-        SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock()), request, publish=False)
+        SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock(), _lead_servo_lag=lambda plan, group: None), request, publish=False)
     assert len(legs) == 10 and all(len(leg) == 7 for leg in legs)
     assert request == before                                   # the goal itself is untouched
 
@@ -457,3 +458,110 @@ def test_circle_weave_uses_the_same_world_axis_rule():
     offsets, seam = _offsets(points, start, goal)
     assert np.max(np.linalg.norm(offsets, axis=1)) == pytest.approx(0.003, rel=1e-3)
     assert np.allclose(offsets @ seam, 0.0, atol=1e-9)
+
+
+def test_first_side_right_mirrors_the_weave_and_keeps_dwells_on_their_peaks():
+    start, goal = seam()
+    left, left_holds, cycles, pitch = weld_weave_geometry(
+        start, goal, "sine", 3.0, 5.0, "world_y", 0.2, 0.3)
+    right, right_holds, right_cycles, right_pitch = weld_weave_geometry(
+        start, goal, "sine", 3.0, 5.0, "world_y", 0.2, 0.3, start_side="right")
+    assert (right_cycles, right_pitch) == (cycles, pitch)
+    # default is the original behaviour: first excursion to +A (the left-dwell peak)
+    assert left[3].position.y == pytest.approx(0.003)
+    assert right[3].position.y == pytest.approx(-0.003)
+    for a, b in zip(left, right):
+        assert b.position.y == pytest.approx(-a.position.y, abs=1e-12)
+        assert b.position.x == pytest.approx(a.position.x)
+        assert b.orientation == a.orientation
+    # the left dwell stays on +A and the right dwell on -A whichever side comes first
+    for points, holds in ((left, left_holds), (right, right_holds)):
+        for i, hold in enumerate(holds):
+            if hold:
+                assert hold == (0.2 if points[i].position.y > 0 else 0.3)
+
+
+def test_first_side_rejects_unknown_values_and_circle():
+    start, goal = seam()
+    with pytest.raises(ValueError):
+        weld_weave_geometry(start, goal, "sine", 3.0, 5.0, "world_y", start_side="up")
+    with pytest.raises(ValueError):
+        weld_weave_geometry(start, goal, "circle", 3.0, 5.0, "world_y", start_side="right")
+    weld_weave_geometry(start, goal, "circle", 3.0, 5.0, "world_y", start_side="left")
+
+
+def _hold_server_and_request(factor, tcp_speed_m_s=0.04):
+    from types import SimpleNamespace
+    from construct_msgs.action import CartesianPath
+    from moveit_msgs.srv import GetCartesianPath
+    from trajectory_msgs.msg import JointTrajectoryPoint
+    legs = []
+
+    def plan(request, start_state=None, publish=False):
+        legs.append(request)
+        response = GetCartesianPath.Response()
+        response.fraction = 1.0
+        response.start_state.joint_state.name = ["joint"]
+        response.start_state.joint_state.position = [0.0]
+        response.solution.joint_trajectory.joint_names = ["joint"]
+        for second, position in ((0, len(legs) - 1), (1, len(legs))):   # MoveIt timing: 1 s per leg
+            point = JointTrajectoryPoint()
+            point.positions = [float(position)]
+            point.velocities = [0.0]
+            point.accelerations = [0.0]
+            point.time_from_start.sec = second
+            response.solution.joint_trajectory.points.append(point)
+        return response
+
+    start, goal = seam()                       # 20 mm legs
+    back = copy.deepcopy(start)
+    request = CartesianPath.Goal()
+    request.planning_group = "right_manipulator"
+    request.waypoints = [start, goal, back]
+    request.waypoint_hold_s = [0.0, 0.2, 0.0]
+    request.tcp_speed_m_s = tcp_speed_m_s      # 20 mm at 40 mm/s: 0.5 s wanted per leg
+    request.weave_acceleration_factor = factor
+    # a time-optimal leg: its 1 rad in 1 s quintic sits on the acceleration and jerk limits
+    joint = {"velocity": 10.0, "acceleration": 10.0 / math.sqrt(3.0), "jerk": 60.0}
+    server = SimpleNamespace(plan_with_moveit=plan, get_logger=lambda: Mock(),
+                             _lead_servo_lag=lambda plan, group: None,
+                             _joint_motion_limits=lambda group: {"joint": joint})
+    return server, request
+
+
+def _times(response):
+    return [p.time_from_start.sec + p.time_from_start.nanosec * 1e-9
+            for p in response.solution.joint_trajectory.points]
+
+
+import copy  # noqa: E402  (used by the hold-leg helpers above)
+
+
+def test_hold_legs_keep_planner_timing_without_an_acceleration_factor():
+    from construct_robot.nodes.cartesian_path_server import CartesianPathActionServer
+    for factor in (0.0, 1.0):                  # 0 = unset (1G, older clients)
+        server, request = _hold_server_and_request(factor)
+        response = CartesianPathActionServer.plan_with_holds(server, request, publish=False)
+        assert _times(response) == pytest.approx([0.0, 1.0, 1.2, 2.2])
+
+
+def test_hold_legs_are_shortened_toward_the_requested_speed_within_the_factor():
+    from construct_robot.core.trajectory_limits import joint_spline_peaks
+    from construct_robot.nodes.cartesian_path_server import CartesianPathActionServer
+    server, request = _hold_server_and_request(2.0, tcp_speed_m_s=0.0215)   # wants 0.93 s per leg
+    response = CartesianPathActionServer.plan_with_holds(server, request, publish=False)
+    leg = 0.02 / 0.0215
+    assert _times(response) == pytest.approx([0.0, leg, leg + 0.2, 2 * leg + 0.2], rel=1e-5)
+    server, request = _hold_server_and_request(2.0)                         # wants 0.5 s: needs 4x acceleration
+    response = CartesianPathActionServer.plan_with_holds(server, request, publish=False)
+    times = _times(response)
+    peak = joint_spline_peaks(response.solution)["joint"]
+    assert times[1] == pytest.approx(1.0 / math.sqrt(2.0), rel=1e-5)          # stops at 2x acceleration, not 0.5 s
+    assert peak["acceleration"] <= 2.0 * 10.0 / math.sqrt(3.0) * (1 + 1e-6)
+
+
+def test_hold_legs_reject_an_out_of_range_factor():
+    from construct_robot.nodes.cartesian_path_server import CartesianPathActionServer
+    server, request = _hold_server_and_request(3.5)
+    with pytest.raises(ValueError, match="weave_acceleration_factor"):
+        CartesianPathActionServer.plan_with_holds(server, request, publish=False)

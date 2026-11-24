@@ -49,6 +49,8 @@ from construct_robot.core.keyboard_jog_kinematics import (
     ArmChain,
     TwistRamp,
     jog_step,
+    pivot_twist_to_tcp,
+    tcp_twist_to_pivot,
 )
 
 
@@ -151,6 +153,17 @@ class ArmJog:
 
     def _parameter(self, name):
         return self.node.get_parameter(name).value
+
+    def _pivot_offset(self):
+        """Rotation centre in the TCP frame [m] (<arm>_pivot_offset_m; zero = the TCP itself)."""
+        try:
+            offset = np.asarray(self._parameter(f"{self.arm}_pivot_offset_m"), dtype=float)
+        except Exception:
+            return np.zeros(3)
+        return offset if offset.shape == (3,) and np.all(np.isfinite(offset)) else np.zeros(3)
+
+    def _rotation(self, position, pivot):
+        return np.asarray(self.chain.fk(position)[1], dtype=float) if np.any(pivot) else np.eye(3)
 
     def _now(self):
         return self.node.get_clock().now().nanoseconds * 1e-9
@@ -271,20 +284,26 @@ class ArmJog:
         # Read every cycle so the ramp can be tuned live (ros2 param set).
         self.ramp.linear_accel = self._parameter("max_linear_accel")
         self.ramp.angular_accel = self._parameter("max_angular_accel")
+        if not self.moving and np.any(target) and not self._anchor_to_jtc_reference(now):
+            self.ramp.reset()
+            return
         if self._follow_jtc_reference():
             self.ramp.reset()
         position, velocity = self._command_at(now)
+        pivot = self._pivot_offset()
         if gap is not None and gap > 2.0 * dt and self.plans:
             # A stalled cycle let the JTC run into the stop tail: ramp on from
             # the twist it actually commands, never jump back to the old one.
-            self.ramp.current = self.chain.jacobian(position) @ velocity
+            self.ramp.current = tcp_twist_to_pivot(
+                self.chain.jacobian(position) @ velocity, self._rotation(position, pivot), pivot)
             if gap > max(3.0 * dt, 0.04):
                 self.node.get_logger().warning(
                     f"{self.arm} keyboard jog stream delayed {gap * 1000:.1f} ms "
                     f"(target {dt * 1000:.1f} ms)",
                     throttle_duration_sec=2.0,
                 )
-        twist = self.ramp.step(target, elapsed)
+        # The keyboard twist is the pivot's (the wire tip: rotations turn about it); the arm moves the TCP.
+        twist = pivot_twist_to_tcp(self.ramp.step(target, elapsed), self._rotation(position, pivot), pivot, dt)
         if not np.any(twist):
             if self.moving:
                 self._publish_stop(now, position, velocity)
@@ -315,6 +334,34 @@ class ArmJog:
         if not self.plans:
             return self.q_cmd.copy(), np.zeros_like(self.q_cmd)
         return self.plans[-1].sample(now)
+
+    def _anchor_to_jtc_reference(self, now):
+        """Before a jog starts from standstill, start from where the JTC is now.
+
+        Another goal (RViz, MoveIt) may have moved the arm while keyboard teaching
+        stayed on; streaming from this node's own last command would snap the arm
+        back to it.  Returns False (no motion) without a fresh JTC reference.
+        """
+        if self.reference is None or self.reference_at is None or (
+            self.node.get_clock().now() - self.reference_at
+        ).nanoseconds * 1e-9 > self._parameter("reference_max_age_s"):
+            self.node.get_logger().warning(
+                f"{self.arm} keyboard jog not started: no fresh JTC reference",
+                throttle_duration_sec=2.0,
+            )
+            return False
+        stamp = self.reference_stamp if self.reference_stamp is not None else now
+        expected, _velocity = self._command_at(stamp)
+        deviation = float(np.max(np.abs(expected - self.reference)))
+        if deviation > self._parameter("reference_deviation_rad"):
+            self.node.get_logger().warning(
+                f"{self.arm} JTC reference moved {deviation:.4f} rad away from the keyboard "
+                "command while idle (another goal); jog starts from the JTC reference"
+            )
+            self.q_cmd = self.reference.copy()
+            self.plans.clear()
+            self.checked_reference_stamp = self.reference_stamp
+        return True
 
     def _follow_jtc_reference(self):
         """Restart from the JTC reference once it no longer follows the stream.
@@ -412,6 +459,9 @@ class KeyboardJogNode(Node):
         # stops streaming while a key is held.
         self.declare_parameter("stall_stop_s", 0.1)
         self.declare_parameter("reference_deviation_rad", 0.003)
+        # Rotation centre per arm in its TCP frame [m]: the GUI sets the right arm's to the calibrated wire tip.
+        for arm in ARMS:
+            self.declare_parameter(f"{arm}_pivot_offset_m", [0.0, 0.0, 0.0])
         description = str(self.get_parameter("robot_description").value)
         if not description:
             raise RuntimeError("keyboard_jog_node needs the robot_description parameter")

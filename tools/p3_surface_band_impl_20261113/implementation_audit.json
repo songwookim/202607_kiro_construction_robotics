@@ -1,0 +1,43 @@
+{
+  "scope": "P3-only optional fallback; no robot commands, GUI restart or calibration changes",
+  "changed_source_files": [
+    "core/surface_band_estimate.py",
+    "core/groove_estimate.py",
+    "application/kiro_estimate.py",
+    "application/direct_scan.py",
+    "application/scan_correction.py",
+    "application/scan_four_pass.py",
+    "gui/precision_sensing_test_panel.py",
+    "nodes/kiro_scan_estimate.py"
+  ],
+  "tests": "99 passed; surface band / pipeline / groove model / four pass / direct scan",
+  "offline_estimate_seconds": 11.736955950967968,
+  "raw_length_mm": 199.25505433621913,
+  "normalization": "Existing 200 mm normalization retained; not a claim of measured 200 mm accuracy",
+  "current_cap_end_rules": {
+    "start": {
+      "method": "cap_rule",
+      "reason": "moved 14.5 mm inward past an end defect",
+      "aim_across_mm": 5.386751345948128,
+      "aim_height_mm": 11.0,
+      "end_inset_mm": 16.0,
+      "opening_mm": 10.773502691896256
+    },
+    "goal": {
+      "method": "cap_rule",
+      "reason": "moved 4.5 mm inward past an end defect",
+      "aim_across_mm": 5.386751345948128,
+      "aim_height_mm": 11.0,
+      "end_inset_mm": 6.0,
+      "opening_mm": 10.773502691896256
+    }
+  },
+  "limitations": [
+    "Bead centre is an operational cap centre, not proven original hidden groove centre.",
+    "Width/depth/bevel angle are design priors, marked not measured.",
+    "Plane/line residuals are internal fit errors, not robot aim accuracy.",
+    "One real failed scan replay plus synthetic tests; hardware validation outstanding.",
+    "New GUI P3 fallback flag requires GUI restart. No restart performed."
+  ],
+  "new_scan_behavior": "Uses current plate plane/band/ends. Previous measured reference supplies only bevel direction and compatible section, not absolute endpoint positions."
+}

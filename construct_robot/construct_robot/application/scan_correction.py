@@ -35,7 +35,7 @@ SCHEMA = "xy_endpoint_review_v1"
 # right_manipulator_ee_point = the contact-tip end; the wire tip is Hongik's tcp_to_aim (21.2 mm) ahead along the
 # torch axis (checked on the cell 2026-10-15: with the wire on the root corner the ee_point sits ~21 mm above the
 # scanned corner). None = Hongik's value from the estimate; a number overrides it.
-TCP_TO_WIRE_TIP_M = None
+TCP_TO_WIRE_TIP_M = 0.018             # wire stick-out along the torch axis (operator 2026-11-06); the 1G hand-eye fix uses it
 
 
 def scan_teaching_dir():
@@ -314,7 +314,8 @@ def load_estimate_detail(scan_dir):
         raise ValueError(f"no KIRO pass files in {out / 'kiro'}")
     return {"scan_dir": str(Path(scan_dir).expanduser()), "frame": frame,
             "plate_normal_world": unit(est["n_plate"]), "bevel_sign_w": bevel, "passes": passes,
-            "calib": estimate_calib(scan_dir)}
+            "calib": estimate_calib(scan_dir),
+            "allowed_passes": (est.get("groove") or {}).get("allowed_passes", [1, 2, 3, 4])}
 
 
 def wire_tip_model(hongik_L_m):

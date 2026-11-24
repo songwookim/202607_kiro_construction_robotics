@@ -1,0 +1,35 @@
+format_version: 1
+planning_group: right_manipulator
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.168501656063727
+  - 0.9473053081849246
+  - 2.1869250365713446
+  - 0.5077172807537204
+  - 4.756612368182109
+  - -1.5875524037414572
+tcp_pose_world:
+  position_m:
+    x: -0.014538951872096813
+    y: -1.597371429935122
+    z: 0.9494430189912818
+  orientation_xyzw:
+    x: -0.6052619741179847
+    y: 0.6323086641374412
+    z: -0.32891753398535556
+    w: -0.35448124319985985
+capture_provenance:
+  capture_source: restored
+  scan_point: 3g_end
+  teaching_kind: sensor_scan_pose
+  restored_from: scan_data/kiro_scan_3g/20261109-191949_scan/scan.json scan_end_tcp
+  restored_note: '2026-11-09 19:4x: keyboard O/K in scan teaching overwrote C/D with
+    groove-corner poses (operator meant weld I/O/P J/K/L); the accidental files are
+    in history/'

@@ -1,0 +1,65 @@
+format_version: 1
+derived_from: null
+note: 4-PASS PARAMS / 3G MULTIPASS PARAMS Apply P# gives the taught weld states these
+  ORIENTATIONS (positions kept, joints by MoveIt IK); the newest <name>_*.yaml is
+  used
+weld_position: 1G
+states:
+  weld_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.798610951204878
+      - 0.7057640541657899
+      - 1.6689255571649373
+      - -0.8824870298876495
+      - -0.35095126858210113
+      - -0.02067076978497651
+    tcp_pose_world:
+      position_m:
+        x: 0.10692761728819486
+        y: -1.979912884366934
+        z: 1.185459503145548
+      orientation_xyzw:
+        x: -0.5673850413351686
+        y: 0.7366220445635667
+        z: -0.3471018108319539
+        w: 0.12240306879020364
+  weld_end:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 4.802069864828672
+      - 0.6777575197732169
+      - 1.7263776650451077
+      - -0.8168827195946375
+      - -0.3686148176701062
+      - -0.0880292335478072
+    tcp_pose_world:
+      position_m:
+        x: 0.10761486262521619
+        y: -1.941840600749737
+        z: 1.1834703393419332
+      orientation_xyzw:
+        x: -0.5673712927244162
+        y: 0.7366307479990152
+        z: -0.34711070259443655
+        w: 0.12238920474876139
+taught:
+  weld_start: '2026-11-23T20:36:00+09:00'
+  weld_end: '2026-11-23T20:36:38+09:00'
+saved: '2026-11-23T20:36:38+09:00'

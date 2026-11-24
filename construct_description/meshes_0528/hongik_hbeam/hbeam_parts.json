@@ -1,0 +1,480 @@
+{
+ "schema": "hongik.hbeam_step_parts/1",
+ "step": {
+  "path": "/home/jjw/Downloads/반복용접용 모사체_최종_261105_1030/설계 자료/3D/Overall_ASSY_백킹재_포함.step",
+  "sha256": "d991bf465b27bfc1ba9e0d0f9c9537070eb2f91dbafb2db93fdc5e1373d60c57"
+ },
+ "units": "mm (STEP)",
+ "kept": "the test body sub-assembly's solids; casters and bolts dropped (user 2026-11-06: no bolts)",
+ "parts": [
+  {
+   "tag": 1,
+   "leaf": "COLUMN_244",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/COLUMN_244/COLUMN_244",
+   "bbox": [
+    10.0,
+    300.0,
+    16.058,
+    210.0,
+    500.0,
+    1516.0
+   ],
+   "volume_mm3": 9061583.6,
+   "role": "column_tall (H200x200x8x12, 1.5 m)",
+   "stl": "parts/01_COLUMN_244.stl",
+   "stl_sha256": "64ce21d649fc76eb59f101cbf33fbeb314a9fc6604db0e853774b66290f97395",
+   "n_triangles": 4932
+  },
+  {
+   "tag": 2,
+   "leaf": "COLUMN_725",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/COLUMN_725/COLUMN_725",
+   "bbox": [
+    820.058,
+    300.0,
+    16.058,
+    1020.0,
+    500.0,
+    1016.0
+   ],
+   "volume_mm3": 5585145.6,
+   "role": "column_short (H200x200x8x12, 1.0 m) - the SG-W column",
+   "stl": "parts/02_COLUMN_725.stl",
+   "stl_sha256": "54a4da90bc5c5479e3cfadeffb7bf72c06c9626882f4ce7574abcc9f212e8a1b",
+   "n_triangles": 3048
+  },
+  {
+   "tag": 3,
+   "leaf": "PLATE_WELD_REPL_V1_2_B_173",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V1_2_B_173/PLATE_WELD_REPL_V1_2_B_173",
+   "bbox": [
+    210.017,
+    280.0,
+    605.92,
+    230.017,
+    520.0,
+    615.92
+   ],
+   "volume_mm3": 48000.0,
+   "role": "backing bar, bottom flange joint (tall column)",
+   "stl": "parts/03_PLATE_WELD_REPL_V1_2_B_173.stl",
+   "stl_sha256": "2574e3bdad1e2d07789edca8887c1d56ca62e0a3a2f466ef1a7adfc222b42034",
+   "n_triangles": 80
+  },
+  {
+   "tag": 4,
+   "leaf": "PLATE_WELD_REPL_V1_1_B_193",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V1_1_B_193/PLATE_WELD_REPL_V1_1_B_193",
+   "bbox": [
+    210.017,
+    280.0,
+    993.0,
+    230.017,
+    520.0,
+    1003.0
+   ],
+   "volume_mm3": 48000.0,
+   "role": "backing bar, top flange joint (tall column)",
+   "stl": "parts/04_PLATE_WELD_REPL_V1_1_B_193.stl",
+   "stl_sha256": "ad31307eb369bdc9a946be10b09eb9771b1d77230ade245bced8cc67c1ceb2f0",
+   "n_triangles": 80
+  },
+  {
+   "tag": 5,
+   "leaf": "PLATE_212",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_212/PLATE_212",
+   "bbox": [
+    -0.0,
+    -0.0,
+    -0.0,
+    220.0,
+    800.0,
+    16.0
+   ],
+   "volume_mm3": 2816000.0,
+   "role": "base_plate_tall",
+   "stl": "parts/05_PLATE_212.stl",
+   "stl_sha256": "5b3455176c94566fe72f7ef534399b948cf97ba6b58c229ec204bb7e4acf92ff",
+   "n_triangles": 730
+  },
+  {
+   "tag": 6,
+   "leaf": "PLATE_307",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_307/PLATE_307",
+   "bbox": [
+    22.0,
+    306.0,
+    1003.17,
+    197.942,
+    396.0,
+    1016.17
+   ],
+   "volume_mm3": 187966.3,
+   "role": "other structural part",
+   "stl": "parts/06_PLATE_307.stl",
+   "stl_sha256": "1def8aca22ee38f8d2608994c1c0559ad241165a5e7f0fead3b80021b93a6283",
+   "n_triangles": 176
+  },
+  {
+   "tag": 7,
+   "leaf": "PLATE_326",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_326/PLATE_326",
+   "bbox": [
+    22.0,
+    306.0,
+    615.92,
+    197.942,
+    396.0,
+    628.92
+   ],
+   "volume_mm3": 187966.3,
+   "role": "other structural part",
+   "stl": "parts/07_PLATE_326.stl",
+   "stl_sha256": "896fddc8cee7f8f237b754538702ab90a063bdeaa15e5a90476a37660f094e75",
+   "n_triangles": 176
+  },
+  {
+   "tag": 8,
+   "leaf": "PLATE_338",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_338/PLATE_338",
+   "bbox": [
+    22.0,
+    404.0,
+    1003.0,
+    197.942,
+    494.0,
+    1016.0
+   ],
+   "volume_mm3": 187964.5,
+   "role": "other structural part",
+   "stl": "parts/08_PLATE_338.stl",
+   "stl_sha256": "f0768ff8cdc733931d23b1ddea24243651bcdbca60dac9696e356d7ae9022368",
+   "n_triangles": 176
+  },
+  {
+   "tag": 9,
+   "leaf": "PLATE_349",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_349/PLATE_349",
+   "bbox": [
+    22.0,
+    404.0,
+    615.92,
+    197.942,
+    494.0,
+    628.92
+   ],
+   "volume_mm3": 187964.5,
+   "role": "other structural part",
+   "stl": "parts/09_PLATE_349.stl",
+   "stl_sha256": "127f6fce7437faf21fe4bb62b2023252daf47c5c9c79a1dcce9dfa27972af790",
+   "n_triangles": 176
+  },
+  {
+   "tag": 10,
+   "leaf": "PLATE_363",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_363/PLATE_363",
+   "bbox": [
+    210.0,
+    404.0,
+    674.6,
+    320.0,
+    415.0,
+    964.6
+   ],
+   "volume_mm3": 350900.0,
+   "role": "shear_plate_tall_column",
+   "stl": "parts/10_PLATE_363.stl",
+   "stl_sha256": "69014f223c037aaf43ae0c07415474b8865211612ca1772c65fa2868a2ca956f",
+   "n_triangles": 176
+  },
+  {
+   "tag": 11,
+   "leaf": "PLATE_443",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_443/PLATE_443",
+   "bbox": [
+    810.0,
+    -0.0,
+    -0.0,
+    1030.0,
+    800.0,
+    16.0
+   ],
+   "volume_mm3": 2816000.0,
+   "role": "base_plate_short",
+   "stl": "parts/11_PLATE_443.stl",
+   "stl_sha256": "7ad956a2224c28a7f5e76e66819362d98cf751d6a095774f5fa6498174041c38",
+   "n_triangles": 744
+  },
+  {
+   "tag": 12,
+   "leaf": "PLATE_WELD_REPL_H1_1_462",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_H1_1_462/PLATE_WELD_REPL_H1_1_462",
+   "bbox": [
+    215.633,
+    300.0,
+    1003.0,
+    260.0,
+    500.0,
+    1016.0
+   ],
+   "volume_mm3": 105857.5,
+   "role": "top flange joint insert (tall column)",
+   "stl": "parts/12_PLATE_WELD_REPL_H1_1_462.stl",
+   "stl_sha256": "3930ca41f4a2522474e2597ee3026d2b7e4108af0066cdd19b3e920dca4e139a",
+   "n_triangles": 104
+  },
+  {
+   "tag": 13,
+   "leaf": "PLATE_WELD_REPL_V1_1_532",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V1_1_532/PLATE_WELD_REPL_V1_1_532",
+   "bbox": [
+    198.0,
+    300.0,
+    966.0,
+    210.0,
+    500.0,
+    1066.0
+   ],
+   "volume_mm3": 240000.0,
+   "role": "column flange insert at the top flange joint (tall column)",
+   "stl": "parts/13_PLATE_WELD_REPL_V1_1_532.stl",
+   "stl_sha256": "ca0c4fc0bff9c40ea29dd1b8c0f792b68a9d838b324775af7322e6ac5f49f527",
+   "n_triangles": 108
+  },
+  {
+   "tag": 14,
+   "leaf": "PLATE_WELD_REPL_H1_2_551",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_H1_2_551/PLATE_WELD_REPL_H1_2_551",
+   "bbox": [
+    215.674,
+    300.0,
+    615.92,
+    260.0,
+    500.0,
+    628.92
+   ],
+   "volume_mm3": 105793.0,
+   "role": "bottom flange joint insert (tall column)",
+   "stl": "parts/14_PLATE_WELD_REPL_H1_2_551.stl",
+   "stl_sha256": "af1d4af466ff0f4592c9a76f04fc25e467dc4dca474866dc4ec69d52a2ea3bd8",
+   "n_triangles": 104
+  },
+  {
+   "tag": 15,
+   "leaf": "PLATE_WELD_REPL_V1_2_598",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V1_2_598/PLATE_WELD_REPL_V1_2_598",
+   "bbox": [
+    198.0,
+    300.0,
+    566.0,
+    210.0,
+    500.0,
+    666.0
+   ],
+   "volume_mm3": 240000.0,
+   "role": "column flange insert at the bottom flange joint (tall column)",
+   "stl": "parts/15_PLATE_WELD_REPL_V1_2_598.stl",
+   "stl_sha256": "1e3a537489461e537ed2d56141e5cecaac2b25e00192e97d5e58b7f16bec7faf",
+   "n_triangles": 108
+  },
+  {
+   "tag": 16,
+   "leaf": "PLATE_WELD_REPL_V1_3_611",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V1_3_611/PLATE_WELD_REPL_V1_3_611",
+   "bbox": [
+    800.0,
+    404.0,
+    674.6,
+    820.0,
+    415.0,
+    964.6
+   ],
+   "volume_mm3": 63800.0,
+   "role": "SG-W backing (the replaceable shear-plate end behind the web joint)",
+   "stl": "parts/16_PLATE_WELD_REPL_V1_3_611.stl",
+   "stl_sha256": "7dff67ae6acc880add34d7e8006eeec232744422d7eb5549a26d7c95523bddec",
+   "n_triangles": 104
+  },
+  {
+   "tag": 17,
+   "leaf": "PLATE_WELD_REPL_V2_3_638",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V2_3_638/PLATE_WELD_REPL_V2_3_638",
+   "bbox": [
+    795.0,
+    396.0,
+    659.6,
+    815.0,
+    404.0,
+    979.6
+   ],
+   "volume_mm3": 51200.0,
+   "role": "SG-W beam web end insert (replaceable)",
+   "stl": "parts/17_PLATE_WELD_REPL_V2_3_638.stl",
+   "stl_sha256": "da4b729e4a911828aba71a50023c2b1d954e279dd55c3c67262b980674bc8526",
+   "n_triangles": 104
+  },
+  {
+   "tag": 18,
+   "leaf": "PLATE_WELD_REPL_V3_3_701",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_WELD_REPL_V3_3_701/PLATE_WELD_REPL_V3_3_701",
+   "bbox": [
+    820.0,
+    300.0,
+    661.0,
+    832.0,
+    500.0,
+    981.0
+   ],
+   "volume_mm3": 768000.0,
+   "role": "SG-W column flange face insert (replaceable)",
+   "stl": "parts/18_PLATE_WELD_REPL_V3_3_701.stl",
+   "stl_sha256": "5aa8b0454fd79428a9be233120bb6aaece29e6f9ccc82c8827c1c55666a0b2df",
+   "n_triangles": 260
+  },
+  {
+   "tag": 19,
+   "leaf": "PLATE_800",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_800/PLATE_800",
+   "bbox": [
+    715.0,
+    404.058,
+    674.6,
+    799.942,
+    415.0,
+    964.6
+   ],
+   "volume_mm3": 269544.6,
+   "role": "shear_plate_short_column",
+   "stl": "parts/19_PLATE_800.stl",
+   "stl_sha256": "38064dfb3b4dedeed7ff37f9904d357079bace52c635449bb370c36044611aa5",
+   "n_triangles": 156
+  },
+  {
+   "tag": 20,
+   "leaf": "PLATE_829",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_829/PLATE_829",
+   "bbox": [
+    832.0,
+    306.0,
+    616.0,
+    1008.0,
+    396.0,
+    629.0
+   ],
+   "volume_mm3": 186334.0,
+   "role": "other structural part",
+   "stl": "parts/20_PLATE_829.stl",
+   "stl_sha256": "d2259b66a4455d23e8e936830e025ddc5075ef75788f20717759447c8d37653f",
+   "n_triangles": 234
+  },
+  {
+   "tag": 21,
+   "leaf": "PLATE_868",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_868/PLATE_868",
+   "bbox": [
+    832.0,
+    306.0,
+    1003.0,
+    1008.0,
+    396.0,
+    1016.0
+   ],
+   "volume_mm3": 186334.0,
+   "role": "other structural part",
+   "stl": "parts/21_PLATE_868.stl",
+   "stl_sha256": "c11594f81544194c41033d9ad4c689428695dc45a6fd4be029abda0bf0a7dad5",
+   "n_triangles": 246
+  },
+  {
+   "tag": 22,
+   "leaf": "PLATE_880",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_880/PLATE_880",
+   "bbox": [
+    832.0,
+    404.0,
+    616.0,
+    1008.0,
+    494.0,
+    629.0
+   ],
+   "volume_mm3": 186334.1,
+   "role": "other structural part",
+   "stl": "parts/22_PLATE_880.stl",
+   "stl_sha256": "bdb0df8c28478014718148a2b167154970bfdcf890d6eb34834b7140d23a0cca",
+   "n_triangles": 234
+  },
+  {
+   "tag": 23,
+   "leaf": "PLATE_893",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_893/PLATE_893",
+   "bbox": [
+    832.0,
+    404.0,
+    1003.0,
+    1008.0,
+    494.0,
+    1016.0
+   ],
+   "volume_mm3": 188010.4,
+   "role": "other structural part",
+   "stl": "parts/23_PLATE_893.stl",
+   "stl_sha256": "bc2a2a359148b626c3b53bcbfba4cbe5dcbf87e44757aa7dcfb2c80662086c59",
+   "n_triangles": 176
+  },
+  {
+   "tag": 24,
+   "leaf": "PLATE_905",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_905/PLATE_905",
+   "bbox": [
+    260.058,
+    300.0,
+    1003.0,
+    820.0,
+    500.0,
+    1016.0
+   ],
+   "volume_mm3": 1455850.0,
+   "role": "beam_flange_top",
+   "stl": "parts/24_PLATE_905.stl",
+   "stl_sha256": "383a992ca9c3a8b6f07b00d7a1a319243d45528a8d93679a19afd30d21e868c9",
+   "n_triangles": 418
+  },
+  {
+   "tag": 25,
+   "leaf": "PLATE_924",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_924/PLATE_924",
+   "bbox": [
+    260.0,
+    300.0,
+    616.0,
+    820.0,
+    500.0,
+    628.978
+   ],
+   "volume_mm3": 1453547.2,
+   "role": "beam_flange_bottom",
+   "stl": "parts/25_PLATE_924.stl",
+   "stl_sha256": "91e1f6d7a16e55ed0a52468e152913d5cda6c1d9758b7b0563692b7b487d4f12",
+   "n_triangles": 426
+  },
+  {
+   "tag": 26,
+   "leaf": "PLATE_937",
+   "name": "Shapes/ROOT/Overall_ASSY_V2.1_B포함_E제외/Overall_ASSY_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/모사체_반복용접용_V2.1_B포함_E제외/PLATE_937/PLATE_937",
+   "bbox": [
+    215.043,
+    396.0,
+    628.982,
+    815.0,
+    404.0,
+    1003.0
+   ],
+   "volume_mm3": 1713510.9,
+   "role": "beam_web",
+   "stl": "parts/26_PLATE_937.stl",
+   "stl_sha256": "aacc248ee09ba49d911590dd830013113015607cce943b8969d7424350990cdc",
+   "n_triangles": 878
+  }
+ ],
+ "note": "copy of fsv1_work/hbeam_final_20261106/hbeam_parts.json with package-relative STL paths: the final H-beam test body (STEP Overall_ASSY_백킹재_포함.step, bolts and casters dropped), STEP frame, mm"
+}

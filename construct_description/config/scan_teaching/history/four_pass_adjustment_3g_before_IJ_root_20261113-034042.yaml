@@ -1,0 +1,38 @@
+# 3G four-pass target adjustment (scan_four_pass.load_target_adjustment), applied to every generated 3G pass and,
+# on Load 4 references, to an already generated 3G folder (sync_target_adjustment: current - recorded).
+# tcp_shift_world_mm: model wire tip at the keyboard-taught groove corners - the scanned corners (TCP shift = +offset).
+#   2026-11-09 19:57-20:00 re-taught I/O/P (lower end) J/K/L (upper end) vs scan 20261109-191949: mean of the 6 points,
+#   rms 0.8 mm about the mean (wire re-cut: bend changed vs the 11:2x fit [1.18, 2.34, -3.78], length about the same).
+#   Re-fit after a wire cut. Previous files: history/four_pass_adjustment_3g_*.yaml
+# start_shift_world_mm / goal_shift_world_mm: the start-side (start, start wait, weld wait) / goal-side (goal, goal
+#   wait, weld finish) poses move together, so the wait -> pass end line keeps its direction. Reset to 0 with the new
+#   wire fit (the earlier +0.8 / +0.3 mm tuned the old wire's fit); re-tune from what P1 hits.
+#   operator 2026-11-09 20:1x (P1 start / end visited with the new wire fit): end 0.1-0.2 mm high -> goal Z -0.15;
+#   start 0.0x mm low -> start Z +0.05.
+#   20:3x after loading that: end still 0.1-0.2 mm past the upper plate end, start 0.0x mm past the lower end ->
+#   another goal Z -0.15 (total -0.30), start Z +0.05 (total +0.10).
+#   20:4x after loading that (states moved as expected): end still ~0.1 mm high, start 0.0x mm low ->
+#   another goal Z -0.10 (total -0.40), start Z +0.05 (total +0.15).
+#   20:5x operator: another goal Z -0.05 (total -0.45), start Z +0.15 (total +0.30).
+#   21:0x operator: another start Z +0.10 (total +0.40), goal Z -0.05 (total -0.50).
+#   21:1x operator: start OK; another goal Z -0.10 (total -0.60).
+#   21:2x operator: both ends now exactly at the plate ends; 0.05 mm more inside each for margin ->
+#   start Z +0.45, goal Z -0.65.
+#   then operator: goal another Z -0.05 -> -0.70.
+#   then operator (before a rescan): both 0.1 mm more inside -> start Z +0.55, goal Z -0.80.
+# 20261112-124436: tcp_shift [-0.70, 2.68, 0.19] -> 0: the 3G hand-eye was re-fitted to the 2026-11-12 landmarks (it
+#   included the same +2.7 mm normal error). Previous: history/four_pass_adjustment_3g_before_landmark_fit_20261112-124436.yaml
+# 2026-11-12 13:17 operator (no-arc root passes on scan 20261112-114257): B (root aim = the middle of the measured
+#   root gap, specimen-model estimates only) followed the root centre better than A (2.25 mm from the bevel corner).
+#   Back to A: root_aim: bevel_corner. Previous file: history/four_pass_adjustment_3g_before_root_aim_B_20261112-131729.yaml
+# 2026-11-12 13:17 operator: at the upper end half of the wire end stuck out past the plate end -> both ends one wire
+#   radius (0.6 mm) further inside: start Z +0.55 -> +1.15, goal Z -0.80 -> -1.40.
+# 2026-11-12 operator: use the NOMINAL gap (5 mm, tolerance smaller than the sensing error); face touches at both
+#   ends (floor + 90 deg wall, rotated placement 133151) put the scanned wall within 0.1 mm -> root centre = 90 deg face
+#   + 2.5 mm (wall_nominal). Choices: wall_nominal | gap_centre (B) | bevel_corner (A, 2.25 mm from the bevel corner).
+#   Previous file: history/four_pass_adjustment_3g_before_wall_nominal_20261112-140406.yaml
+root_aim: wall_nominal
+note: "landmark hand-eye fit 20261112-124436 (tcp_shift 0); root_aim wall_nominal (90 deg face + 2.5 mm); start Z +1.15, goal Z -1.40 mm"
+tcp_shift_world_mm: [0.0, 0.0, 0.0]
+start_shift_world_mm: [0.0, 0.0, 1.15]
+goal_shift_world_mm: [0.0, 0.0, -1.40]

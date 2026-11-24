@@ -137,7 +137,7 @@ def validate_managed_weld_sequence(steps, require_complete=False):
 
     motion_types = {
         "motion", "named_pose", "planned_trajectory", "dual_arm_pose", "spray_motion", "post_weld_scan",
-        "precision_sensing_scan", "hongik_post_weld_scan", "scan_weld_pass",
+        "precision_sensing_scan", "hongik_post_weld_scan", "scan_weld_pass", "groove_touch_3g",
     }
     for slot, slot_steps in all_slots.items():
         arc_on = any(
@@ -385,6 +385,8 @@ def update_weld_scenario_motion_values(
             motion.get("weld_weave_left_dwell_s", 0.0),
             motion.get("weld_weave_right_dwell_s", 0.0),
             motion.get("weld_weave_transverse_vector"),
+            motion.get("weld_weave_circle_plane", "cross_section"),
+            motion.get("weld_weave_start_side", "left"),
         )
         motion["usable_weld_points"] = copy.deepcopy(core_points)
         motion["weld_weave_cycles"] = cycles

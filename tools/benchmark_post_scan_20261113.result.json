@@ -1,0 +1,15 @@
+{
+  "scan": "/home/irs/ros2_ws/scan_data/kiro_scan_3g/20261113-051444_scan",
+  "scope": "offline pass target calculation and YAML writing, including prior duplicate target calculation",
+  "excluded": ["scan motion", "recording", "groove estimation", "model fetch", "IK solve", "UI display", "execution"],
+  "points": 2205394,
+  "before_s": [12.70071744301822, 10.526646977989003, 11.128455666999798],
+  "after_s": [3.8907773080281913, 3.0073073339881375, 3.3167961690342054],
+  "median_before_s": 11.128455666999798,
+  "median_after_s": 3.3167961690342054,
+  "reduction_percent": 70.19535982095164,
+  "targets_exactly_equal": true,
+  "yaml_equal_except_timestamp": true,
+  "robot_motion_s": 0,
+  "hardware_execution_tested": false
+}
