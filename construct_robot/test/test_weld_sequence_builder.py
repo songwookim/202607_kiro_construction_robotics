@@ -256,7 +256,11 @@ def test_required_pose_validation_and_endpoint_selection():
 
 
 @pytest.mark.parametrize("traverse_enabled", [False, True])
-def test_gui_build_delegates_and_updates_sequence_model(traverse_enabled):
+@pytest.mark.parametrize("plate_geometry", [
+    None,
+    {"normal_world": [0., -.6, .8], "transverse_vector_world": [0., .8, .6]},
+])
+def test_gui_build_delegates_and_updates_sequence_model(traverse_enabled, plate_geometry):
     """The Tk method only snapshots inputs, publishes, and extends the model."""
     from construct_robot.core.sequence_model import SequenceModel
     from construct_robot.gui.weld_action_gui import WeldActionGui
@@ -283,7 +287,7 @@ def test_gui_build_delegates_and_updates_sequence_model(traverse_enabled):
         corner_touch_count=5, weld_lead_in_mm=0.0, weld_lead_out_mm=0.0,
         weld_safe_approach_mm=20.0, weld_pre_start_lead_mm=0.0,
         weld_arc_off_delay_ms=120.0, weld_arc_on_delay_s=0.0, weld_tcp_speed_mm_s=6.0,
-        weld_weave_enabled=False, weave_pattern="sine", weave_amplitude_mm=2.0,
+        weld_weave_enabled=plate_geometry is not None, weave_pattern="sine", weave_amplitude_mm=2.0,
         weave_pitch_mm=4.0, weave_left_dwell_s=0.0, weave_right_dwell_s=0.0,
         weave_start_side="left",
         weave_axis="tool_y", weld_approach_mode="corner_geometry", show_path=True,
@@ -301,21 +305,31 @@ def test_gui_build_delegates_and_updates_sequence_model(traverse_enabled):
     gui.error = errors.append
     gui.log = logs.append
 
-    steps = gui.build_sensed_weld_sequence()
+    append = plate_geometry is None
+    steps = gui.build_sensed_weld_sequence(append=append, plate_geometry=plate_geometry)
 
     assert not errors
-    assert gui.sequence_model.steps == steps
-    assert len(published) == 1
+    assert gui.sequence_model.steps == (steps if append else [])
+    assert len(published) == int(append)
+    transverse = plate_geometry["transverse_vector_world"] if plate_geometry else None
     expected = build_weld_scenario(
-        scenario(), MOTION, scenario_id=steps[0]["weld_scenario_id"],
+        scenario(weave_enabled=bool(plate_geometry), weave_transverse_vector=transverse),
+        MOTION, scenario_id=steps[0]["weld_scenario_id"],
     ).steps
     if traverse_enabled:
-        from construct_robot.application.scan_start_touch import configure_start_touch, START_TOUCH
-        configure_start_touch(expected, START_TOUCH)
+        from construct_robot.application.scan_start_touch import configure_start_touch, start_touch_policy
+        normal = plate_geometry["normal_world"] if plate_geometry else [0., 0., 1.]
+        policy = start_touch_policy("1G", plate_normal_world=normal if plate_geometry else None)
+        configure_start_touch(expected, policy)
         contact = next(step for step in steps if step.get("weld_scenario_stage") == "start_contact")
-        assert contact["points"][-1].position.z == pytest.approx(
-            contact["start_touch_nominal"].position.z - 0.010
-        )
+        reference, bottom = (point.position for point in contact["points"])
+        nominal = contact["start_touch_nominal"].position
+        assert [getattr(bottom, axis) - getattr(nominal, axis) for axis in "xyz"] == pytest.approx(
+            [-.010 * value for value in normal])
+        if plate_geometry:
+            assert contact["start_touch_probe"]["normal_search_only"] and not contact["start_touch_probe"]["two_stage"]
+            assert [getattr(reference, axis) - getattr(nominal, axis) for axis in "xyz"] == pytest.approx(
+                [.005 * value for value in normal])
         assert contact["tcp_speed_m_s"] == pytest.approx(0.0005)
     assert copy.deepcopy(steps) == expected
     assert logs and logs[-1].startswith("Built weld workflow from")

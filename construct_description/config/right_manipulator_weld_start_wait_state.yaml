@@ -9,28 +9,25 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 5.184935769789126
-  - 0.7799935732627736
-  - 1.6595370324903613
-  - 1.017428779746339
-  - -0.6582839761874869
-  - -2.544526792305546
+  - 5.049831379163314
+  - 1.20592285865399
+  - 1.7537314305186193
+  - 0.5126360401518124
+  - -1.001889503641026
+  - -1.9990101045997613
 tcp_pose_world:
   position_m:
-    x: 0.10248300081853799
-    y: -2.001536530355745
-    z: 1.0986126596686703
+    x: -0.11727104712917813
+    y: -1.8611968980277567
+    z: 0.5902077590576704
   orientation_xyzw:
-    x: 0.7001710327412299
-    y: -0.6311551959407024
-    z: 0.1117208997172077
-    w: 0.3145188136082017
+    x: 0.7003054183144294
+    y: -0.6312220304486351
+    z: 0.11187518295594209
+    w: 0.31403027369081626
 capture_provenance:
-  capture_source: measured_joint_fk
-  tcp_source: moveit_fk
-  joint_state_timestamp: 1795493919.7880661
-  joint_state_age_ms: 2.9060209926683456
-  tf_age_ms: 5.604267120361328
-  tf_fresh: true
-  tf_fk_position_error_mm: 0.002277493392705556
-  tf_fk_orientation_error_deg: 0.0002183925618121419
+  capture_source: scan_estimate
+  joint_state: IK seed (pass orientation capture); requires_ik
+  plate_joint_path: true
+  plate_pass: 4
+  plate_after_pass: 3

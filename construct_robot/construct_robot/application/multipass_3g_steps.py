@@ -59,6 +59,39 @@ def auto_plan(passes=None, position="3G"):
                                     if not (stage == "wait_play" and k == passes[-1])]
 
 
+def auto_rows(position="3G"):
+    """The stage list the Sequence Builder's multipass tab shows (operator 2026-11-25 "hbeam 시퀀스 탭처럼"): the
+    whole run P1 -> last pass, row 0 the first move to D."""
+    return auto_plan(position=position)
+
+
+def run_rows(rows, row, only=False):
+    """Row indices of `rows` (auto_rows) a run started at `row` goes through: to the end, or `only` that stage.
+    A weld row starts at its Build (the weld executes what Build made); a Play wait cannot run alone and a run
+    started on it begins with the next pass's scan."""
+    if not 0 <= int(row) < len(rows):
+        raise ValueError("no such stage")
+    row = int(row)
+    stage = rows[row][1]
+    if stage == "wait_play":
+        if only:
+            raise ValueError("Play 대기는 단독으로 실행할 수 없음")
+        row += 1
+    elif stage == "weld":
+        row -= 1
+        if only:
+            return [row, row + 1]
+    return [row] if only else list(range(row, len(rows)))
+
+
+def pass_rows(rows, plan):
+    """auto_plan(range(k, last)) mapped onto `rows`: its first move to D is the D move that ends the pass before
+    (row 0 for P1), every other entry the same (pass, stage) row."""
+    k = plan[0][0]
+    first = 0 if rows[0] == plan[0] else rows.index((k - 1, "to_d"), 1)
+    return [first] + [rows.index(entry, 1) for entry in plan[1:]]
+
+
 def newest_estimated_scan(scan_root):
     """Only the newest recording may supply targets, even if its estimate is not ready yet."""
     from pathlib import Path

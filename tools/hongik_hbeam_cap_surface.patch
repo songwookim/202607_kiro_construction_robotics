@@ -1,0 +1,47 @@
+--- joint_rescan.py
++++ joint_rescan.py
+@@ -19,8 +19,11 @@
+     landing_half_width_m: float = .001
+     quantile: float = .5
+     min_profiles: int = 2
++    mode: str = 'surface'
+ 
+     def __post_init__(self):
++        if self.mode not in ('surface', 'filled_cap'):
++            raise ValueError('unknown post-weld surface mode: ' + self.mode)
+         sizes = [self.station_half_width_m, self.lateral_bin_m, self.landing_half_width_m]
+         if not np.isfinite(sizes).all() or min(sizes) <= 0:
+             raise ValueError('surface windows must be finite and positive')
+@@ -152,6 +155,10 @@
+     if not pending:
+         return [], report
+     _, B, _ = joint_frame(measured); n = B[:, 2]
++    measure_landing = landing_height
++    if opt.mode == 'filled_cap':
++        from .hbeam_cap_surface import cap_landing
++        measure_landing = cap_landing
+     output = []
+     for original in reference['passes']:
+         if int(original['pass_index']) != pending[0]:
+@@ -165,13 +172,18 @@
+             key = end+'_tcp_pose_base_mm'
+             pose = T@np.asarray(original[key], float)
+             aim = pose[:3, 3]+pose[:3, :3]@wire
+-            support = landing_height(points, rows, measured, aim*1e-3, opt)
+-            pose[:3, 3] += n*(support['height_change_m']*1e3)
++            try:
++                support = measure_landing(points, rows, measured, aim*1e-3, opt)
++            except ValueError as e:
++                raise ValueError(f'P{p["pass_index"]} {end}: {e}') from e
++            pose[:3, 3] += (n * support['height_change_m'] + B[:, 1] * support.get('lateral_shift_m', 0.)) * 1e3
+             p[key] = pose.tolist()
+             ends[end] = support
+         # A robot seed at the old placement is not a verified solution here.
+         p['ik_seed'] = None
+-        p['rescan_correction'] = dict(ends=ends, rule='rigid placement then observed surface landing')
++        rule = ('rigid placement then observed filled cap band' if opt.mode == 'filled_cap'
++                else 'rigid placement then observed surface landing')
++        p['rescan_correction'] = dict(ends=ends, rule=rule)
+         output.append(p)
+         report['targets'].append(dict(pass_index=p['pass_index'], segment_index=p.get('segment_index', 0), ends=ends))
+     report['applied'] = True

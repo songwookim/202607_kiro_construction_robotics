@@ -11,7 +11,8 @@ Per pass k with its orientation q_k (World, TCP = right_manipulator_ee_point):
     weld_wait          the start wire tip + WELD_WAIT_LIFT_M (100 mm, World +Z), q_k (approach before the pass)
     weld_finish        the goal wire tip + WELD_WAIT_LIFT_M (100 mm, World +Z), q_k (retreat after the pass)
     3G (standing plate, groove facing the robot): every lift runs along World +Y (toward the robot) instead of +Z.
-    Pass 2 (CENTRE_WAIT_PASSES): its waits stand over the groove centre (operator 2026-11-06), at pass 2's height.
+    Pass 2 and legacy flat-plate P1 use the groove centre across the joint at their own wait heights.
+    Flat-plate P1 with four-corner registration enters through the design opening before reaching its root aim.
 Written per scan to ~/ros2_ws/weld_feedback/scan_four_pass_<scan>/ (Welding › 4-PASS: Load 4 references).
 Written as construct_robot_pass_teaching_v1 pass_<k>.yaml (requires_ik: the 4-PASS section resolves the joints from
 the TCP with MoveIt IK when a pass is applied).
@@ -19,19 +20,38 @@ the TCP with MoveIt IK when a pass is applied).
 
 from datetime import datetime
 import hashlib
+import json
 from pathlib import Path
 import shutil
 
 import numpy as np
 import yaml
 
+from construct_robot.application.kiro_estimate import PLATE_WIRE_RADIUS_M
+
+# 1G pass ends along the registered design length (operator 2026-11-29)
+# START one wire radius inside the taught start (operator 2026-11-29 04:0x: at the taught start itself the P2 arc did not
+# strike - the wire fed off the plate end along its 37 deg travel tilt); only the START moves, the GOAL keeps its station.
+PLATE_START_INSET_M = PLATE_WIRE_RADIUS_M
+PLATE_GOAL_INSET_M = PLATE_WIRE_RADIUS_M   # one wire radius inside the design GOAL end
+
+
+def design_end_station_aim(estimate, end, aim):
+    """aim moved along the seam to its 1G design-length station (START / GOAL inset from the registered design end),
+    so an end measurement is taken where the wire will be, not at the observed overlap end."""
+    from construct_robot.application.kiro_estimate import _groove_end_frame
+    origin, u, _, _, inward, _ = _groove_end_frame(estimate, end)
+    inset = PLATE_START_INSET_M if end == "start" else PLATE_GOAL_INSET_M
+    aim = np.asarray(aim, float)
+    return aim + (inset - float((aim - origin) @ u) * inward) * inward * u
 from construct_robot.io.teaching_yaml import atomic_yaml
 
 from construct_robot.application.scan_correction import (
     ENDS, history_dir, load_estimate_detail, pass_target_tcp, scan_teaching_dir,
 )
 from construct_robot.core.scan_reference import (
-    aim_from_tcp, matrix_quat, plate_weave_direction, quat_matrix, rotate_quat, seam_rotation, tcp_from_aim, torch_angles,
+    SeamFrame, aim_from_tcp, map_torch_orientation, matrix_quat, plate_weave_direction, quat_matrix, rotate_quat, seam_rotation,
+    tcp_from_aim, torch_angles,
 )
 
 PASSES = (1, 2, 3, 4)
@@ -46,7 +66,7 @@ LIFT_AXIS = {"1G": (0.0, 0.0, 1.0), "3G": (0.0, 1.0, 0.0)}
 # or the bevel on the way in. LIFT_AXIS["3G"] is the fallback without a scanned normal.
 # pose name, the end it sits above (each pass's own orientation)
 ADDITIONAL_POSES = (("weld_wait", "start_wait"), ("weld_finish", "goal_wait"))
-# passes whose waits stand over the groove centre instead of their own wire tip (same height)
+# Passes centred over the root gap in every workflow.
 CENTRE_WAIT_PASSES = (2,)
 # operator 2026-11-08: the 3G root pass (weaving, torch leaning toward the 90 deg face) runs on the groove centre line
 # (root corner + half the root gap toward the 90 deg face) instead of the bevel root corner - a weave about the corner
@@ -218,7 +238,8 @@ def sync_target_adjustment(folder, position="3G", stamp=None, *, passes=PASSES):
         doc = yaml.safe_load(text) or {}
         made = doc.get("generated_from") or {}
         recorded = made.get("target_adjustment")
-        if made.get("weld_position") != position or not recorded:
+        if (made.get("weld_position") != position or not recorded or
+                {"plate_posture", "plate_touch_offsets_seam_m", "plate_touch_transform_world"} & made.keys()):
             continue
 
         def vec(source, key):
@@ -494,13 +515,7 @@ def transferred_orientation(orientation, target_axes, keep_roll=False):
         raise ValueError("the pass orientation has no reference scan (re-teach it with a scan estimate)")
     from construct_robot.application.scan_correction import load_estimate_detail
     M = np.asarray(target_axes, float) @ seam_axes(load_estimate_detail(folder)).T
-    Q = quat_matrix(orientation["quat"])
-    z = M @ Q[:, 2]
-    z /= np.linalg.norm(z)
-    x = Q[:, 0] if keep_roll else M @ Q[:, 0]
-    x = x - (x @ z) * z
-    x /= np.linalg.norm(x)
-    return matrix_quat(np.c_[x, np.cross(z, x), z])
+    return map_torch_orientation(orientation["quat"], M, keep_roll=keep_roll)
 
 
 def check_seam_turn(orientation, current_frame):
@@ -623,7 +638,7 @@ def load_cap_reference(path=None):
     return {**doc, "file": str(path)}
 
 
-def apply_cap_reference(scan_dir, end, aim, info, reference):
+def apply_cap_reference(scan_dir, end, aim, info, reference, *, estimate=None):
     """Replace the P3 geometric rule, preserving raw diagnostics and current scan geometry.
 
     The fitted inset replaces defect skipping; subtracting the old 8 mm inset
@@ -638,7 +653,7 @@ def apply_cap_reference(scan_dir, end, aim, info, reference):
     if info.get("method") != "cap_rule":
         reason = f"P3 {end}: taught cap rule needs a scanned section/end frame"
         return aim, {**info, "target_review_required": reason}
-    est = json.loads((Path(scan_dir) / ESTIMATE_DIR / "estimate.json").read_text())
+    est = estimate if estimate is not None else json.loads((Path(scan_dir) / ESTIMATE_DIR / "estimate.json").read_text())
     origin, u, w, n, inward, length = _groove_end_frame(est, end)
     rule = reference["ends"][end]
     along = float(rule["inset_mm"]) * 1e-3
@@ -667,26 +682,53 @@ def apply_cap_reference(scan_dir, end, aim, info, reference):
             "corrected_aim_world_m": corrected.tolist()}}
 
 
+def registered_design_detail(detail, estimate):
+    keys = ("E", "S") if estimate.get("weld_direction") == "E->S" else ("S", "E")
+    nominal = {f"aim_{end}": estimate["ends"][key]["point_m"] for end, key in zip(ENDS, keys, strict=True)}
+    frame = SeamFrame.from_estimate(estimate["u"], estimate["n_plate"])
+    return dict(detail, frame=frame, bevel_sign_w=estimate["bevel_sign_w"],
+                passes=[dict(detail["passes"][0], **nominal), *detail["passes"][1:]])
+
+
 def four_pass_targets(scan_dir, correction, orientations, relative="design_layout", lift_m=WAIT_LIFT_M,
-                      position="1G", *, passes=PASSES, plate_offsets=None, plate_postures=None, plate_after_pass=0):
+                      position="1G", *, passes=PASSES, plate_offsets=None, plate_postures=None, plate_after_pass=0,
+                      wire_tcp_m=None, plate_transform=None, plate_transforms=None, plate_section=None, plate_initial_scan=None):
     """{k: {endpoint: (tcp xyz, quat xyzw)}} for start_wait / start / goal_wait / goal of passes 1-4.
     position "3G" (standing plate, vertical seam): the taught (1G) orientations are carried to this seam
     (transferred_orientation) and the waits lift along World +Y (toward the robot) instead of World +Z."""
     if position not in WELD_POSITIONS:
         raise ValueError(f"position must be one of {WELD_POSITIONS}")
+    if plate_transform is not None and plate_offsets is not None:
+        raise ValueError("Flat-plate touch correction must be supplied once")
     passes = tuple(passes)
     if not passes or len(set(passes)) != len(passes) or not set(passes) <= set(PASSES):
         raise ValueError("passes must be a nonempty subset of 1, 2, 3, 4")
+    if plate_transforms is not None and (plate_transform is not None or plate_offsets is not None
+                                         or set(plate_transforms) != set(passes)):
+        raise ValueError("Supply one flat-plate touch transform for each generated pass")
     missing = [k for k in passes if k not in orientations]
     if missing:
         raise ValueError("teach the torch orientation of pass(es) " + ", ".join(map(str, missing)) +
                          " first (Scan tab, orientation keys: I = passes 1 + 3, O = pass 2, P = pass 4)")
-    detail = load_estimate_detail(scan_dir)
-    if not set(passes) <= set(detail.get("allowed_passes", PASSES)):
-        raise ValueError("this surface-band estimate is for P3 cap only; rescan the groove for other passes")
+    detail = (load_estimate_detail(scan_dir) if wire_tcp_m is None else
+              load_estimate_detail(scan_dir, wire_tcp_m=wire_tcp_m))
+    allowed_passes = detail.get("allowed_passes", PASSES)
+    if not set(passes) <= set(allowed_passes):
+        allowed = ", ".join(f"P{k}" for k in allowed_passes)
+        raise ValueError(f"this surface-band estimate is for {allowed} cap only; rescan the groove for other passes")
     if [r["k"] for r in detail["passes"]] != list(PASSES):
         raise ValueError(f"the estimate has passes {[r['k'] for r in detail['passes']]}, expected 1-4")
-    from construct_robot.application.kiro_estimate import to_groove_centre
+    from construct_robot.application.kiro_estimate import (
+        adjust_plate_aim_to_bead, cap_aim_3g, estimate_points, fill_aim_3g, plate_square_wall_aim,
+        apply_plate_end_feature, plate_rescan_initial, plate_rescan_end_feature, plate_fill_toe_aim, registered_plate_estimate,
+        start_registered_plate_estimate, to_groove_centre, flat_plate_metadata,
+    )
+    design_detail = detail
+    section_args = {}
+    if plate_section is not None:
+        estimate = registered_plate_estimate(scan_dir, plate_section)
+        section_args = {"estimate": estimate}
+        design_detail = registered_design_detail(detail, estimate)
     if position == "3G":
         p1 = next(r for r in detail["passes"] if r["k"] == 1)
         drop = float(p1["aim_start"][2]) - float(p1["aim_goal"][2])
@@ -694,14 +736,19 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
             raise ValueError(f"the 3G estimate welds downhill (start {drop * 1e3:.0f} mm above the goal): re-run the "
                              "3G estimate - 3G welds uphill, start = the lower plate end")
     up = lift_axis(position, detail)
-    common_adjustment = load_target_adjustment(position) if position != "1G" else None
+    legacy_adjustment = load_target_adjustment(position) if position != "1G" else None
+    common_adjustment = legacy_adjustment if plate_postures is None else None
+    plate_inset = (legacy_adjustment or {}).get("end_inset_m", 0.0) if plate_postures is not None else 0.0
     fill_reference = (load_fill_reference() if position == "3G" and plate_postures is None
                       and set(passes) & set(FILL_TOE_PASSES_3G) else None)
     cap_reference = load_cap_reference() if position == "3G" and set(passes) & set(CAP_PASSES_3G) else None
+    if plate_postures is not None and cap_reference is not None:
+        # The taught section rule is geometric. The flat-plate touch fit supplies the scan-to-wire correction.
+        cap_reference = {key: value for key, value in cap_reference.items() if key != "origin_offset_travel_bevel_normal_mm"}
     root_aim = None
     if position == "3G":
         root_aim = root_aim_mode_3g()
-        if root_aim in ("gap_centre", "wall_nominal") and not gap_from_specimen_model(scan_dir):
+        if plate_section is None and root_aim in ("gap_centre", "wall_nominal") and not gap_from_specimen_model(scan_dir):
             root_aim = "bevel_corner"                 # the interior estimate's gap is not trusted (90 deg face)
     out = {}
     current = {"u": detail["frame"].u, "n": detail["frame"].n}
@@ -709,9 +756,15 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
     scan_points = None
     axes = seam_axes(detail)
     for k in passes:
+        touch_transform = plate_transforms[k] if plate_transforms is not None else plate_transform
+        nominal_root = plate_section if k == 1 else None
+        wait_axis = plate_section.section_axes[:, 1] if plate_section is not None else up
+        wait_height = float(lift_m)
+        centre_wait = k in CENTRE_WAIT_PASSES or (plate_postures is not None and k == 1)
         adjustment = pass_target_adjustment(common_adjustment, k)
+        states = plate_postures[k]["states"] if plate_postures is not None else {}
         if plate_postures is not None:
-            q, turn = plate_postures[k]["states"]["weld_start"]["orientation_xyzw"], None
+            q, turn = states["weld_start"]["orientation_xyzw"], None
         elif position == "1G" and bevel_side_changed(orientations[k], axes):
             # the specimen turned over (bevel and 90 deg face swapped) or the weld direction reversed relative to the
             # bevel: a rotation would tilt the torch toward the wrong face - carry the travel / work angles instead
@@ -732,19 +785,49 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
             q, turn = np.asarray(posture[0], float), None
         L = next(r["L_m"] for r in detail["passes"] if r["k"] == k)
         row = {"seam_turn_deg": turn, "position": position}
+        if nominal_root is not None:
+            gap = nominal_root.nominal_gap_m
+            root_from_wall = gap
+            if position == "3G":
+                root_from_wall = gap / 2.
+                if root_aim == "bevel_corner":
+                    root_from_wall = gap - min(ROOT_AIM_FROM_BEVEL_CORNER_3G_M, gap / 2.)
+                row["root_aim_3g"] = root_aim
+            depth = nominal_root.nominal_depth_m
+            opening_centre = nominal_root.nominal_opening_m / 2.
+            wait_height = depth + float(lift_m)
+            # Extend the straight line from the root aim through the centre of the opening to the WAIT above it.
+            wait_from_wall = root_from_wall + (opening_centre - root_from_wall) * wait_height / depth
+            row["plate_root_geometry"] = {"source": "specimen_design", "root_gap_mm": gap * 1e3,
+                                          "aim_from_square_wall_mm": root_from_wall * 1e3,
+                                          "opening_centre_from_square_wall_mm": opening_centre * 1e3,
+                                          "wait_from_square_wall_mm": wait_from_wall * 1e3,
+                                          "wait_height_mm": wait_height * 1e3}
+        cap_3g = (position == "3G" and k in CAP_PASSES_3G
+                  and (plate_postures is None or plate_section is not None or plate_after_pass >= 2))
+        cap_1g = (position == "1G" and plate_postures is not None and k == PASSES[-1]
+                  and (plate_section is not None or plate_after_pass == k - 1))
+        fill_3g = position == "3G" and k in FILL_TOE_PASSES_3G and plate_postures is None
+        trim_bead = plate_postures is not None and plate_after_pass > 0 and k == plate_after_pass + 1
+        if scan_points is None and (trim_bead or fill_3g or (cap_3g and plate_section is None)):
+            try:
+                scan_points = estimate_points(scan_dir)
+            except (OSError, KeyError, ValueError):
+                scan_points = np.empty((0, 3))
+        measure_end = (trim_bead and position == "1G" and k in (2, 4)
+                       and (plate_section is not None or flat_plate_metadata(scan_dir).get("purpose")
+                            == f"plate_after_p{k - 1}_correction"))
+        if measure_end:
+            if plate_section is None:
+                estimate = start_registered_plate_estimate(json.loads(
+                    (Path(scan_dir) / "hongik_estimate" / "estimate.json").read_text()))
+            initial_scan = plate_rescan_initial(estimate, k, plate_initial_scan, correction_scan=scan_dir)
         if posture is not None:
             row["posture_3g"] = posture[1]
         for end in ENDS:
-            tcp, aim = pass_target_tcp(scan_dir, k, end, q, correction, relative, detail)
-            if plate_postures is not None and k != 1 and (position == "1G" or plate_after_pass < k - 1):
-                root = next(row for row in detail["passes"] if row["k"] == 1)
-                root_aim_at_end = np.asarray(root[f"aim_{end}"], float)
-                u = detail["frame"].u
-                along = float((np.asarray(aim) - root_aim_at_end) @ u)
-                if offset := plate_postures[k].get("tip_offsets_world_m"):
-                    aim = root_aim_at_end + along * u + offset[end]
-                    tcp = tcp_from_aim(aim, q, L)
-            if position == "3G" and k in CENTRED_ROOT_PASSES_3G:
+            tcp, aim = pass_target_tcp(scan_dir, k, end, q, correction, relative, detail if k == 1 else design_detail)
+            wall = None
+            if position == "3G" and k in CENTRED_ROOT_PASSES_3G and nominal_root is None:
                 # the 3G root weaves in the groove: centred between the 90 deg face and the bevel root corner
                 if root_aim == "gap_centre":
                     centred = to_groove_centre(scan_dir, aim)
@@ -757,47 +840,116 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
                 if centred is not None:
                     aim = np.asarray(centred, float)
                     tcp = tcp_from_aim(aim, q, L)
-            if position == "3G" and k in FILL_TOE_PASSES_3G and (plate_postures is None or plate_after_pass >= 1):
-                from construct_robot.application.kiro_estimate import estimate_points, fill_aim_3g
-                if scan_points is None:
-                    try:
-                        scan_points = estimate_points(scan_dir)
-                    except (OSError, KeyError, ValueError):
-                        scan_points = np.empty((0, 3))
+            if plate_postures is not None and k == 2 and relative == "design_layout":
+                end_name = "weld_start" if end == "start" else "weld_end"
+                end_quat = states.get(end_name, {}).get("orientation_xyzw", q)
+                aim, wall = plate_square_wall_aim(scan_dir, end, aim, end_quat,
+                                                 bead_points=scan_points if trim_bead and not measure_end else None, end_inset_m=plate_inset,
+                                                 **section_args)
+                if wall is not None:
+                    if trim := wall.pop("bead_trim", None):
+                        row.setdefault("rescan_bead_adjustment", {})[end] = trim
+                    row.setdefault("square_wall_aim", {})[end] = wall
+                    tcp = tcp_from_aim(aim, q, L)
+            if fill_3g:
                 aim, info = fill_aim_3g(scan_dir, end, aim, scan_points)
-                if plate_postures is not None:
-                    if info.get("method") != "bevel_bead_toe":
-                        info["target_review_required"] = f"P2 {end}: 재스캔에서 비드 토우를 찾지 못함 · {info.get('reason')}"
-                else:
-                    aim, info = apply_fill_reference(scan_dir, end, aim, info, fill_reference)
+                aim, info = apply_fill_reference(scan_dir, end, aim, info, fill_reference)
                 tcp = tcp_from_aim(aim, q, L)
                 row.setdefault("fill_aim_3g", {})[end] = info
                 if info.get("target_review_required"):
                     row.setdefault("target_review_required", []).append(info["target_review_required"])
-            if position == "3G" and k in CAP_PASSES_3G and (plate_postures is None or plate_after_pass >= 2):
-                from construct_robot.application.kiro_estimate import cap_aim_3g, estimate_points
-                if scan_points is None:
-                    try:
-                        scan_points = estimate_points(scan_dir)
-                    except (OSError, KeyError, ValueError):
-                        scan_points = np.empty((0, 3))
-                aim, info = cap_aim_3g(scan_dir, end, aim, scan_points)
-                aim, info = apply_cap_reference(scan_dir, end, aim, info, cap_reference)
+            if cap_3g or cap_1g:
+                cap_points = np.empty((0, 3)) if plate_section is not None or trim_bead else scan_points
+                aim, info = cap_aim_3g(scan_dir, end, aim, cap_points, **section_args)
+                if cap_3g:
+                    aim, info = apply_cap_reference(scan_dir, end, aim, info, cap_reference, **section_args)
                 tcp = tcp_from_aim(aim, q, L)
-                row.setdefault("cap_aim_3g", {})[end] = info
+                row.setdefault("cap_aim_3g" if cap_3g else "cap_aim_1g", {})[end] = info
                 if info.get("target_review_required"):
                     row.setdefault("target_review_required", []).append(info["target_review_required"])
-            row[end] = (tcp, q)
-            row[f"aim_{end}"] = [float(v) for v in aim]          # the wire tip (rescan_targets moves it)
+            if measure_end:
+                design_station = plate_section is not None and position == "1G" and plate_transforms is not None
+                if design_station:
+                    # The wire station is fixed by the taught START and design length (below): measure there.
+                    aim = design_end_station_aim(estimate, end, aim)
+                feature = plate_rescan_end_feature(estimate, scan_points, initial_scan, end, k, aim,
+                                                   from_design_end=design_station)
+                end_pose = states.get("weld_start" if end == "start" else "weld_end", {})
+                aim = apply_plate_end_feature(estimate, end, aim, end_pose.get("orientation_xyzw", q),
+                                              feature, MAX_ADJUSTMENT_MM)
+                if reason := feature.get("target_review_required"):
+                    row.setdefault("target_review_required", []).append(reason)
+                if k == 2:
+                    row.setdefault("rescan_bead_adjustment", {})[end] = feature
+                    if wall is not None and not reason:
+                        wall["depth_below_opening_mm"] = estimate["groove"]["depth_mm"] - feature["toe_height_mm"]
+                        wall["inset_from_square_wall_mm"] = feature["wire_across_mm"]
+                        wall["across_shift_mm"] += feature["across_shift_mm"]
+                else:
+                    row["cap_aim_1g"][end].update(feature)
+                    if not reason:
+                        row["cap_aim_1g"][end].update(aim_across_mm=feature["centre_across_mm"],
+                                                      alignment_source="measured_end_band",
+                                                      bead_width_mm=feature["bevel_edge_mm"] - feature["square_edge_mm"])
+                tcp = tcp_from_aim(aim, q, L)
+            if trim_bead and wall is None and not (measure_end and k == 2):
+                if position == "1G" and k == 3:
+                    if plate_section is None:
+                        estimate = start_registered_plate_estimate(json.loads(
+                            (Path(scan_dir) / "hongik_estimate" / "estimate.json").read_text()))
+                    design_station = plate_section is not None and plate_transforms is not None
+                    if design_station:
+                        aim = design_end_station_aim(estimate, end, aim)
+                    aim, info = plate_fill_toe_aim(estimate, end, aim, scan_points, MAX_ADJUSTMENT_MM,
+                                                   from_design_end=design_station)
+                    if reason := info.get("target_review_required"):
+                        row.setdefault("target_review_required", []).append(reason)
+                else:
+                    aim, info = adjust_plate_aim_to_bead(scan_dir, end, aim, scan_points, cap=cap_3g or cap_1g, **section_args)
+                tcp = tcp_from_aim(aim, q, L)
+                row.setdefault("rescan_bead_adjustment", {})[end] = info
+            if plate_section is not None and position == "1G" and plate_transforms is not None:
+                # Each pass keeps its wall/bead correction across and above the root.
+                # Only its wire station is fixed by the taught START and design length.
+                # START / GOAL: one wire radius inside the taught start / the design end (operator 2026-11-29).
+                station = PLATE_START_INSET_M if end == "start" else plate_section.length - PLATE_GOAL_INSET_M
+                aim = aim + (station - plate_section.scan_coordinates(aim)[0]) * plate_section.scan_axes[:, 0]
+                tcp = tcp_from_aim(aim, q, L)
+            elif plate_section is not None and plate_section.material_length_m is not None:
+                # Keep the rigid design in the START datum. Its working endpoints can
+                # only reach as far as the observed overlap, even before the next rescan.
+                station = plate_section.scan_coordinates(aim)[0]
+                limit = min(plate_section.length, plate_section.material_length_m)
+                aim = aim + (np.clip(station, 0., limit) - station) * plate_section.scan_axes[:, 0]
+                tcp = tcp_from_aim(aim, q, L)
             base = np.asarray(aim, float)
-            if k in CENTRE_WAIT_PASSES:
-                centred = to_groove_centre(scan_dir, base)
-                base = base if centred is None else centred
-            row[f"{end}_wait"] = (tcp_from_aim(base + up * float(lift_m), q, L), q)
-            row[f"{end}_weld_wait_aim"] = base + up * WELD_WAIT_LIFT_M
+            pose_quat = q
+            if nominal_root is not None:
+                station = nominal_root.scan_coordinates(aim)[0]
+                aim, base = nominal_root.world([[station, root_from_wall, 0.], [station, wait_from_wall, 0.]])
+                end_name = "weld_start" if end == "start" else "weld_end"
+                # Approach at the final attitude. The taught waits still supply their IK seeds.
+                pose_quat = states.get(end_name, {}).get("orientation_xyzw", q)
+                tcp = tcp_from_aim(aim, pose_quat, L)
+            elif centre_wait:
+                if plate_section is not None:
+                    local = plate_section.scan_coordinates(base)
+                    local[1] = plate_section.nominal_gap_m / 2.
+                    centred = plate_section.world([local])[0]
+                else:
+                    centred = to_groove_centre(scan_dir, base)
+                if centred is not None:
+                    base = centred
+                    row["wait_over_groove_centre"] = True
+            row[end] = (tcp, pose_quat)
+            row[f"aim_{end}"] = [float(v) for v in aim]          # the wire tip (rescan_targets moves it)
+            row[f"{end}_wait"] = (tcp_from_aim(base + wait_axis * wait_height, pose_quat, L), pose_quat)
+            row[f"{end}_weld_wait_aim"] = base + wait_axis * WELD_WAIT_LIFT_M
         for pose_name, wait in ADDITIONAL_POSES:
             end = wait.removesuffix("_wait")
-            row[pose_name] = (tcp_from_aim(row.pop(f"{end}_weld_wait_aim"), q, L), q)
+            pose_quat = row[end][1]
+            row[pose_name] = (tcp_from_aim(row.pop(f"{end}_weld_wait_aim"), pose_quat, L), pose_quat)
+        inset = 0.0 if "square_wall_aim" in row else plate_inset
         if adjustment is not None:
             # one shift per end for its pass end, wait and weld wait: the wait -> end line keeps its direction
             # the 3G cap places its own ends (cap_aim_3g: inside the plate end / past an end defect): no end shift
@@ -815,13 +967,17 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
                                         **{key: adjustment[key].tolist() for key in
                                            ("tcp_shift_world_m", "start_shift_world_m", "goal_shift_world_m")},
                                         "end_inset_m": adjustment["end_inset_m"]}
-            if adjustment["end_inset_m"]:
-                shifts = _end_inset_shifts(row["start"][0], row["goal"][0], adjustment["end_inset_m"])
-                for end, names in (("start", START_SIDE_POSES), ("goal", GOAL_SIDE_POSES)):
-                    for name in names:
-                        tcp, quat = row[name]
-                        row[name] = (np.asarray(tcp) + shifts[end], quat)
-                    row[f"aim_{end}"] = (np.asarray(row[f"aim_{end}"]) + shifts[end]).tolist()
+            inset = adjustment["end_inset_m"]
+        if inset:
+            if nominal_root is not None:
+                shifts = _end_inset_shifts(row["aim_start"], row["aim_goal"], inset)
+            else:
+                shifts = _end_inset_shifts(row["start"][0], row["goal"][0], inset)
+            for end, names in (("start", START_SIDE_POSES), ("goal", GOAL_SIDE_POSES)):
+                for name in names:
+                    tcp, quat = row[name]
+                    row[name] = (np.asarray(tcp) + shifts[end], quat)
+                row[f"aim_{end}"] = (np.asarray(row[f"aim_{end}"]) + shifts[end]).tolist()
         # Reference plate touches act on the finished pass geometry, after the root/fill/cap aim rules.
         if plate_offsets is not None:
             for end, names in (("start", START_SIDE_POSES), ("goal", GOAL_SIDE_POSES)):
@@ -834,26 +990,36 @@ def four_pass_targets(scan_dir, correction, orientations, relative="design_layou
                     row[name] = (np.asarray(tcp) + shift, quat)
                 row[f"aim_{end}"] = aim_from_tcp(*row[end], L).tolist()
         if plate_postures is not None:
-            states = plate_postures[k]["states"]
             seeds = {}
             for endpoint, name in ENDPOINT_POSES + tuple((n, n) for n, _ in ADDITIONAL_POSES):
                 if name in states:
                     state = states[name]
-                    tcp, original_quat = row[endpoint]
-                    quat = state["orientation_xyzw"]
-                    row[endpoint] = (tcp_from_aim(aim_from_tcp(tcp, original_quat, L), quat, L), quat)
+                    if nominal_root is None:
+                        tcp, original_quat = row[endpoint]
+                        quat = state["orientation_xyzw"]
+                        row[endpoint] = (tcp_from_aim(aim_from_tcp(tcp, original_quat, L), quat, L), quat)
                     seeds[endpoint] = (state["names"], state["positions"])
             row["plate_joint_seeds"] = seeds
-        # every pass: any pass may weave (4-PASS PARAMS tab), across the seam in the scanned plate plane
-        normal = detail["plate_normal_world"]
+        normal = wait_axis if plate_section is not None else detail["plate_normal_world"]
+        if touch_transform is not None:
+            # Apply the same rigid map after the measured wall/bead rules, including the wait poses and axes.
+            rotation = touch_transform.rotation
+            for name in START_SIDE_POSES + GOAL_SIDE_POSES:
+                tcp, quat = row[name]
+                row[name] = (touch_transform.apply(tcp), rotate_quat(rotation, quat))
+            for end in ENDS:
+                row[f"aim_{end}"] = aim_from_tcp(*row[end], L).tolist()
+            normal = rotation @ normal
         transverse = plate_weave_direction(row["start"][0], row["goal"][0], normal)
         row["weave_geometry"] = {"reference": "scan_plate_plane", "normal_world": normal.tolist(),
                                  "transverse_vector_world": transverse.tolist()}
-        if k == 1:
+        if k == 1 and nominal_root is None:
             # the root pass's start touch probes the groove bottom at the scanned groove centre (scan_weld_cycle)
             from construct_robot.application.kiro_estimate import groove_centre_probe_offset
             offset = groove_centre_probe_offset(scan_dir, k, up=LIFT_AXIS[position])   # its search axis
             if offset is not None:
+                if touch_transform is not None:
+                    offset = touch_transform.rotation @ offset
                 row["start_touch_centre_offset_m"] = [float(v) for v in offset]
         out[k] = row
     return out
@@ -888,7 +1054,8 @@ def _pose_doc(tcp, quat):
 
 def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="design_layout", out_dir=None,
                              lift_m=WAIT_LIFT_M, position="1G", ik_seed=None, *, resolve_ik_seed=None, passes=PASSES,
-                             archive=True, plate_offsets=None, plate_postures=None, plate_after_pass=0):
+                             archive=True, plate_offsets=None, plate_postures=None, plate_after_pass=0, wire_tcp_m=None,
+                             plate_transform=None, plate_transforms=None, plate_section=None, plate_initial_scan=None):
     """Write pass_1..4.yaml (+ a copy in the scan's history); returns (folder, targets).
     position "3G": ..._3G folder; ik_seed (names, positions) replaces the 1G orientation seeds (a 3G arm pose).
     resolve_ik_seed(targets) may instead resolve that seed from this exact target snapshot, avoiding a second
@@ -898,7 +1065,8 @@ def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="
     orientations = load_pass_orientations(weld_position=position) if orientations is None else orientations
     targets = four_pass_targets(scan_dir, correction, orientations, relative, lift_m, position, passes=passes,
                                 plate_offsets=plate_offsets, plate_postures=plate_postures,
-                                plate_after_pass=plate_after_pass)
+                                plate_after_pass=plate_after_pass, wire_tcp_m=wire_tcp_m, plate_transform=plate_transform,
+                                plate_transforms=plate_transforms, plate_section=plate_section, plate_initial_scan=plate_initial_scan)
     if resolve_ik_seed is not None:
         if ik_seed is not None:
             raise ValueError("provide ik_seed or resolve_ik_seed, not both")
@@ -909,6 +1077,7 @@ def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="
     folder.mkdir(parents=True, exist_ok=True)
     stamp = datetime.now().astimezone().isoformat(timespec="seconds")
     for k, row in targets.items():
+        touch_transform = plate_transforms[k] if plate_transforms is not None else plate_transform
         poses = {}
         for endpoint, pose_name in ENDPOINT_POSES + tuple((name, name) for name, *_rest in ADDITIONAL_POSES):
             tcp, q = row[endpoint]
@@ -923,6 +1092,16 @@ def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="
             if plate_postures is not None:
                 poses[pose_name]["capture_provenance"].update(plate_joint_path=True, plate_pass=k,
                                                               plate_after_pass=plate_after_pass)
+        near_origin, far_origin = "this pass's wire tip of the end", "this pass's start / goal wire tip"
+        if row.get("wait_over_groove_centre"):
+            near_origin = far_origin = "the groove centre at this pass's end height"
+        near_height_mm = lift_m * 1e3
+        lift_direction = "World Z" if position == "1G" else "the scanned plate normal (toward the robot)"
+        root_geometry = row.get("plate_root_geometry")
+        if root_geometry is not None:
+            near_origin = far_origin = "the root-height projection of the P1 entry WAIT"
+            near_height_mm = root_geometry["wait_height_mm"]
+            lift_direction = "along the registered plate normal"
         doc = {"schema": "construct_robot_pass_teaching_v1", "status": "scan_estimate_generated", "timestamp": stamp,
                "pass": int(k), "requires_ik": True, "poses": poses,
                "source_reference": str(Path(scan_dir).expanduser()), "source_reference_kind": "scan_estimate",
@@ -944,20 +1123,48 @@ def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="
                                       if orientations[k].get("weld_position") == position else
                                       " (carried to the 3G seam: travel / work angles kept)"),
                                   "orientation_captured_for": list(orientations[k]["captured_for"]),
-                                  "wait": f"this pass's wire tip of the end + {lift_m * 1e3:.0f} mm "
-                                          + ("World Z" if position == "1G" else "the scanned plate normal (toward the robot)")
-                                          + (" (over the groove centre)" if k in CENTRE_WAIT_PASSES else ""),
-                                  "weld_wait / weld_finish": f"this pass's start / goal wire tip + "
-                                                             f"{WELD_WAIT_LIFT_M * 1e3:.0f} mm "
-                                          + ("World Z" if position == "1G" else "the scanned plate normal (toward the robot)")
-                                          + (" (over the groove centre)" if k in CENTRE_WAIT_PASSES else "")
-                                          + ", this pass's orientation"}}
+                                  "wait": f"{near_origin} + {near_height_mm:.0f} mm {lift_direction}",
+                                  "weld_wait / weld_finish": f"{far_origin} + {WELD_WAIT_LIFT_M * 1e3:.0f} mm "
+                                                             f"{lift_direction}, this pass's orientation"}}
         if plate_offsets is not None:
             doc["generated_from"]["plate_touch_offsets_seam_m"] = plate_offsets
+        if touch_transform is not None:
+            doc["generated_from"]["plate_touch_transform_world"] = touch_transform.record()
+            direction = "the touch-registered lift axis"
+            for field in ("wait", "weld_wait / weld_finish"):
+                value = doc["generated_from"][field]
+                doc["generated_from"][field] = value.replace("World Z", direction).replace(
+                    "the scanned plate normal (toward the robot)", direction)
         if plate_postures is not None:
             doc["generated_from"]["plate_posture"] = str(plate_postures[k]["source"])
+            if orientation_frames := plate_postures[k].get("orientation_frames"):
+                if touch_transform is not None:
+                    axes = np.asarray(orientation_frames["workpiece_travel_bevel_normal"], float)
+                    orientation_frames = {**orientation_frames, "workpiece_travel_bevel_normal":
+                                          (axes @ touch_transform.rotation.T).tolist()}
+                doc["generated_from"]["plate_orientation_frames"] = orientation_frames
+        if wire_tcp_m is not None:
+            doc["generated_from"]["wire_tcp_m"] = [float(value) for value in wire_tcp_m]
         if "weave_geometry" in row:
             doc["weave_geometry"] = row["weave_geometry"]
+        if root_geometry is not None:
+            doc["generated_from"]["plate_root_geometry"] = root_geometry
+        if plate_section is not None:
+            doc["generated_from"]["plate_section"] = {"source": "specimen_design",
+                                                       "root_gap_mm": plate_section.nominal_gap_m * 1e3,
+                                                       "thickness_mm": plate_section.nominal_depth_m * 1e3,
+                                                       "opening_mm": plate_section.nominal_opening_m * 1e3}
+            if plate_section.material_length_m is not None:
+                doc["generated_from"]["plate_section"].update(length_registration="weld_start",
+                                                              design_length_mm=plate_section.length * 1e3,
+                                                              material_length_mm=plate_section.material_length_m * 1e3)
+        if plate_section is not None and position == "1G" and plate_transforms is not None:
+            doc["generated_from"]["plate_section"].update(
+                length_datum="taught_start", end_inset_mm=1000 * PLATE_GOAL_INSET_M, start_inset_mm=1000 * PLATE_START_INSET_M,
+                end_inset_source="goal: wire radius; start: the taught start",
+                design_length_mm=plate_section.length * 1000, datum_landmarks=plate_section.datum_landmarks)
+            if plate_section.top_section is not None:
+                doc["generated_from"]["plate_section"]["top_section"] = plate_section.top_section
         if "fill_aim_3g" in row:
             doc["generated_from"]["fill_aim_3g"] = row["fill_aim_3g"]
         if row.get("target_review_required"):
@@ -965,6 +1172,12 @@ def write_four_pass_teaching(scan_dir, correction, orientations=None, relative="
             doc["status"] = "scan_estimate_review_required"
         if "cap_aim_3g" in row:
             doc["generated_from"]["cap_aim_3g"] = row["cap_aim_3g"]
+        if "cap_aim_1g" in row:
+            doc["generated_from"]["cap_aim_1g"] = row["cap_aim_1g"]
+        if "rescan_bead_adjustment" in row:
+            doc["generated_from"]["rescan_bead_adjustment"] = row["rescan_bead_adjustment"]
+        if "square_wall_aim" in row:
+            doc["generated_from"]["square_wall_aim"] = row["square_wall_aim"]
         if "posture_3g" in row:
             doc["generated_from"]["posture_3g"] = row["posture_3g"]
         if "target_adjustment" in row:

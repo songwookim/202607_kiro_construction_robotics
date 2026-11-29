@@ -8,6 +8,18 @@ import pytest
 from construct_robot.gui import weld_action_gui
 
 
+def test_cyclic_feedback_only_redraws_changed_labels():
+    label = SimpleNamespace(configure=Mock())
+    show = weld_action_gui._display_feedback
+    show(label, text="ARC OFF", foreground="green")
+    show(label, text="ARC OFF", foreground="green")
+    assert label.configure.call_count == 1
+    show(label, text="ARC OFF", foreground="red")
+    show(label, text="DISCONNECTED")
+    show(label, text="ARC OFF", foreground="green")
+    assert label.configure.call_count == 4
+
+
 def test_bad_queued_callback_does_not_discard_later_or_coalesced_updates():
     gui = object.__new__(weld_action_gui.WeldActionGui)
     gui.root = SimpleNamespace(report_callback_exception=Mock())

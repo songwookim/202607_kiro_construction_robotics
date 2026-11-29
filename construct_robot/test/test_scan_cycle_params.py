@@ -347,17 +347,27 @@ def test_hbeam_panel_keeps_its_own_values_and_postures(monkeypatch, tmp_path, po
     except tk.TclError:
         pytest.skip("no display")
     from tkinter import ttk
+    from types import SimpleNamespace
     from unittest.mock import Mock
+    from construct_robot.application import hbeam_scan_weld
+    from construct_robot.application.hbeam_sensing import HBeamFiles
     from construct_robot.gui.scan_cycle_params_panel import ScanCycleParamsPanel
     monkeypatch.setattr(scp, "params_path", lambda position="1G": tmp_path / f"params_{position}.yaml")
     monkeypatch.setattr(scp, "hbeam_params_path", lambda position="1G": tmp_path / f"hbeam_{position}.yaml")
+    saved = Mock(return_value=None)
+    monkeypatch.setattr(hbeam_scan_weld, "load_saved_targets", saved)
     specimen = scp.default_params(position)
     specimen["passes"][1]["current_a"] = 171.0
     scp.save_params(specimen, position=position)
     before = (tmp_path / f"params_{position}.yaml").read_text()
-    host = Mock(welding_position=position, sequence_running=False, active_weld_feedback_session=None)
+    joint, other_joint = ("top_flange", "web") if position == "1G" else ("web", "top_flange")
+    sensing = SimpleNamespace(files=HBeamFiles(tmp_path, other_joint), command=None, posture_busy=False,
+                              publish_weld_markers=Mock())
+    host = Mock(welding_position=position, sequence_running=False, active_weld_feedback_session=None,
+                hbeam_sensing_panel=sensing, hbeam_sequence_panel=SimpleNamespace(active=False))
     try:
-        panel = ScanCycleParamsPanel(host, ttk.Frame(root), position=position, variant="hbeam")
+        page = ttk.Frame(root)
+        panel = ScanCycleParamsPanel(host, page, position=position, variant="hbeam")
         assert panel.tag == f"H-BEAM {position} PARAMS"
         assert panel.params()["passes"][1]["current_a"] == 171.0        # starts from the specimen's saved values
         panel.vars[1]["current_a"].set("205")
@@ -367,6 +377,107 @@ def test_hbeam_panel_keeps_its_own_values_and_postures(monkeypatch, tmp_path, po
         host.weave_start_side.set.assert_called_with("right")
         # the H-beam posture (not root / pass1), with its taught weld places (operator 2026-11-23)
         host.apply_pass_posture.assert_called_once_with("hbeam_p1", restore_positions=True)
+
+        table = next(widget for widget in page.winfo_children() if isinstance(widget, ttk.LabelFrame))
+        buttons = {button.cget("text"): button for button in table.winfo_children() if isinstance(button, ttk.Button)}
+        assert set(buttons) == {"Apply P1", "Apply P2", "Apply Corrected P1", "Apply Corrected P2"}
+        states = {"weld_start": {}, "weld_end": {}, "weld_start_wait": {}, "weld_goal_wait": {}}
+        load = Mock()
+        p2_from_p1 = Mock()
+        monkeypatch.setattr(hbeam_scan_weld, "load_targets", load)
+        monkeypatch.setattr(hbeam_scan_weld, "write_p2_from_p1", p2_from_p1)
+        files = HBeamFiles(tmp_path, joint)
+        receipt = hbeam_scan_weld.target_path(files, 1)
+        receipt.parent.mkdir()
+        receipt.touch()
+        panel.vars[2]["current_a"].set("182")
+        for k, current in ((1, 205), (2, 182)):
+            normal = buttons[f"Apply P{k}"].grid_info()
+            button = buttons[f"Apply Corrected P{k}"]
+            corrected = button.grid_info()
+            assert (corrected["row"], corrected["column"]) == (normal["row"], normal["column"] + 1)
+            path = tmp_path / joint / "runs" / f"saved_scan_p{k}" / f"weld_pass_{k}.json"
+            target = {"states": states}
+            poses = {"source": path, "states": states, "scan_weld": True}
+            if k == 2:
+                target["schema"] = hbeam_scan_weld.P2_FROM_P1_SCHEMA
+                poses["capture_source"] = "hbeam_p2_from_p1"
+                p2_from_p1.return_value = (path, target)
+            else:
+                load.return_value = (path, target)
+            host.apply_pass_posture.reset_mock()
+            host.weld_current_raw.set.reset_mock()
+            button.invoke()
+            load.assert_called_once_with(files, 1, for_weld=True)
+            host.apply_pass_posture.assert_called_once_with(
+                f"hbeam_p{k}", restore_positions=True, corrected_poses=poses)
+            host.weld_current_raw.set.assert_called_once_with(current)
+            assert f"Corrected P{k}" in panel.status.get() and f"saved_scan_p{k}" in panel.status.get()
+        p2_from_p1.assert_called_once_with(files)
+        sensing.publish_weld_markers.assert_called_once_with(position, 2, {}, target)
+        assert "P1 기준 예상" in panel.status.get()
+
+        saved_path = tmp_path / "hbeam_saved_p2.yaml"
+        saved.return_value = (saved_path, {"states": states})
+        host.apply_pass_posture.reset_mock()
+        buttons["Apply P2"].invoke()
+        host.apply_pass_posture.assert_called_once_with(
+            "hbeam_p2", restore_positions=True,
+            corrected_poses=dict(source=saved_path, states=states, scan_weld=True,
+                                 capture_source="hbeam_saved_target", teaching_posture="hbeam_saved_p2"))
+        p2_from_p1.assert_called_once_with(files)
+
+        receipt.unlink()
+        load.side_effect = ValueError("P1 용접 후 자체 왕복 스캔이 필요합니다.")
+        host.apply_pass_posture.reset_mock()
+        host.save_welding_task_settings.reset_mock()
+        assert panel.apply_corrected_pass(2) is False
+        load.assert_called_with(files, 2, for_weld=True)
+        assert "P1 용접 후" in host.error.call_args.args[0]
+        host.apply_pass_posture.assert_not_called()
+        host.save_welding_task_settings.assert_not_called()
+
+        from construct_robot.application import hongik_hbeam_development
+
+        path = tmp_path / "apply_corrected.json"
+        registration = "윗모서리 정합" if position == "1G" else "저장된 P1 보정"
+        root_provenance = "hongik_1g_bevel_lip" if position == "1G" else "hongik_3g_development"
+        common = dict(states={"weld_start": {}, "weld_end": {}}, capture_run="development_scan",
+                      registration=registration)
+        published = {
+            1: dict(common, start_blocked=position == "1G"),
+            2: dict(common, schema=hbeam_scan_weld.P2_FROM_P1_SCHEMA),
+        }
+        load_published = Mock(side_effect=lambda session, number: (path, published[number]))
+        monkeypatch.setattr(hongik_hbeam_development, "load_apply_corrected", load_published)
+        load.reset_mock()
+        p2_from_p1.reset_mock()
+        for number, source in ((1, root_provenance), (2, "hbeam_p2_from_p1")):
+            host.apply_pass_posture.reset_mock()
+            buttons[f"Apply Corrected P{number}"].invoke()
+            load_published.assert_called_with(files, number)
+            host.apply_pass_posture.assert_called_once_with(
+                f"hbeam_p{number}", restore_positions=True,
+                corrected_poses=dict(source=path, states=published[number]["states"],
+                                     scan_weld=True, capture_source=source))
+            assert registration in panel.status.get() and "development_scan" in panel.status.get()
+            if number == 1 and position == "1G":
+                assert "START 기둥 간섭" in panel.status.get()
+        if position == "1G":
+            path = tmp_path / "measured_scan" / "development_p2.json"
+            published[2] = dict(common, cap_rescan={"ends": {}}, capture_run=path.parent.name,
+                                registration="P1 후 재스캔 비드 보정")
+            host.apply_pass_posture.reset_mock()
+            buttons["Apply Corrected P2"].invoke()
+            host.apply_pass_posture.assert_called_once_with(
+                "hbeam_p2", restore_positions=True,
+                corrected_poses=dict(source=path, states=published[2]["states"],
+                                     scan_weld=True, capture_source="hongik_1g_cap_rescan"))
+            assert "P1 후 재스캔 비드 보정" in panel.status.get()
+            assert "P1 기준 예상" not in panel.status.get()
+        load.assert_not_called()
+        p2_from_p1.assert_not_called()
+
         panel.save()
         assert scp.load_params(tmp_path / f"hbeam_{position}.yaml", position)["passes"][1]["current_a"] == 205.0
         assert (tmp_path / f"params_{position}.yaml").read_text() == before

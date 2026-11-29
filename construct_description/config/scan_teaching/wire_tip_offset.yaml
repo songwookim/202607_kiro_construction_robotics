@@ -24,7 +24,7 @@ point_world_m:
 - -1.6791291729166615
 - 1.0802439810404354
 stickout_mm_at_calibration: 20.0
-stickout_mm: 20.0
+stickout_mm: 18.0
 wire_direction_tcp:
 - 0.0
 - 0.0

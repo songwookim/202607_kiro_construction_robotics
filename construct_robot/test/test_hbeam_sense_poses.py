@@ -109,6 +109,40 @@ def test_a_scan_posture_can_be_set_from_the_current_posture_keeping_the_others(t
         sp.set_scan_posture("3G", "middle", names, [0.0] * 6)
 
 
+def test_import_newer_scan_ends_preserves_the_current_reference_and_joint_winding(tmp_path, monkeypatch):
+    from datetime import datetime
+
+    monkeypatch.setattr(sp, "teaching_config_dir", lambda: tmp_path / "config")
+    files = sp.HBeamFiles(tmp_path / "session", "web")
+    files.work.mkdir(parents=True)
+    names = [f"right_manipulator_joint{i}" for i in range(1, 7)]
+    old_time = "2026-11-23T01:02:00+09:00"
+    row = {"joint_names": names, "joints_rad": [-1.] * 6, "time": old_time}
+    files.reference.write_text(yaml.safe_dump(row))
+    teach = dict(position="3G", time=old_time, plate_normal={"measured": True},
+                 reference_posture={"sha256": sha256(files.reference.read_bytes()).hexdigest()})
+    for role in ("start", "end"):
+        teach[role] = dict(time=old_time, point_source="line centre", joint_state=row)
+    files.teach.write_text(yaml.safe_dump(teach))
+    path = sp.save_scan_postures(files.session, "3G")
+    sp.set_scan_posture("3G", "reference", names, [-.5] * 6,
+                        now=datetime.fromisoformat("2026-11-23T03:00:00+09:00"))
+    updated_time = "2026-11-23T02:00:00+09:00"
+    for role in ("start", "end"):
+        teach[role].update(time=updated_time, joint_state=dict(row, joints_rad=[2. * np.pi - .9] * 6))
+    files.teach.write_text(yaml.safe_dump(dict(teach, time=updated_time)))
+
+    sp.save_scan_postures(files.session, "3G", newest_only=True)
+    poses = sp.load_scan_postures("3G")["poses"]
+    assert poses["reference"]["joint_state"]["positions_rad"] == [-.5] * 6
+    for role in ("start", "end"):
+        assert poses[role]["recorded"] == updated_time
+        assert poses[role]["joint_state"]["positions_rad"] == pytest.approx([-.9] * 6)
+    current = path.read_bytes()
+    sp.save_scan_postures(files.session, "3G", newest_only=True)
+    assert path.read_bytes() == current
+
+
 def test_saved_3g_teaching_is_independent_of_the_optical_teach_capture(tmp_path, monkeypatch):
     pytest.importorskip("scan_l0.arm_configuration")
     monkeypatch.setattr(sp, "teaching_config_dir", lambda: tmp_path)

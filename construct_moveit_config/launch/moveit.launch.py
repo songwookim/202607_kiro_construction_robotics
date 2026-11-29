@@ -33,6 +33,7 @@ robot_model = LaunchConfiguration("robot_model")
 hbeam_dynamic_scene = LaunchConfiguration("hbeam_dynamic_scene")
 hbeam_mock_reference = LaunchConfiguration("hbeam_mock_reference")
 hbeam_placement = LaunchConfiguration("hbeam_placement")
+hbeam_web_session = LaunchConfiguration("hbeam_web_session")
 hbeam_model = LaunchConfiguration("hbeam_model")
 
 # Select the matching geometry and collision matrix together.
@@ -106,6 +107,7 @@ def generate_launch_description():
             description="Optional taught right-arm initial posture for H-beam mock hardware",
         ),
         DeclareLaunchArgument("hbeam_placement", default_value="", description="Applied H-beam landmark placement YAML"),
+        DeclareLaunchArgument("hbeam_web_session", default_value="", description="Scan session for 3G collision geometry"),
         DeclareLaunchArgument(
             "hbeam_model", default_value="on", choices=["on", "off"],
             description="hongik_v5: off = the H-beam model's visual and collision geometry left out (frame kept)",
@@ -155,6 +157,23 @@ def _hbeam_robot_description(description, mock_reference, *, dynamic_scene=True,
     return ET.tostring(robot, encoding="unicode")
 
 
+def _with_wire_stickout(description, stickout_mm):
+    length = float(stickout_mm) * .001
+    if not .005 <= length <= .040:
+        raise ValueError("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM must be between 5 and 40 mm")
+    robot = ET.fromstring(description)
+    wire = robot.find("link[@name='hongik_welding_wire_link']")
+    if wire is None:
+        raise ValueError("A wire stick-out override requires the hongik_v5 wire link")
+    for kind in ("visual", "collision"):
+        geometry = wire.find(kind)
+        geometry.find("geometry/cylinder").set("length", f"{length:g}")
+        geometry.find("origin").set("xyz", f"0 0 {length / 2:g}")
+    for name in ("hongik_wire_tip_joint", "hongik_weld_joint"):
+        robot.find(f"joint[@name='{name}']/origin").set("xyz", f"0 0 {length:g}")
+    return ET.tostring(robot, encoding="unicode")
+
+
 def launch_setup(_context):
     execution_enabled = execute_motion.perform(_context).strip().lower() in (
         "1",
@@ -163,6 +182,9 @@ def launch_setup(_context):
         "on",
     )
     model_name = robot_model.perform(_context)
+    wire_stickout = os.environ.get("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM", "").strip()
+    if wire_stickout and model_name != "hongik_v5":
+        raise ValueError("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM requires robot_model:=hongik_v5")
     urdf_file, srdf_file = ROBOT_MODEL_FILES[model_name]
     dynamic_hbeam = hbeam_dynamic_scene.perform(_context) == "true"
     mock_reference = hbeam_mock_reference.perform(_context)
@@ -189,7 +211,7 @@ def launch_setup(_context):
         "use_fake_right_hardware": use_fake_right_hardware,
         "use_fake_head_hardware": use_fake_head_hardware,
     }
-    if dynamic_hbeam or hide_hbeam or mock_reference or placement is not None:
+    if dynamic_hbeam or hide_hbeam or mock_reference or placement is not None or wire_stickout:
         # Resolve the xacro to XML now, so every node receives the same model.
         mappings = {name: value.perform(_context) for name, value in mappings.items()}
 
@@ -231,6 +253,31 @@ def launch_setup(_context):
         moveit_config.robot_description["robot_description"] = _hbeam_robot_description(
             moveit_config.robot_description["robot_description"], mock_reference,
             dynamic_scene=dynamic_hbeam or hide_hbeam, placement=placement)
+    planning_description = moveit_config.robot_description
+    description_publication = {}
+    session_path = hbeam_web_session.perform(_context)
+    if session_path and not (dynamic_hbeam or hide_hbeam) and model_name == "hongik_v5":
+        from construct_robot.application.hbeam_collision import web_collision_model
+
+        try:
+            model = web_collision_model(planning_description["robot_description"], Path(session_path))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            model = None
+            print(f"[H-beam] 3G planning collision placement was rejected: {error}", flush=True)
+        if model is not None:
+            xml, reference, pieces = model
+            planning_description = {"robot_description": xml}
+            # Keep the sensor's reference URDF on robot_state_publisher, with the same fixed-link frames.
+            description_publication = {"publish_robot_description": False}
+            print(f"[H-beam] 3G planning collision placement from {reference}: {', '.join(pieces)}", flush=True)
+    if wire_stickout:
+        # Apply after the optional 3G collision registration, which consumes the reference URDF.
+        descriptions = [moveit_config.robot_description]
+        if planning_description is not moveit_config.robot_description:
+            descriptions.append(planning_description)
+        for model in descriptions:
+            model["robot_description"] = _with_wire_stickout(model["robot_description"], wire_stickout)
+        print(f"[H-beam] Wire collision, visual and tip frames: {float(wire_stickout):g} mm", flush=True)
     # Start the actual move_group node/action server
     run_move_group_node = Node(
         package="moveit_ros_move_group",
@@ -238,6 +285,8 @@ def launch_setup(_context):
         output="screen",
         parameters=[
             moveit_config.to_dict(),
+            planning_description,
+            description_publication,
             {
                 "allow_trajectory_execution": ParameterValue(
                     execute_motion,
@@ -261,7 +310,7 @@ def launch_setup(_context):
         condition=IfCondition(use_rviz),
         arguments=["-d", rviz_config],
         parameters=[
-            moveit_config.robot_description,
+            planning_description,
             moveit_config.robot_description_semantic,
             moveit_config.robot_description_kinematics,
             moveit_config.planning_pipelines,
@@ -295,7 +344,10 @@ def launch_setup(_context):
         parameters=[
             moveit_config.robot_description,
             {
-                "publish_frequency": 200.0,
+                # 100 Hz on the 125 Hz /joint_states = every 2nd message, ~62 Hz /tf (was 200 = every message, 135 Hz).
+                # Every Python /tf listener (GUI ~37 % of a core at 135 Hz, RViz, the Hongik feedback monitor that only
+                # reads static frames) pays per message; the GUI's weld TCP sampling runs at ~51 Hz (operator 2026-11-29).
+                "publish_frequency": 100.0,
             },
         ],
     )

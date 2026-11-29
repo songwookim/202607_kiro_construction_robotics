@@ -29,7 +29,10 @@ class Multipass3GStepsPanel:
         self.status = tk.StringVar(value=f"{position} 단계: 0 → 1 → 2 → 3{touch_step} → 5 → Execute · 아크 없음")
         self.busy = False
         self.pass_load_result = None
-        box = ttk.LabelFrame(parent, text=f"{position} 멀티패스 단계 (하나씩 · 용접 없음)")
+        # operator 2026-11-25: the run's stage list first (as the H-beam sequence tab), the one-at-a-time buttons below
+        from construct_robot.gui.multipass_3g_auto import Multipass3GAuto
+        self.auto = Multipass3GAuto(self, parent)
+        box = ttk.LabelFrame(parent, text=f"{position} 단계 버튼 (하나씩 · 용접 없음)")
         box.pack(fill=tk.X, pady=(0, 4))
         row = ttk.Frame(box)
         row.pack(fill=tk.X)
@@ -44,8 +47,6 @@ class Multipass3GStepsPanel:
                               ("5 시작 터치까지 빌드", self.build_start_touch)):
             ttk.Button(row, text=text, command=command).pack(side=tk.LEFT, padx=2, pady=2)
         ttk.Label(box, textvariable=self.status, wraplength=1050, justify=tk.LEFT).pack(anchor=tk.W, padx=6)
-        from construct_robot.gui.multipass_3g_auto import Multipass3GAuto
-        self.auto = Multipass3GAuto(self, box)
 
     # ------------------------------------------------------------------ helpers
     def _k(self):

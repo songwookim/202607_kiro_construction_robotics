@@ -7,15 +7,44 @@ import tempfile
 
 import numpy as np
 
+from construct_robot.core.scan_calib import world_points
+
+
+def recorded_world_points(data, *, index=None, poses=None):
+    """Read legacy XYZ or reconstruct float32 XYZ in the recorder's exact point order."""
+    if "points_world_m" in data.files:
+        return data["points_world_m"]
+    if "valid_columns_packed" not in data.files:
+        raise ValueError("Scan has neither a World cloud nor recorded valid profile columns")
+    if index is None:
+        index = data["points_frame_index"]
+    if poses is None:
+        poses = data["T_world_optical"]
+    x, z, packed = data["x_mm"], data["z_mm"], data["valid_columns_packed"]
+    if (x.ndim != 2 or z.shape != x.shape or poses.shape != (len(x), 4, 4)
+            or packed.shape != (len(x), (x.shape[1] + 7) // 8) or packed.dtype != np.uint8
+            or index.ndim != 1 or not np.issubdtype(index.dtype, np.integer)):
+        raise ValueError("Scan profile dimensions, frame indices or optical poses are inconsistent")
+    valid = np.unpackbits(packed, axis=1, count=x.shape[1]).view(np.bool_)
+    points = np.empty((len(index), 3), dtype=np.float32)
+    start = 0
+    for frame, mask in enumerate(valid):
+        stop = start + np.count_nonzero(mask)
+        if stop > len(index) or np.any(index[start:stop] != frame):
+            raise ValueError("Scan frame indices do not match the recorded valid columns")
+        points[start:stop] = world_points(x[frame], z[frame], mask, poses[frame])
+        start = stop
+    if start != len(points):
+        raise ValueError("Scan contains extra point indices")
+    return points
+
 
 def load_scan_cloud(folder):
     folder = Path(folder).expanduser()
     local = folder / "scan.npz"
     if local.is_file():
         with np.load(local, allow_pickle=False) as data:
-            if "points_world_m" not in data:
-                raise ValueError(f"World point cloud is missing from {local}")
-            return np.asarray(data["points_world_m"], dtype=np.float32)
+            return np.asarray(recorded_world_points(data), dtype=np.float32)
     # Hongik PostWeldScan records raw profiles and timestamped robot poses.
     # Reuse its offline reconstruction (including clock/calibration handling).
     raw = folder / "raw.npz"

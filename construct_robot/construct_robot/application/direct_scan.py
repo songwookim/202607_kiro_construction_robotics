@@ -9,6 +9,7 @@ Never touches the welder.
 from dataclasses import dataclass
 import hashlib
 import math
+import os
 from pathlib import Path
 import threading
 
@@ -26,6 +27,7 @@ from construct_robot.core.scan_motion import (
     pose_move_step,
 )
 from construct_robot.io.teaching_yaml import load_initial_state_yaml
+from construct_robot.io.scan_cloud import recorded_world_points
 
 
 def load_scan_pose(path):
@@ -91,7 +93,9 @@ class DirectScanController:
                                      velocity_scale=velocity_scale, return_pass=return_pass,
                                      max_tilt_deg=max_tilt_deg)
             if plate_joint_path:
-                from construct_robot.core.plate_motion import check_plate_joint_path
+                from construct_robot.core.plate_motion import (
+                    PLATE_WRIST_JOINT, check_plate_joint_path, wrist_path_bounds,
+                )
 
                 if change > MAX_SCAN_ORIENTATION_CHANGE_DEG:
                     raise ValueError("평판 스캔 C/D는 같은 토치 자세에서 홈 방향으로만 교시하세요.")
@@ -103,16 +107,29 @@ class DirectScanController:
                 measured = node.latest_joint_positions
                 if any(name not in measured for name in names):
                     raise ValueError("평판 스캔에 필요한 현재 오른팔 관절값이 없습니다.")
-                approach.update(plate_joint_path=True, plate_ik_seed=approach["positions"],
-                                positions=tuple(measured[name] for name in names))
-                approach["positions"] = node._closest_corrected_joint_target(approach, approach["tcp_pose"])
+                current_joints = tuple(measured[name] for name in names)
+                wrist = measured[PLATE_WRIST_JOINT]
+                try:
+                    check_plate_joint_path(names, (current_joints,))
+                except ValueError as error:
+                    raise ValueError(f"스캔 C 접근 전 · 현재 J5 {math.degrees(wrist):+.1f}° · {error}") from error
+                approach.update(plate_ik_seed=approach["positions"], positions=current_joints)
+                try:
+                    approach["positions"] = node._closest_corrected_joint_target(approach, approach["tcp_pose"])
+                except RuntimeError as error:
+                    raise RuntimeError(f"스캔 C 접근 IK · {error}") from error
+                approach["plate_scan_wrist_bounds"] = wrist_path_bounds(wrist)
                 points = scanning["points"]
                 sweep_joints = [approach["positions"]]
                 for index in sorted({(len(points) - 1) * i // 4 for i in range(1, 5)} - {0}):
                     if cancelled():
                         raise RuntimeError("scan canceled")
                     seed = dict(approach, positions=sweep_joints[-1], plate_ik_seed=None)
-                    sweep_joints.append(node._closest_corrected_joint_target(seed, points[index]))
+                    try:
+                        sweep_joints.append(node._closest_corrected_joint_target(seed, points[index]))
+                    except RuntimeError as error:
+                        percent = 100 * index / (len(points) - 1)
+                        raise RuntimeError(f"스캔 C→D {percent:.0f}% 지점 IK · {error}") from error
                 check_plate_joint_path(names, sweep_joints)
             meta = self._meta(start, end, length, tilt, change, tcp_speed_m_s, sensor)
             meta["passes"] = 2 if return_pass else 1
@@ -149,6 +166,7 @@ class DirectScanController:
                         result["stats"] = dict(recorded.get("stats") or {})
                         result["folder"] = recorded.get("folder")
                         result["sensor"] = recorded.get("sensor")
+                        result["postprocess_s"] = recorded.get("postprocess_s", {})
                         if recorded.get("status") != "OK":
                             result["message"] = f"recorder: {recorded.get('message')}"
                         stopped = session
@@ -209,17 +227,65 @@ ESTIMATORS = ("kiro", "hongik")       # first = default (KIRO groove estimator; 
 def check_scan_coverage(scan_dir):
     """Fast (~1 s) check that the recording passed both plate ends; (True, margins) or (False, operator reason)."""
     import numpy as np
+    with np.load(Path(scan_dir).expanduser() / "scan.npz") as data:
+        from construct_robot.application.kiro_estimate import is_bare_plate_scan, specimen_spec
+        from construct_robot.core.groove_estimate import GrooveEstimateError, bare_plate_surface
+        index, optical = data["points_frame_index"], data["T_world_optical"]
+        points = recorded_world_points(data, index=index, poses=optical)
+        surface = None
+        if len(points) >= 3 and is_bare_plate_scan(scan_dir):
+            try:
+                surface = bare_plate_surface(points, index, optical, specimen_spec()[0])
+            except GrooveEstimateError as error:
+                return False, str(error)
+        return check_recorded_scan_coverage(points, index, optical, data, plate_surface=surface)
+
+
+def check_recorded_scan_coverage(points, index, optical, data, *, depth_mm=None, up=None, plate_surface=None):
+    """Run the coverage check on arrays that the caller has already loaded."""
     from construct_robot.core.groove_estimate import GrooveEstimateError, check_scan_covers_ends, plate_up
-    data = np.load(Path(scan_dir).expanduser() / "scan.npz")
+    if len(points) < 3:
+        return False, (f"유효 레이저 점 {len(points)}개 ({len(optical)}프레임) · "
+                       "실시간 프로파일에서 시편에 레이저가 닿는지와 측정 거리를 확인하세요.")
+    if up is None:
+        up = plate_up(optical[:, :3, 2], points)
+    if depth_mm is None:
+        from construct_robot.application.kiro_estimate import specimen_spec
+        depth_mm = specimen_spec()[0]["thickness_mm"]
     try:
-        return True, check_scan_covers_ends(data["points_world_m"], data["points_frame_index"],
-                                            data["T_world_optical"][:, :3, 3],
-                                            up=plate_up(data["T_world_optical"][:, :3, 2], data["points_world_m"]))
+        return True, check_scan_covers_ends(points, index, optical[:, :3, 3], depth_mm=depth_mm, up=up,
+                                           plate_surface=plate_surface)
     except GrooveEstimateError as error:
-        return False, str(error)
+        hint = _scan_range_hint(data, optical[:, :3, 2], up, depth_mm)
+        return False, f"{error} · {hint}" if hint else str(error)
 
 
-def run_estimate(estimator, scan_dir, *, calib_file=None, job=None, on_line=None, weld_direction=None, allow_surface_band=False):
+def _scan_range_hint(data, axes, normal, depth_mm):
+    """Explain when the depth needed for the groove exceeds the valid optical range."""
+    import numpy as np
+    try:
+        from vc3dz_driver.valid import Z_VALID_MM
+    except ImportError:
+        return ""
+    if "z_mm" not in data:
+        return ""
+    z = data["z_mm"]
+    returns = z[np.isfinite(z) & (z > 0)]
+    normal_cosine = float(np.median(np.abs(axes @ normal)))
+    if not len(returns) or normal_cosine < 0.1:
+        return ""
+    median_mm = float(np.median(returns))
+    bottom_mm = median_mm + depth_mm / normal_cosine
+    far_mm = Z_VALID_MM[1]
+    if bottom_mm < far_mm:
+        return ""
+    return (f"센서 거리 중앙 {median_mm:.1f} mm · 홈 바닥 예상 {bottom_mm:.1f} mm가 유효 상한 {far_mm:.0f} mm를 넘습니다. "
+            "실시간 프로파일에서 판 표면과 홈 바닥을 같이 읽는 거리로 C/D를 교시하세요.")
+
+
+def run_estimate(estimator, scan_dir, *, calib_file=None, job=None, on_line=None, weld_direction=None,
+                 allow_surface_band=False, check_coverage=False, post_weld_reference=None, cap_pass=None,
+                 bevel_reference=None, bevel_direction=None, post_weld_opening=False):
     """The selected estimator in its own process; both return the same RESULT dict shape and write the same files."""
     if estimator == "hongik":
         return run_hongik_estimate(scan_dir, calib_file=calib_file, job=job, on_line=on_line, weld_direction=weld_direction)
@@ -228,11 +294,24 @@ def run_estimate(estimator, scan_dir, *, calib_file=None, job=None, on_line=None
     cmd = ["-m", "construct_robot.nodes.kiro_scan_estimate", str(scan_dir)]
     if allow_surface_band:
         cmd += ["--cap-surface-band"]
+    if check_coverage:
+        cmd += ["--check-coverage"]
+    if post_weld_reference is not None:
+        cmd += ["--post-weld-reference", str(post_weld_reference)]
+    if post_weld_opening:
+        cmd += ["--post-weld-opening"]
+    if bevel_reference is not None:
+        cmd += ["--bevel-reference", str(bevel_reference)]
+    if bevel_direction is not None:
+        cmd += [f"--bevel-direction={bevel_direction}"]
+    if cap_pass is not None:
+        cmd += ["--cap-pass", str(cap_pass)]
     if calib_file:
         cmd += ["--calib", str(calib_file)]
     if weld_direction:
         cmd += ["--weld-direction", weld_direction if weld_direction in ("E->S", "S->E") else "E->S"]
-    return _run_estimator_process(cmd, None, on_line, 600.0)
+    env = {**os.environ, "OPENBLAS_NUM_THREADS": "1"} if check_coverage else None
+    return _run_estimator_process(cmd, env, on_line, 600.0)
 
 
 def run_hongik_estimate(scan_dir, *, calib_file=None, job=None, timeout_s=1800.0, on_line=None, weld_direction=None):

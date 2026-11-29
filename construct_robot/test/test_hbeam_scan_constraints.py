@@ -1,6 +1,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -31,6 +32,43 @@ def test_site_uses_the_same_tool_order_for_scan_transit_and_preview(tmp_path):
     assert set(scanner_order["applies_to"]) == {"scan", "transit", "dry_run"}
 
 
+@pytest.mark.parametrize("joint", ("top_flange", "web"))
+def test_hbeam_scan_job_uses_the_launch_stickout(tmp_path, monkeypatch, joint):
+    lab = pytest.importorskip("hongik_scan_ros.lab_hbeam")
+    geometry = pytest.importorskip("scan_core.wire_geometry")
+    monkeypatch.setenv("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM", "20")
+    tcp = "torch_tcp"
+    wire = dict(format_version=1, frame=tcp, tip_tcp_m=[0., 0., .018], wire_direction_tcp=[0., 0., 1.],
+                stickout_mm_at_calibration=18., stickout_mm=18.)
+    wire_file = tmp_path / "wire.yaml"
+    pipeline.write_yaml(wire_file, wire)
+    basis = [[1., 0., 0.], [0., 1., 0.], [0., 0., 1.]]
+    start = dict(R_tool_world=basis, tip_mm=[0., 0., 28.], tcp_mm=[0., 0., 10.])
+    end = dict(R_tool_world=basis, tip_mm=[0., 200., 28.], tcp_mm=[0., 200., 10.])
+    source = tmp_path / "programme.json"
+    document = dict(seam_frame=dict(rows_world=basis), passes=[dict(start=start, goal=end)])
+    source.write_text(json.dumps(document))
+    platform = tmp_path / "platform.yaml"
+    params = dict(kiro=dict(tcp_frame=tcp, programme=dict(wire_tip_offset=wire_file.name, by_joint={joint: source.name})))
+    pipeline.write_yaml(platform, {"/**": {"ros__parameters": params}})
+    args = SimpleNamespace(platform_config=str(platform), out_root=str(tmp_path / "runs"), joint=joint)
+
+    selected = pipeline.scan_run_platform(lab, args, use_launch_stickout=True)
+    programme = pipeline.read_yaml(selected)["/**"]["ros__parameters"]["kiro"]["programme"]
+    configured_wire = Path(programme["wire_tip_offset"])
+    saved = pipeline.read_yaml(configured_wire)
+    measured = geometry.from_wire_record(saved, tcp, path=configured_wire)
+    assert measured.tip_mm.tolist() == [0., 0., 20.]
+    assert saved["stickout_mm_at_calibration"] == 18.
+    adjusted = json.loads(Path(programme["by_joint"][joint]).read_text())
+    assert adjusted["passes"][0]["goal"]["tip_mm"] == end["tip_mm"]
+    assert adjusted["passes"][0]["goal"]["tcp_mm"] == [0., 200., 8.]
+    assert pipeline.read_yaml(wire_file) == wire
+    assert json.loads(source.read_text()) == document
+    explicit = pipeline.scan_run_platform(lab, args, use_launch_stickout=False)
+    assert pipeline.read_yaml(explicit)["/**"]["ros__parameters"]["kiro"]["programme"]["wire_tip_offset"] == wire_file.name
+
+
 def test_real_capture_refuses_a_joint_outside_the_declared_placement_uncertainty():
     placement = {"lab_teach_placement": {"warnings": ["WARNING: another profile warning"]}}
     pipeline.check_scan_placement(placement)
@@ -52,6 +90,29 @@ def test_scan_standoff_uses_joint_settings_and_allows_an_explicit_override(tmp_p
     assert pipeline.scan_standoff_mm(500, placement, limits) == 500.0
     with pytest.raises(ValueError, match="sensor range"):
         pipeline.scan_standoff_mm(float("nan"), placement, limits)
+
+
+def test_target_calculation_processes_a_raw_scan_before_writing(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from construct_robot.application import hbeam_scan_weld as weld
+
+    run = tmp_path / "top_flange/runs/live"
+    run.mkdir(parents=True)
+    result = run / "LAB_HBEAM_RESULT.json"
+    result.write_text(json.dumps({"run_dir": str(run), "joint": "top_flange", "capture": {"status": "OK"}}))
+    steps = []
+    monkeypatch.setenv("R5_PYTHON", "/test/python")
+    monkeypatch.setattr(weld, "check_scan_inputs", lambda *args: None)
+    monkeypatch.setattr(weld, "invalidate_target", lambda *args: None)
+    monkeypatch.setattr(pipeline, "estimate_with_weld_comparison",
+                        lambda lab, args: steps.append(("estimate", args[0])) or 0)
+    monkeypatch.setattr(weld, "write_targets", lambda files, path, number: (
+        steps.append(("targets", number)) or path, {"wire_tcp_m": [0, 0, .020]}))
+    lab = SimpleNamespace(JOINT_POSITION={"top_flange": 1},
+                          build_parser=lambda: SimpleNamespace(parse_args=lambda args: args))
+    args = ["--session", str(tmp_path), "--joint", "top_flange", "--pass-index", "1", "--result", str(result)]
+    assert pipeline.scan_weld_step("weld-targets", args, lab, None, None, tmp_path) == 0
+    assert steps == [("estimate", "estimate"), ("targets", 1)]
 
 
 def test_top_flange_design_changes_only_the_1g_plate_and_its_section(tmp_path):

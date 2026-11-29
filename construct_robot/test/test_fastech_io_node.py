@@ -3,6 +3,7 @@ import threading
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+from construct_robot.gui.weld_action_gui import FASTECH_GUI_CHANNELS, WeldActionGui
 from construct_robot.io.fastech_ethernet import FastechIoSnapshot
 from construct_robot.nodes.fastech_io_node import (
     FastechConnectionManager,
@@ -201,3 +202,72 @@ def test_reconnect_republishes_the_contact_even_if_unchanged():
     node._publish_disconnected("cable")
     node._publish_snapshot(snapshot(False))
     assert node._contact_publisher.publish.call_count == 2
+
+
+def fastech_gui():
+    gui = object.__new__(WeldActionGui)
+    gui.fastech_connected = gui.fastech_connecting = False
+    gui.fastech_previous_state = None
+    gui.fastech_pending_outputs = set()
+    gui.touch_input_states = {"right": None}
+    gui.fastech_connect_button = Mock()
+    gui.fastech_disconnect_button = Mock()
+    gui.fastech_all_off_button = Mock()
+    gui.fastech_output_buttons = [Mock()]
+    gui.fastech_io_labels = {(kind, channel): Mock() for kind in ("DI", "DO") for channel in FASTECH_GUI_CHANNELS}
+    gui.fastech_io_status = Mock()
+    options = {"text": "Waiting"}
+    gui.fastech_io_status.configure.side_effect = options.update
+    gui.fastech_io_status.cget.side_effect = options.__getitem__
+    gui.log = Mock()
+    return gui
+
+
+def io_state(**overrides):
+    return SimpleNamespace(**{
+        "connected": True, "ip_address": "192.168.0.3", "board_id": 0, "poll_rate_hz": 100.0,
+        "raw_input": 0, "raw_output": 0, "detail": "test I/O",
+        "digital_in": [False] * 8, "digital_out": [False] * 8, **overrides,
+    })
+
+
+def test_gui_heartbeat_does_not_redraw_and_changed_readback_updates_its_widgets():
+    gui = fastech_gui()
+    buttons = (gui.fastech_connect_button, gui.fastech_disconnect_button,
+               gui.fastech_all_off_button, *gui.fastech_output_buttons)
+    gui.update_fastech_io(io_state())
+    heartbeat = io_state(poll_rate_hz=100.1)
+    gui.update_fastech_io(heartbeat)
+    assert gui.fastech_previous_state is heartbeat
+    assert all(button.configure.call_count == 1 for button in buttons)
+    assert all(label.configure.call_count == 1 for label in gui.fastech_io_labels.values())
+    assert gui.fastech_io_status.configure.call_count == 1
+
+    digital_in = [False] * 8
+    digital_in[5] = True
+    gui.update_fastech_io(io_state(digital_in=digital_in, raw_input=1 << 5))
+    label = gui.fastech_io_labels["DI", 5]
+    assert label.configure.call_count == 2
+    assert label.configure.call_args.kwargs["text"] == "DI5 ON"
+    assert all(other.configure.call_count == 1 for other in gui.fastech_io_labels.values() if other is not label)
+    assert all(button.configure.call_count == 1 for button in buttons)
+    assert "raw DI=0x00000020" in gui.fastech_io_status.configure.call_args.kwargs["text"]
+
+
+def test_gui_disconnect_clears_readback_and_reconnect_restores_it_once():
+    gui = fastech_gui()
+    gui.update_fastech_io(io_state())
+    gui.fastech_pending_outputs.add(0)
+    gui.touch_input_states["right"] = True
+    gui.update_fastech_io(io_state(connected=False, detail="cable"))
+    gui.update_fastech_io(io_state(connected=False, detail="cable"))
+    assert gui.fastech_previous_state is None
+    assert gui.touch_input_states["right"] is None
+    assert not gui.fastech_pending_outputs
+    assert gui.fastech_disconnect_button.configure.call_count == 2
+    assert gui.fastech_io_status.configure.call_count == 2
+    assert gui.fastech_io_labels["DO", 0].configure.call_args.kwargs["text"] == "DO0 –"
+
+    gui.update_fastech_io(io_state())
+    assert gui.fastech_disconnect_button.configure.call_args.kwargs["state"] == "normal"
+    assert gui.fastech_io_labels["DO", 0].configure.call_args.kwargs["text"] == "DO0 OFF"

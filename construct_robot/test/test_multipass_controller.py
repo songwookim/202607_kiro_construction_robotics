@@ -305,13 +305,18 @@ def test_selected_pass_teaching_save_load_and_apply(tmp_path):
     assert host.linear_tcp_endpoints[0].position.z == pytest.approx(0.010)
 
 
-def test_load_single_3g_p2_without_other_passes_keeps_full_pose_ik(tmp_path, monkeypatch):
+@pytest.mark.parametrize("plate_fit", [None, "plate_touch_offsets_seam_m", "plate_touch_transform_world"])
+def test_load_single_3g_p2_without_other_passes_keeps_full_pose_ik(tmp_path, monkeypatch, plate_fit):
+    from construct_robot.application import scan_four_pass
+
     write_pass_folder(tmp_path)
     for k in (1, 3, 4):
         (tmp_path / f"pass_{k}.yaml").unlink()
     path = tmp_path / "pass_2.yaml"
     doc = yaml.safe_load(path.read_text())
     doc.update(requires_ik=True, generated_from={"weld_position": "3G"})
+    if plate_fit is not None:
+        doc["generated_from"][plate_fit] = {}
     doc["poses"]["weld_wait"] = entry(pose(0.2, 0.1, 0.2))
     path.write_text(yaml.safe_dump(doc))
     host, controller = make_host(tmp_path, welding_position="3G", selected_pass_number=Var(1))
@@ -322,7 +327,10 @@ def test_load_single_3g_p2_without_other_passes_keeps_full_pose_ik(tmp_path, mon
     host.teaching_pose_changed = Mock()
     ik = Mock()
     monkeypatch.setattr(controller_module, "start_tcp_ik_batch", ik)
+    sync = Mock(return_value=[])
+    monkeypatch.setattr(scan_four_pass, "sync_target_adjustment", sync)
     assert controller.load_scan_pass_3g(tmp_path, 2)
+    assert sync.call_count == (1 if plate_fit is None else 0)
     assert set(host.four_pass_references) == {2}
     assert host.selected_pass_number.get() == 2
     assert xyz(host.linear_tcp_endpoints[0]) == xyz(pass_poses(2)["start"])

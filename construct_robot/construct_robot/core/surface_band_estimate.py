@@ -9,9 +9,13 @@ from .groove_estimate import (DEFAULT_SPEC, GrooveEstimateError, _unit, _mode,
                              scan_axis, _robust_line_2d, _plate_ends, _check_line_reach)
 
 
+STRIP_MM = 5.0
+BIN_MM = 0.5
+
+
 def _median_grid(a, x, h, a0, x0, na, nx):
-    ia = np.floor((a - a0) / 5.0).astype(int)
-    ix = np.floor((x - x0) / 0.5).astype(int)
+    ia = np.floor((a - a0) / STRIP_MM).astype(int)
+    ix = np.floor((x - x0) / BIN_MM).astype(int)
     valid = (ia >= 0) & (ia < na) & (ix >= 0) & (ix < nx) & np.isfinite(h)
     ids, values = ia[valid] * nx + ix[valid], h[valid]
     order = np.lexsort((values, ids))
@@ -24,7 +28,84 @@ def _median_grid(a, x, h, a0, x0, na, nx):
     return grid.reshape(na, nx)
 
 
-def estimate_surface_band(points, frame_index, origins, *, reference, spec=None, up=None):
+def _band_rows(evidence, threshold, a0, x0, opening, *, stacked=False):
+    """Find the extent of one bead between observed plate flanks in each strip."""
+    max_gap = opening / 2 if stacked else 2.5
+    min_width = 0.6 * opening if stacked else 3.0
+    max_width = (1.5 if stacked else 2.0) * opening
+    rows = []
+    ambiguous = 0
+    for j, row in enumerate(evidence):
+        idx = np.flatnonzero(row > threshold)
+        groups = np.split(idx, np.flatnonzero(np.diff(idx) * BIN_MM > max_gap) + 1)
+        candidates = []
+        for group in groups:
+            if len(group) < 4:
+                continue
+            left, right = int(group[0]), int(group[-1])
+            width = (right - left + 1) * BIN_MM
+            if not min_width <= width <= max_width or left < 12 or right + 12 >= len(row):
+                continue
+            # A near-flush band can have a flat middle. Require support at both
+            # shoulders so an isolated far cell cannot turn one toe into a band.
+            if stacked and max(group[1] - left, right - group[-2]) * BIN_MM > 2.5:
+                continue
+            flanks = (row[left-12:left-2], row[right+3:right+13])
+            if any(np.count_nonzero(flank < threshold) < 8 for flank in flanks):
+                continue
+            candidates.append((x0 + (left + right + 1) * BIN_MM / 2, width))
+        if len(candidates) == 1:
+            rows.append([a0 + (j + .5) * STRIP_MM, *candidates[0]])
+        elif len(candidates) > 1:
+            ambiguous += 1
+    return np.asarray(rows).reshape(-1, 3), ambiguous
+
+
+def _band_line(rows, ambiguous, na):
+    if len(rows) < max(12, .6 * na) or ambiguous > .2 * na:
+        raise GrooveEstimateError(f"surface band: continuous unique band in {len(rows)}/{na} strips; {ambiguous} ambiguous")
+    line, rms, good = _robust_line_2d(rows[:, 0], rows[:, 1], floor_mm=.3)
+    coverage = float(good.sum() / na)
+    if coverage < .6 or rms > .8 or np.ptp(rows[good, 0]) < .7 * na * STRIP_MM:
+        raise GrooveEstimateError(f"surface band: inconsistent centre line (RMS {rms:.2f} mm, coverage {coverage:.0%})")
+    return line, rms, good, coverage
+
+
+def _stack_profiles(evidence, a0, rough_rows, *, repeated=False):
+    """Combine nearby strips in the approximate seam direction to expose shallow toes."""
+    na, nx = evidence.shape
+    stations = a0 + (np.arange(na) + .5) * STRIP_MM
+    # A strong but asymmetric signal can give a useful direction even when its
+    # centre line fails the fit check. With sparse evidence use the scan axis.
+    slope = 0.0
+    if len(rough_rows) >= 12 and np.ptp(rough_rows[:, 0]) >= .7 * na * STRIP_MM:
+        slope = _robust_line_2d(rough_rows[:, 0], rough_rows[:, 1], floor_mm=.3)[0][1]
+    shifts = (stations - stations.mean()) * slope
+    # The weak-edge search uses near-surface samples. Deep returns and spikes
+    # cannot supply evidence for the edge of a nearly filled groove.
+    near = np.where(evidence <= 3.0, evidence, np.nan)
+    # Shift by whole cells to keep missing readings local to their original
+    # bins. Interpolation would spread a reflection gap into nearby cells.
+    columns = np.arange(nx) + np.rint(shifts[:, None] / BIN_MM).astype(int)
+    shifted = np.take_along_axis(near, columns.clip(0, nx - 1), axis=1)
+    shifted[(columns < 0) | (columns >= nx)] = np.nan
+    stacked = np.full_like(shifted, np.nan)
+    reach = 5 if repeated else 4
+    for j in range(na):
+        neighbours = shifted[max(0, j-reach):j+reach+1]
+        seen = np.count_nonzero(np.isfinite(neighbours), axis=0) >= 3
+        values = neighbours[:, seen]
+        if repeated:
+            # An oblique view can show a shoulder intermittently. Keep a level
+            # corroborated by at least three strips even when the median is flat.
+            finite = np.where(np.isfinite(values), values, -np.inf)
+            stacked[j, seen] = np.partition(finite, -3, axis=0)[-3]
+        else:
+            stacked[j, seen] = np.nanmedian(values, axis=0)
+    return stacked, slope, float(stations.mean())
+
+
+def estimate_surface_band(points, frame_index, origins, *, reference, spec=None, up=None, cap_pass=3):
     spec = {**DEFAULT_SPEC, **(spec or {})}
     P, fi = np.asarray(points, float), np.asarray(frame_index, int)
     if len(P) < 1000 or not np.isfinite(P).all():
@@ -59,54 +140,52 @@ def estimate_surface_band(points, frame_index, origins, *, reference, spec=None,
     alo, ahi = np.percentile(X[on, 0], [1, 99])
     xlo, xhi = np.percentile(X[on, 1], [.5, 99.5])
     a0, x0 = float(alo + 15), float(np.floor(xlo * 2) / 2)
-    na, nx = int((ahi - alo - 30) // 5), int((xhi - x0) // .5)
+    na, nx = int((ahi - alo - 30) // STRIP_MM), int((xhi - x0) // BIN_MM)
     if na < 12 or nx < 60:
         raise GrooveEstimateError("surface band: too little plate area")
     grid = _median_grid(X[:, 0], X[:, 1], residual, a0, x0, na, nx)
     opening = float(spec['root_gap_mm']) + float(spec['thickness_mm']) * np.tan(np.radians(spec['bevel_angle_deg']))
     # Remove smooth plate bow over a window wider than twice the design opening.
     # This is for detection only; cap height is fitted to the flanking material.
-    radius = int(np.ceil(opening / .5)) + 4
+    radius = int(np.ceil(opening / BIN_MM)) + 4
     windows = np.lib.stride_tricks.sliding_window_view(grid, 2*radius+1, axis=1)
     background = np.full_like(grid, np.nan)
     background[:, radius:-radius] = np.nanmedian(windows, axis=2)
     detail = grid - background
     finite = detail[np.isfinite(detail)]
-    threshold = max(.35, 3 * 1.4826 * float(np.median(abs(finite - np.median(finite)))))
-    rows = []
-    ambiguous = 0
-    for j, row in enumerate(detail):
-        idx = np.flatnonzero(np.isfinite(row) & (abs(row) > threshold))
-        groups = np.split(idx, np.flatnonzero(np.diff(idx) > 5) + 1)
-        candidates = []
-        for group in groups:
-            if len(group) < 4:
-                continue
-            l, rgt = int(group[0]), int(group[-1])
-            width = (rgt - l + 1) * .5
-            if not 3 <= width <= 2 * opening or l < 12 or rgt + 12 >= nx:
-                continue
-            # A band must have flat observed plate on BOTH sides, not air/FOV.
-            left, right = row[l-12:l-2], row[rgt+3:rgt+13]
-            if any(np.count_nonzero(np.isfinite(v) & (abs(v) < threshold)) < 8 for v in (left, right)):
-                continue
-            candidates.append((x0 + (l + rgt + 1) * .25, width))
-        if len(candidates) == 1:
-            rows.append([a0 + (j + .5) * 5, *candidates[0]])
-        elif len(candidates) > 1:
-            ambiguous += 1
-    if len(rows) < max(12, .6 * na) or ambiguous > .2 * na:
-        raise GrooveEstimateError(f"surface band: continuous unique band in {len(rows)}/{na} strips; {ambiguous} ambiguous")
-    rows = np.asarray(rows)
-    line, line_rms, good = _robust_line_2d(rows[:, 0], rows[:, 1], floor_mm=.3)
-    coverage = float(good.sum() / na)
-    if coverage < .6 or line_rms > .8 or np.ptp(rows[good, 0]) < .7 * na * 5:
-        raise GrooveEstimateError(f"surface band: inconsistent centre line (RMS {line_rms:.2f} mm, coverage {coverage:.0%})")
+    if not len(finite):
+        raise GrooveEstimateError("surface band: no visible surface inside the scan")
+    noise_limit = 3 * 1.4826 * float(np.median(abs(finite - np.median(finite))))
+    threshold = max(.35, noise_limit)
+    evidence = abs(detail)
+    rows, ambiguous = _band_rows(evidence, threshold, a0, x0, opening)
+    detection = "individual_strips"
+    try:
+        line, line_rms, good, coverage = _band_line(rows, ambiguous, na)
+        if np.median(rows[good, 2]) < .6 * opening:
+            raise GrooveEstimateError("surface band: the strong trace is too narrow to locate both shoulders")
+    except GrooveEstimateError as strip_error:
+        threshold = max(.15, noise_limit)
+        rough_rows = rows
+        failures = [str(strip_error)]
+        for repeated in (False, True):
+            stacked, slope, station = _stack_profiles(evidence, a0, rough_rows, repeated=repeated)
+            rows, ambiguous = _band_rows(stacked, threshold, a0, x0, opening, stacked=True)
+            rows[:, 1] += (rows[:, 0] - station) * slope
+            detection = "repeated_profiles" if repeated else "stacked_profiles"
+            try:
+                line, line_rms, good, coverage = _band_line(rows, ambiguous, na)
+            except GrooveEstimateError as stack_error:
+                failures.append(f"{detection}: {stack_error}")
+            else:
+                break
+        else:
+            raise GrooveEstimateError("; ".join(failures)) from None
     # Refit the plate around, but outside, the detected band. The far plate bow
     # and the bead itself must not tilt the local cap placement plane.
     lateral = Q[:, 1] - (line[0] + line[1] * Q[:, 0])
     flank = ((abs(lateral) > opening/2 + 3) & (abs(lateral) < opening/2 + 25)
-             & (Q[:, 0] > a0) & (Q[:, 0] < a0 + na*5))
+             & (Q[:, 0] > a0) & (Q[:, 0] < a0 + na * STRIP_MM))
     keep = flank & (abs(Q[:, 2] - A @ c) < 2.)
     for _ in range(5):
         if keep.sum() < 500:
@@ -137,7 +216,7 @@ def estimate_surface_band(points, frame_index, origins, *, reference, spec=None,
     _check_line_reach(P, c1, ul, n, side, s, e, gap, bevel)
     cS, cE = c1 + ul * s * .001, c1 + ul * e * .001
     deviations = rows[good, 1] - (line[0] + line[1]*rows[good, 0])
-    return dict(method="surface band (cap only; hidden section from design)", allowed_passes=[3],
+    return dict(method="surface band (cap only; hidden section from design)", allowed_passes=[cap_pass],
                 u=ul, w=wl, n=n, bevel_side="right" if side > 0 else "left", bevel_side_source="reference",
                 reference=reference, S=cS, E=cE, corner1_S=cS, corner1_E=cE,
                 corner2_S=cS-side*gap*.001*wl, corner2_E=cE-side*gap*.001*wl,
@@ -150,7 +229,7 @@ def estimate_surface_band(points, frame_index, origins, *, reference, spec=None,
                 root_gap_sections=0, root_gap_from_face=0, bevel_world=side*wl,
                 section_source="design prior; original groove hidden by bead",
                 unmeasured_dimensions=["root_gap_mm", "groove_depth_mm", "bevel_angle_deg"],
-                surface_band=dict(coverage=coverage, centre_rms_mm=line_rms, threshold_mm=threshold,
+                surface_band=dict(detection=detection, coverage=coverage, centre_rms_mm=line_rms, threshold_mm=threshold,
                                   median_width_mm=float(np.median(rows[good, 2])), strip_count=na,
                                   ambiguous_strips=ambiguous, observed_centres_mm=rows.tolist(),
                                   inlier_mask=good.tolist(),

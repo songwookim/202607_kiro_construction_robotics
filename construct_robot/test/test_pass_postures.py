@@ -228,3 +228,74 @@ def test_the_gui_reads_the_measured_arm_joints_for_the_branch(monkeypatch):
     poses = {"states": {"weld_wait": {"group": "right_manipulator"}}}
     assert WeldActionGui._measured_arm_q(SimpleNamespace(node=node), poses) == {"j4": -6.0}
     assert WeldActionGui._measured_arm_q(SimpleNamespace(node=None), poses) is None
+
+
+def _hbeam_posture(folder, name, stamp, start, end, q=(0.0, 0.0, 0.0, 1.0)):
+    """An H-beam posture: waits 10 mm above (+z) their end, wait/finish 30 mm, distinct joints per state."""
+    folder.mkdir(parents=True, exist_ok=True)
+    places = {"weld_wait": (start, 30.), "weld_start_wait": (start, 10.), "weld_start": (start, 0.),
+              "weld_goal_wait": (end, 10.), "weld_end": (end, 0.), "weld_finish": (end, 30.)}
+    states = {s: {"planning_group": "right_manipulator",
+                  "joint_state": {"names": [f"j{i}" for i in range(6)], "positions_rad": [0.1] * 6},
+                  "tcp_pose_world": {"position_m": dict(zip("xyz", (p[0], p[1], p[2] + up * 1e-3))),
+                                     "orientation_xyzw": dict(zip("xyzw", q))}}
+              for s, (p, up) in places.items()}
+    path = folder / f"{name}_{stamp}.yaml"
+    path.write_text(yaml.safe_dump({"format_version": 1, "states": states}))
+    return path
+
+
+def _xyz(doc, state):
+    return [doc["states"][state]["tcp_pose_world"]["position_m"][a] for a in "xyz"]
+
+
+def test_a_retaught_hbeam_end_carries_its_waits_and_the_p2(tmp_path, monkeypatch):
+    """Operator 2026-11-27: re-teaching H-beam P1 I / J moves that end's waits with it and the P2 by the same amount."""
+    import datetime as dt
+    monkeypatch.setattr(pp, "task_config_directory", lambda position: tmp_path / position)
+    folder = tmp_path / "3G" / "pass_postures"
+    _hbeam_posture(folder, "hbeam_p1", "20261127-085237", (0., 0., 0.), (0., 0., .3))
+    _hbeam_posture(folder, "hbeam_p2", "20261127-085929", (.0015, .0074, 0.), (.0013, .0062, .3))
+    names = tuple(f"j{i}" for i in range(6))
+    turn = (0.0, 0.0, math.sin(math.radians(5.0)), math.cos(math.radians(5.0)))       # torch turned 10 deg about z
+    when = dt.datetime(2026, 11, 27, 9, 24, 29)
+    first = pp.record_posture_state("3G", "hbeam_p1", "weld_start", "right_manipulator", names, [.2] * 6,
+                                    pose(turn, (.004, 0., -.001)), now=when)
+    p1 = yaml.safe_load(first.read_text())
+    assert _xyz(p1, "weld_start_wait") == pytest.approx([.004, 0., .009])       # the 10 mm offset follows
+    assert _xyz(p1, "weld_wait") == pytest.approx([.004, 0., .029])
+    assert p1["states"]["weld_start_wait"]["tcp_pose_world"]["orientation_xyzw"]["z"] == pytest.approx(turn[2])
+    assert _xyz(p1, "weld_goal_wait") == pytest.approx([0., 0., .31])           # the other end untouched
+    p2_path = folder / "hbeam_p2_20261127-092429.yaml"
+    assert pp.posture_file("3G", "hbeam_p2") == p2_path
+    p2 = yaml.safe_load(p2_path.read_text())
+    assert _xyz(p2, "weld_start") == pytest.approx([.0055, .0074, -.001])       # P2 - P1 kept
+    assert _xyz(p2, "weld_start_wait") == pytest.approx([.0055, .0074, .009])
+    assert p2["states"]["weld_start"]["tcp_pose_world"]["orientation_xyzw"]["w"] == pytest.approx(1.0)   # P2 torch kept
+    assert _xyz(p2, "weld_end") == pytest.approx([.0013, .0062, .3])
+    # J in the same session: the same P1 and P2 files are updated
+    second = pp.record_posture_state("3G", "hbeam_p1", "weld_end", "right_manipulator", names, [.2] * 6,
+                                     pose((0., 0., 0., 1.), (.003, -.002, .301)), session_file=first, now=when)
+    assert second == first and len(list(folder.glob("hbeam_p2_*.yaml"))) == 2
+    p1, p2 = yaml.safe_load(first.read_text()), yaml.safe_load(p2_path.read_text())
+    assert _xyz(p1, "weld_goal_wait") == pytest.approx([.003, -.002, .311])
+    assert _xyz(p2, "weld_end") == pytest.approx([.0043, .0042, .301]) and _xyz(p2, "weld_finish") == pytest.approx([.0043, .0042, .331])
+    assert _xyz(p2, "weld_start") == pytest.approx([.0055, .0074, -.001])
+    # a taught wait moves nothing else; specimen postures keep their old behaviour
+    pp.record_posture_state("3G", "hbeam_p1", "weld_start_wait", "right_manipulator", names, [.2] * 6,
+                            pose(turn, (.004, 0., .02)), session_file=first, now=when)
+    assert _xyz(yaml.safe_load(first.read_text()), "weld_wait") == pytest.approx([.004, 0., .029])
+
+
+def test_hbeam_1g_reteach_does_not_carry_its_waits(tmp_path, monkeypatch):
+    """Operator 2026-11-27: the carry rule is for the H-beam 3G passes only."""
+    import datetime as dt
+    monkeypatch.setattr(pp, "task_config_directory", lambda position: tmp_path / position)
+    folder = tmp_path / "1G" / "pass_postures"
+    _hbeam_posture(folder, "hbeam_p1", "20261127-090229", (0., 0., 0.), (0., .2, 0.))
+    _hbeam_posture(folder, "hbeam_p2", "20261127-090229", (.001, 0., .004), (.001, .2, .004))
+    path = pp.record_posture_state("1G", "hbeam_p1", "weld_start", "right_manipulator", tuple(f"j{i}" for i in range(6)),
+                                   [.2] * 6, pose((0., 0., 0., 1.), (.004, 0., .002)),
+                                   now=dt.datetime(2026, 11, 27, 9, 10, 27))
+    assert _xyz(yaml.safe_load(path.read_text()), "weld_start_wait") == pytest.approx([0., 0., .01])
+    assert len(list(folder.glob("hbeam_p2_*.yaml"))) == 1

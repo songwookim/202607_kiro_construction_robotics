@@ -32,6 +32,8 @@ def eligible(host, step, message, used, arc_attempted):
         and step.get("type") in ("named_pose", "motion")
         and step.get("planning_group") == "right_manipulator"
         and not step.get("start_touch_probe")
+        and not step.get("plate_groove_entry")
+        and not step.get("hbeam_scan_entry")
         and "stopped by Fastech DI0" in str(message)
         and not host.sequence_stop_requested
     )

@@ -92,16 +92,19 @@
      from . import kiro_r5_io as K
      from .kiro_case import CaseError, _r5_env, capture_wire_problem, materialize_goal
      from scan_l0 import kiro_joint_spec as JS
-@@ -656,11 +716,34 @@
+@@ -656,11 +716,35 @@
      from .precision_sensing_server import kiro_platform
      plat0 = kiro_platform(_params(a.platform_config))
      p0 = _params(a.platform_config)
 +    shared_scene = os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1"
      scene_srv = (str(((p0.get("moveit_jtc") or {}).get("get_scene_service")) or "/get_planning_scene")
 -                 if (p0.get("kiro") or {}).get("cable_collision") else "")
+-    urdf, T_bg, acm, acm_err = robot_description(plat0["robot_description_topic"], a.wait_s, base_frame=plat0["base_frame"],
+-                                                 gravity_frame=plat0["gravity_frame"], scene_service=scene_srv)
 +                 if shared_scene or (p0.get("kiro") or {}).get("cable_collision") else "")
-     urdf, T_bg, acm, acm_err = robot_description(plat0["robot_description_topic"], a.wait_s, base_frame=plat0["base_frame"],
-                                                  gravity_frame=plat0["gravity_frame"], scene_service=scene_srv)
++    describe = getattr(a, "scan_description", None) or robot_description
++    urdf, T_bg, acm, acm_err = describe(plat0["robot_description_topic"], a.wait_s, base_frame=plat0["base_frame"],
++                                      gravity_frame=plat0["gravity_frame"], scene_service=scene_srv)
      ctx, plat = lab_context(a, urdf, T_bg, acm, acm_err)
 +    if shared_scene:
 +        from dataclasses import replace
@@ -128,7 +131,7 @@
      rescan = None
      if getattr(a, "completed_pass", None) is not None:
          try:
-@@ -678,7 +761,13 @@
+@@ -678,7 +762,13 @@
      os.environ["R5_CELL_REFERENCE_POSTURE"] = ctx.cell_reference_posture
      t0 = time.monotonic()
      try:
@@ -143,7 +146,7 @@
                                  declared_length_mm=getattr(a, "length_mm", None))
      except (K.InvalidGoal, CaseError) as e:
          _say(f"REFUSED: case: {type(e).__name__}: {e}")
-@@ -687,6 +776,19 @@
+@@ -687,6 +777,19 @@
      res = dict(schema=RESULT_SCHEMA, joint=a.joint, run_dir=str(run), global_input=dict(path=gi["path"], sha256=gi["sha256"]),
                 platform_config=dict(path=str(ctx.platform_config), sha256=_sha(ctx.platform_config)), warnings=case.get("warnings"),
                 case_s=time.monotonic() - t0, dry_run=bool(a.dry_run), confirm=a.confirm)
@@ -163,7 +166,7 @@
      _say(f"case {case['tag']}: {run} ({res['case_s']:.1f} s)")
      try:                                           # the joint's length the scan keeps (the design model's, or the one declared here)
          spec_doc = json.loads((run / "case" / "joint_spec.json").read_text(encoding="utf-8"))
-@@ -702,8 +804,11 @@
+@@ -702,8 +805,11 @@
      for w in case.get("warnings") or []:
          _say("  " + str(w))
      cap = case["capture"]
@@ -176,7 +179,7 @@
              "--expected-mode", a.expected_mode, "--confirm", a.confirm,
              "--measure-speed", repr(float(cap["measure_speed_mm_s"] if a.measure_speed_mm_s is None else a.measure_speed_mm_s)),
              "--pitch-deg", repr(float(cap["pitch_deg"])), "--result-json", str(cap_res)]
-@@ -723,6 +828,11 @@
+@@ -723,6 +829,11 @@
              view_args = ["--configuration", str(pv["arm_configuration"]), "--set", f"job.tool_yaw_along_SE={int(pv['tool_yaw_along_SE']):d}"]
              view_line = (f"view: arm configuration {pv['arm_configuration']}, tool yaw {int(pv['tool_yaw_along_SE']):+d} along S->E (the "
                           f"previous scan's: standoff {pv['standoff_mm']:.1f} mm - start the rescan from the posture that scan started from)")
@@ -188,7 +191,7 @@
          else:
              view_args, view_line = capture_view(a, a.joint)
      except (OSError, ValueError, KeyError, TypeError) as e:
-@@ -730,6 +840,8 @@
+@@ -730,6 +841,8 @@
          return 2
      argv += view_args
      _say(view_line)
@@ -197,7 +200,7 @@
      if a.dry_run:
          argv.append("--dry-run")
      _say("capture: " + " ".join(argv[2:]))
-@@ -765,10 +877,22 @@
+@@ -765,10 +878,22 @@
      sm = Path(a.sensor_model).expanduser().resolve()
      req["scan_sensor"] = json.loads(sm.read_text(encoding="utf-8"))
      res["sensor_model"] = dict(path=str(sm), sha256=_sha(sm))
@@ -221,7 +224,7 @@
                            env=env, cwd=str(ctx.r5_root), limit_s=float(a.computation_limit_s))
      res.update(estimator_rc=rc_e, estimator_wall_s=wall_e)
      for ln in (out / "estimator.log").read_text(errors="replace").splitlines():
-@@ -837,6 +961,15 @@
+@@ -837,6 +962,15 @@
          if not rq.is_file():
              raise ValueError(f"{rq}: the run wrote no estimate request")
          pc = a.platform_config or res["platform_config"]["path"]
@@ -237,7 +240,7 @@
  
          def share(pkg):
              try:
-@@ -849,14 +982,14 @@
+@@ -849,14 +983,14 @@
          _say(f"REFUSED: {type(e).__name__}: {e}")
          return 2
      _say(f"run {run.name} (joint {res.get('joint')}): the end estimate again on its capture {(res.get('capture') or {}).get('out_dir')}")
@@ -255,7 +258,7 @@
                            env=env, cwd=str(Path(a.r5_root).resolve()), limit_s=float(a.computation_limit_s))
      for ln in (out / "estimator.log").read_text(errors="replace").splitlines():
          if ln.startswith("[ends]"):
-@@ -866,12 +999,45 @@
+@@ -866,12 +1000,45 @@
                                                                   end_estimate=(res.get("end_estimate") or {}).get("sha256"))))
      res.update(estimator_rc=rc_e, estimator_wall_s=wall_e)
      res.pop("end_estimate", None)
@@ -303,7 +306,7 @@
  
  
  def keep_previous_teach(d) -> Optional[Path]:
-@@ -913,11 +1079,10 @@
+@@ -913,11 +1080,10 @@
      """Two touches of the wire tip (Jog tab records) against the same two points of the joint's scan -> the correction the arrival
      applies (hongik_scan_ros.lab_hbeam_touch). Files only."""
      from . import lab_hbeam_touch as LT
@@ -316,7 +319,7 @@
              f = LT.newest_correction(a.against)
              corr = json.loads(Path(f).read_text(encoding="utf-8"))
              if str(corr.get("joint")) != a.joint:
-@@ -943,14 +1108,20 @@
+@@ -943,14 +1109,20 @@
          _say(f"wrote {out}")
          return 0
      try:
@@ -339,7 +342,7 @@
      except (OSError, ValueError, KeyError, TypeError) as e:
          _say(f"REFUSED: {type(e).__name__}: {e}")
          return 2
-@@ -959,7 +1130,8 @@
+@@ -959,7 +1131,8 @@
          return 2
      # when the scan was taken against when the wire touched: the pair holds while neither the joint nor the arm moved in between
      import datetime as _dt
@@ -349,7 +352,7 @@
      ages = []
      for q in doc["points"]:
          try:
-@@ -967,17 +1139,23 @@
+@@ -967,17 +1140,23 @@
          except ValueError:
              ages.append(None)
      doc["touch_after_the_scan_h"] = ages
@@ -377,7 +380,7 @@
          if "wire_seat_from_the_vertex_mm" in q:
              w = q["wire_seat_from_the_vertex_mm"]
              _say(f"    the scan's point is where the wire end rests there (the whole end of the {2 * w['wire_radius_mm']:g} mm wire on "
-@@ -1055,7 +1233,10 @@
+@@ -1055,7 +1234,10 @@
      r.add_argument("--client-python", default="")
      r.add_argument("--confirm", default="each", help="the capture client's confirm mode (lab: supervised)")
      r.add_argument("--measure-speed-mm-s", type=float, default=None, help="the scan legs' speed setting (default: the case's)")
@@ -388,7 +391,7 @@
      r.add_argument("--completed-pass", type=int, default=None,
                     help="a RESCAN after this pass was welded (1 = the first): the same sweep, then the joint's newest finished "
                          "estimate before this pass is moved with the faces welding leaves as they were (nothing of the filled "
-@@ -1079,6 +1260,7 @@
+@@ -1079,6 +1261,7 @@
      r.add_argument("--computation-limit-s", type=float, default=180.0)
      r.add_argument("--computation-limit-source", default="user decision D6 2026-11-04: the computation limit is 3 minutes")
      r.add_argument("--wait-s", type=float, default=30.0)
@@ -396,3 +399,12 @@
      r.add_argument("--dry-run", action="store_true", help="the case and the capture plan only (nothing is sent)")
      e = sub.add_parser("estimate", help="the end estimate again on a run's capture (files only): this tree's estimator on the run's request")
      e.add_argument("--result", required=True, help="the run's LAB_HBEAM_RESULT.json, or a folder: the newest run with a finished capture")
+@@ -1102,6 +1285,7 @@
+-def main(argv=None) -> int:
++def main(argv=None, *, scan_description=None) -> int:
+     from .lab_hbeam_arrive import cmd_arrive, cmd_leave
+     a = build_parser().parse_args(argv)
++    a.scan_description = scan_description
+     if str(getattr(a, "calib_file", "x") or "").strip() in ("", "mounted"):     # the sensor mounting record of the tool on the arm
+         from scan_l0.config import DEFAULT_CALIB
+         a.calib_file = str(DEFAULT_CALIB)

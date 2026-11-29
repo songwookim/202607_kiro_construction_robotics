@@ -28,6 +28,7 @@ import numpy as np
 import yaml
 
 from construct_robot.application import tcp_calibration
+from construct_robot.io.scan_cloud import recorded_world_points
 from construct_robot.core.tcp_calibration import (
     PIVOT_LIFT_M, handeye_shift_for_tip, pivot_calibration, pivot_rotation_plan, tip_vector,
 )
@@ -86,10 +87,10 @@ def _rebased_scan(scan_dir, calib_path=None):
     the 1G hand-eye; a 3G scan: kiro_calib_path_3g())."""
     from construct_robot.core.scan_calib import calib_matrix, laser_rotation, rebase_optical, rebase_points, same_calib
     from construct_robot.io.scan_calib import default_calib_path, load_calib_pose, recorded_calib
-    data = np.load(Path(scan_dir) / "scan.npz")
-    points = np.asarray(data["points_world_m"], float)
-    index = np.asarray(data["points_frame_index"], int)
-    T = np.asarray(data["T_world_optical"], float)
+    with np.load(Path(scan_dir) / "scan.npz") as data:
+        index = np.asarray(data["points_frame_index"], int)
+        T = np.asarray(data["T_world_optical"], float)
+        points = np.asarray(recorded_world_points(data, index=index, poses=T), float)
     used = load_calib_pose(calib_path or default_calib_path())
     rec = recorded_calib(scan_dir)
     if rec is not None and not same_calib(rec, used):

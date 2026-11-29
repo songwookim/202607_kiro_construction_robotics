@@ -44,6 +44,14 @@ def rebase_optical(T_world_optical, T_laser_optical_recorded, T_laser_optical_ne
     return np.asarray(T_world_optical, float) @ np.linalg.inv(T_laser_optical_recorded) @ T_laser_optical_new
 
 
+def world_points(x_mm, z_mm, valid, T_world_opt):
+    """Valid laser-plane samples (optical y = 0) in World metres at the recorded pose."""
+    x = np.asarray(x_mm, dtype=np.float64)[valid] * 1e-3
+    z = np.asarray(z_mm, dtype=np.float64)[valid] * 1e-3
+    local = np.stack((x, np.zeros_like(x), z, np.ones_like(x)))
+    return (T_world_opt @ local)[:3].T
+
+
 def rebase_points(points, frame_index, T_world_optical_old, T_world_optical_new):
     """World points of a recording (points_world_m, points_frame_index) under the new optical poses."""
     D = np.asarray(T_world_optical_new, float) @ np.linalg.inv(np.asarray(T_world_optical_old, float))

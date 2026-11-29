@@ -9,17 +9,17 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 4.970303301170865
-  - 1.6381603079921092
-  - 1.4731497572220007
-  - 1.3603523541661422
-  - -1.731714566054556
-  - -0.01767995034837161
+  - 4.970774545741469
+  - 1.6382158935950897
+  - 1.4631443416952563
+  - 1.3592553325903356
+  - -1.7296385940089924
+  - -0.027536606400387076
 tcp_pose_world:
   position_m:
-    x: -0.4664095546975922
-    y: -1.8539167566534414
-    z: 0.7225296576866795
+    x: -0.463744774662814
+    y: -1.86235059247807
+    z: 0.7227950591147214
   orientation_xyzw:
     x: -0.1624155806289276
     y: -0.6312883524096995
@@ -28,9 +28,9 @@ tcp_pose_world:
 capture_provenance:
   capture_source: measured_joint_fk
   tcp_source: moveit_fk
-  joint_state_timestamp: 1795502175.2235684
-  joint_state_age_ms: 2.6071880129165947
-  tf_age_ms: 8.231163024902344
+  joint_state_timestamp: 1795739069.3853352
+  joint_state_age_ms: 0.44035400060238317
+  tf_age_ms: 11.588096618652344
   tf_fresh: true
-  tf_fk_position_error_mm: 6.661338147750939e-13
+  tf_fk_position_error_mm: 2.1210781103223386e-12
   tf_fk_orientation_error_deg: 0.0

@@ -6,10 +6,13 @@ import math
 import os
 from pathlib import Path
 import threading
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from rclpy.qos import DurabilityPolicy, QoSProfile
 from std_srvs.srv import SetBool
+from visualization_msgs.msg import MarkerArray
 import yaml
 
 from construct_robot.application.hbeam_p2_rescan import load_p2, touch_baseline
@@ -18,6 +21,8 @@ from construct_robot.application.hbeam_sensing import (
     confirm_channel, latest_touch_correction, pending_arrival, read_report, scan_view_args,
 )
 from construct_robot.core.hbeam_placement import LANDMARKS
+from construct_robot.nodes.hbeam_scan_result_viz import weld_contact_markers
+from construct_robot.nodes.scan_estimate_markers import MARKER_TOPIC
 
 
 JOINTS = {"상부 플랜지 (1G)": "top_flange", "웨브 (3G)": "web"}
@@ -76,6 +81,7 @@ class HBeamSensingPanel:
         self.full_scan_confirmation = False
         self.stopping = False
         self.confirm_service = None
+        self._connection_state = None
         self.captures = {}
         self.placed = False
         self.arrival = None
@@ -86,11 +92,22 @@ class HBeamSensingPanel:
         self.p1_baseline = False
         self.p1_rescan = False
         self.p2_report = None
+        self._weld_marker_publisher = None
+        self.posture_busy = False
+        self._posture_motion_owner = None
+        self._command_finished = None
         self._build(parent)
         self.reload_results()
 
     def _build(self, parent):
-        selectors = ttk.Frame(parent)
+        pages = ttk.Notebook(parent)
+        pages.pack(fill=tk.X, pady=(0, 5))
+        self.development_parent = ttk.Frame(pages)
+        setup = ttk.Frame(pages)
+        pages.add(self.development_parent, text="14번 시퀀스 기반 개발")
+        pages.add(setup, text="설치·기존 센싱")
+
+        selectors = ttk.Frame(setup)
         selectors.pack(fill=tk.X, pady=(0, 6))
         joint_box = ttk.Combobox(selectors, textvariable=self.joint, values=tuple(JOINTS), state="readonly", width=18)
         joint_box.pack(side=tk.LEFT)
@@ -102,14 +119,19 @@ class HBeamSensingPanel:
         reload_button.pack(side=tk.LEFT, padx=4)
         self.selectors = (joint_box, folder_button, reload_button)
 
-        self._build_landmarks(parent)
-        teaching = self._section(parent, "레이저 교시 및 시험체 배치")
+        operator = ttk.Frame(setup)
+        operator.pack(fill=tk.X, pady=5)
+        self.confirm_button = self._button(operator, "현재 이동 승인 (RUN)", self._confirm)
+        self.cancel_button = self._button(operator, "현재 단계 중지", self.cancel)
+        ttk.Label(operator, textvariable=self.status, wraplength=720).pack(side=tk.LEFT, padx=5)
+        self._build_landmarks(setup)
+        teaching = self._section(setup, "레이저 교시 및 시험체 배치")
         self.teach_start = self._button(teaching, "교시 세션 열기", self._teach)
         self.teach_keys = [self._button(teaching, name, lambda k=key: self._teach_key(k))
                            for name, key in TEACH_KEYS.items()]
         self.place_button = self._button(teaching, "배치 계산", self._place)
 
-        scan = self._section(parent, "왕복 스캔 및 끝점 추정")
+        scan = self._section(setup, "수동 왕복 스캔 및 결과")
         scan_actions = ttk.Frame(scan)
         scan_actions.pack(fill=tk.X)
         self.scan_plan = self._button(scan_actions, "스캔 계획", lambda: self._scan(False))
@@ -120,18 +142,19 @@ class HBeamSensingPanel:
         self.run_box.bind("<<ComboboxSelected>>", lambda _event: self.reload_results())
         self.estimate_button = self._button(scan_actions, "끝점 계산", self._estimate)
         ttk.Label(scan, textvariable=self.scan_hint, wraplength=1030).pack(anchor=tk.W, padx=3, pady=(3, 0))
+        ttk.Label(scan, textvariable=self.summary, justify=tk.LEFT, wraplength=1080).pack(fill=tk.X, pady=(0, 5))
 
-        touch = self._section(parent, "두 끝점 터치 보정")
+        touch = self._section(setup, "기존 접근용 두 끝점 터치 보정")
         self.touch_buttons = [self._button(touch, f"끝점 {letter} 접촉 기록", lambda key=label: self._record_touch(key))
                               for letter, label in zip("AB", TOUCH_LABELS)]
         self.touch_fit = self._button(touch, "보정 계산", self._touch)
 
-        self.p2_section = self._section(parent, "3G · P1 Root 이후 P2 Cap 보정")
+        self.p2_section = self._section(setup, "3G · P1 Root 이후 P2 Cap 보정 검토")
         self.p2_plan = self._button(self.p2_section, "P1 후 재스캔 계획", lambda: self._scan(False, post_p1=True))
         self.p2_capture = self._button(self.p2_section, "P1 후 재스캔 수집", lambda: self._scan(True, post_p1=True))
         self.p2_apply = self._button(self.p2_section, "P2 보정 적용", self._apply_p2)
 
-        approach = self._section(parent, "보정 위치 접근 및 복귀")
+        approach = self._section(setup, "보정 위치 접근 및 복귀")
         self.approach_box = approach
         self.approach_target_box = ttk.Combobox(approach, textvariable=self.approach_target,
                                                 values=tuple(APPROACH_TARGETS), state="readonly", width=15)
@@ -147,18 +170,9 @@ class HBeamSensingPanel:
         self.leave_plan = self._button(approach, "복귀 계획", lambda: self._leave(False))
         self.leave_move = self._button(approach, "복귀 실행", lambda: self._leave(True))
 
-        operator = ttk.Frame(parent)
-        operator.pack(fill=tk.X, pady=5)
-        self.confirm_button = self._button(operator, "현재 이동 승인 (RUN)", self._confirm)
-        self.cancel_button = self._button(operator, "현재 단계 중지", self.cancel)
-        ttk.Label(operator, textvariable=self.status, wraplength=720).pack(side=tk.LEFT, padx=5)
-        ttk.Label(parent, textvariable=self.summary, justify=tk.LEFT, wraplength=1080).pack(fill=tk.X, pady=(0, 5))
-        log = ttk.Frame(parent)
+        log = ttk.Frame(setup)
         log.pack(fill=tk.BOTH, expand=True)
-        # operator 2026-11-23: the step output right under the selectors (not at the page bottom), and in the terminal
-        operator.pack_configure(before=self.landmark_box)
-        log.pack_configure(before=self.landmark_box, pady=(0, 5))
-        self.log = tk.Text(log, height=14, state=tk.DISABLED, wrap=tk.WORD)
+        self.log = tk.Text(log, height=10, state=tk.DISABLED, wrap=tk.WORD)
         self.log.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         scroll = ttk.Scrollbar(log, orient=tk.VERTICAL, command=self.log.yview)
         scroll.pack(side=tk.RIGHT, fill=tk.Y)
@@ -287,11 +301,31 @@ class HBeamSensingPanel:
 
     @property
     def motion_busy(self):
-        return self.step in MOTION_STEPS
+        return self.step in MOTION_STEPS or getattr(self, "posture_busy", False) or self.scan_sequence_running
+
+    @property
+    def scan_sequence_running(self):
+        if getattr(getattr(self, "development", None), "active", False):
+            return True
+        sequence = getattr(self.gui, "hbeam_sequence_panel", None)
+        return bool(getattr(sequence, "active", False) and getattr(sequence, "motion_owner", None) is not None)
 
     @property
     def jog_blocked(self):
-        return self.motion_busy or self.step in {"record-touch", "record-landmark", "apply-placement"}
+        return self.blocks_motion()
+
+    def blocks_motion(self, owner=None):
+        if self.step in MOTION_STEPS or self.step in {"record-touch", "weld-record", "record-landmark", "apply-placement"}:
+            return True
+        if self.posture_busy:
+            active_owner = self._posture_motion_owner
+        elif getattr(getattr(self, "development", None), "active", False):
+            return self.development.stopped.is_set() or owner is not self.development.motion_owner
+        elif self.scan_sequence_running:
+            active_owner = self.gui.hbeam_sequence_panel.motion_owner
+        else:
+            return owner is not None
+        return owner is None or owner is not active_owner
 
     @property
     def files(self):
@@ -301,14 +335,26 @@ class HBeamSensingPanel:
     def result(self):
         return self.captures.get(self.run_name.get())
 
+    def install_development(self):
+        from construct_robot.gui.hongik_hbeam_development_panel import HongikHBeamDevelopmentPanel
+
+        self.development = HongikHBeamDevelopmentPanel(self, self.development_parent)
+
     def attach(self):
         if self.gui.hbeam_mode != "off":
             self.confirm_service = self.gui.node.create_client(SetBool, CONFIRM_SERVICE)
+            qos = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+            self._weld_marker_publisher = self.gui.node.create_publisher(MarkerArray, MARKER_TOPIC, qos)
+            self.development.attach()
             self._poll_connection()
 
     def _poll_connection(self):
         if not self.gui._closing:
-            self._controls()
+            state = (self._connected(), self.gui.execution_allowed, self.scan_sequence_running,
+                     self._live_blocker("run"), self._motion_blocker())
+            if state != self._connection_state:
+                self._connection_state = state
+                self._controls()
             self.gui.root.after(400, self._poll_connection)
 
     def _choose_folder(self):
@@ -321,15 +367,16 @@ class HBeamSensingPanel:
         self.scan_message = ""
         self.reload_results(reset=True)
 
-    def reload_results(self, reset=False):
+    def reload_results(self, reset=False, *, refresh_captures=True):
         if self.command is not None:
             return
-        self.captures = self.files.captures()
-        self.placed = self.files.placement_matches_teach(self.site_placement)
-        self._load_landmarks()
-        self.run_box.configure(values=tuple(self.captures))
-        if reset or self.run_name.get() not in self.captures:
-            self.run_name.set(next(iter(self.captures), ""))
+        if refresh_captures:
+            self.captures = self.files.captures()
+            self.placed = self.files.placement_matches_teach(self.site_placement)
+            self._load_landmarks()
+            self.run_box.configure(values=tuple(self.captures))
+            if reset or self.run_name.get() not in self.captures:
+                self.run_name.set(next(iter(self.captures), ""))
         result = self.result
         self.estimated = False
         self.touch_ready = False
@@ -369,7 +416,8 @@ class HBeamSensingPanel:
             if candidate:
                 summary.append(f"주의 · {candidate['observed_end']} 관측 / {candidate['inferred_end']} 설계 추정 · 양끝 터치 필요")
             elif not self.estimated:
-                summary.append("스캔 수집됨 · 끝점 계산 대기")
+                detail = estimate.get("error")
+                summary.append(f"끝점 계산 실패 · {detail}" if detail else "스캔 수집됨 · 끝점 계산 대기")
             for name in ("S", "E"):
                 point = estimate.get("task_ends", {}).get(name, {}).get("point_base_mm")
                 if point:
@@ -398,9 +446,18 @@ class HBeamSensingPanel:
         self.summary.set("  ·  ".join(summary))
         self._controls()
 
+    def publish_weld_markers(self, position, number, touches, target, *, same_capture=False):
+        if self._weld_marker_publisher is None:
+            return
+        self._weld_marker_publisher.publish(weld_contact_markers(
+            self.gui.node.get_clock().now().to_msg(), position, number, touches, target, same_capture=same_capture,
+        ))
+
     @staticmethod
     def _enable(button, enabled, *, readonly=False):
-        button.configure(state=("readonly" if readonly else "normal") if enabled else "disabled")
+        state = ("readonly" if readonly else "normal") if enabled else "disabled"
+        if str(button.cget("state")) != state:
+            button.configure(state=state)
 
     def _connected(self):
         return (self.confirm_service is not None and self.confirm_service.service_is_ready()
@@ -408,10 +465,13 @@ class HBeamSensingPanel:
 
     def _live_blocker(self, step):
         gui = self.gui
+        if getattr(getattr(self, "development", None), "active", False):
+            return "홍익 H형강 개발 작업을 끝낸 뒤 기존 센싱을 사용하세요."
         if not self._connected():
             return "H형강 서버와 오른팔 피드백을 기다리는 중입니다."
         if (gui.sequence_running or gui.node.motion_requests_active() or gui.robot_power_busy
-                or gui.seam_auto_running or gui.node.precision_sensing_test.busy):
+                or gui.seam_auto_running or gui.node.precision_sensing_test.busy
+                or getattr(getattr(gui, "plate_weld_panel", None), "busy", False)):
             return "진행 중인 로봇 작업이 끝난 뒤 다시 시도하세요."
         if step in {"teach", "run"}:
             scanner = gui.scanner_connection_panel
@@ -437,7 +497,7 @@ class HBeamSensingPanel:
         return self._live_blocker("run") or self._motion_blocker()
 
     def _controls(self):
-        idle = self.command is None
+        idle = self.command is None and not self.posture_busy and not self.scan_sequence_running
         connected = self._connected()
         live = idle and connected
         self._landmark_controls(idle, live)
@@ -478,7 +538,7 @@ class HBeamSensingPanel:
             (self.touch_fit, idle and self.touch_ready and self.arrival is None and set(TOUCH_LABELS) <= self.touch_labels),
             (self.arrive_plan, arrive), (self.arrive_move, arrive and execute),
             (self.leave_plan, leave), (self.leave_move, leave and execute),
-            (self.short_entry, idle), (self.cancel_button, not idle),
+            (self.short_entry, idle), (self.cancel_button, self.command is not None or self.posture_busy),
             (self.confirm_button, can_confirm),
         ):
             self._enable(button, enabled)
@@ -522,7 +582,7 @@ class HBeamSensingPanel:
                                parent=self.gui.root):
             self._start("apply-placement", "--records", self.landmark_records, "--fit", self.landmark_fit_file)
 
-    def _scan(self, execute, *, post_p1=False):
+    def _scan(self, execute, *, post_p1=False, on_finished=None):
         inputs = self.files
         if not inputs.placement_matches_teach(self.site_placement):
             self.reload_results()
@@ -539,8 +599,9 @@ class HBeamSensingPanel:
             flags += ("--p1-baseline", self.result)
         # The P1 rescan keeps the baseline's view. A normal 3G scan gets its view from the saved teaching.
         view = () if post_p1 else scan_view_args(inputs.joint)
+        callback = {"on_finished": on_finished} if on_finished is not None else {}
         self._start("run", "--joint", inputs.joint, "--global-input", inputs.placement, "--out-root", inputs.work / "runs",
-                    "--cell-reference", inputs.reference, *flags, *view, execute=execute)
+                    "--cell-reference", inputs.reference, *flags, *view, execute=execute, **callback)
 
     def _estimate(self):
         self._start("estimate", "--result", self.result, "--cell-reference", self.files.reference)
@@ -627,8 +688,9 @@ class HBeamSensingPanel:
             return False
         return True
 
-    def _start(self, step, *args, execute=False):
-        if self.command is not None:
+    def _start(self, step, *args, execute=False, on_finished=None):
+        if (self.command is not None or getattr(self, "posture_busy", False)
+                or getattr(getattr(self, "development", None), "active", False)):
             return
         gui = self.gui
         if step in LIVE_STEPS:
@@ -648,6 +710,7 @@ class HBeamSensingPanel:
                 args += ("--execute",)
         self.step = step
         self.stopping = False
+        self._command_finished = on_finished
         self.command = command = HBeamCommand(self.tool)
         if step in LIVE_STEPS:
             gui.lock_hbeam_navigation(True)
@@ -669,13 +732,14 @@ class HBeamSensingPanel:
 
     def _worker(self, command, args, execute):
         step = args[0]
+        started = time.monotonic()
         self._terminal(step, "$ hbeam " + " ".join(map(str, args)))
 
         def on_line(line):
             self._terminal(step, line)
             self.gui.post(self._line, command, line, execute)
         try:
-            if args[0] in {"record-touch", "record-landmark", "apply-placement"} and not self.gui.node.wait_until_arm_stopped("right", timeout=1.5):
+            if args[0] in {"record-touch", "weld-record", "record-landmark", "apply-placement"} and not self.gui.node.wait_until_arm_stopped("right", timeout=1.5):
                 self._terminal(step, "오른팔의 정지 상태를 확인하지 못했습니다.")
                 self.gui.post(self._line, command, "오른팔의 정지 상태를 확인하지 못했습니다.", False)
                 rc = 1
@@ -685,7 +749,7 @@ class HBeamSensingPanel:
             self._terminal(step, str(error))
             self.gui.post(self._line, command, str(error), False)
             rc = 1
-        self._terminal(step, f"exit code {rc}")
+        self._terminal(step, f"exit code {rc} · total {time.monotonic() - started:.2f} s")
         self.gui.post(self._finished, command, rc)
 
     def _line(self, command, line, execute):
@@ -761,6 +825,12 @@ class HBeamSensingPanel:
             self._controls()
 
     def cancel(self):
+        development = getattr(self, "development", None)
+        if development is not None:
+            development.stop()
+        if getattr(self, "posture_busy", False):
+            self.gui.sequence_stop_requested = True
+            self.gui.node.cancel_active_motion()
         if self.command is not None:
             self.stopping = True
             self.confirmation = None
@@ -773,6 +843,8 @@ class HBeamSensingPanel:
         if self.command is not command:
             return
         step = self.step
+        completion = getattr(self, "_command_finished", None)
+        self._command_finished = None
         # read by the H-beam sequence (operator 2026-11-23): which step ended, how, and whether it was stopped
         self.last_finished = {"step": step, "rc": rc, "stopped": bool(self.stopping), "command": command}
         self.command = self.step = self.confirmation = None
@@ -799,4 +871,11 @@ class HBeamSensingPanel:
                 detail = self.scan_detail[:230] or f"아래 로그 확인 (코드 {rc})"
                 self.scan_message = f"{self.scan_title} 실패 · {detail}"
             self.status.set(self.scan_message)
-        self.reload_results(reset=step == "run" and rc == 0 and self.scan_title.endswith("수집"))
+        captured = step == "run" and rc == 0 and self.scan_title.endswith("수집")
+        if step == "run" and not captured:
+            self._controls()
+        else:
+            reload_index = captured or step in {"teach", "place", "record-landmark", "fit-placement", "apply-placement"}
+            self.reload_results(reset=captured, refresh_captures=reload_index)
+        if completion is not None and rc == 0 and not self.stopping:
+            completion()

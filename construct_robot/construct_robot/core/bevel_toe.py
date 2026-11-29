@@ -68,3 +68,56 @@ def surface_height_at(centres, heights, across_m):
     if ok.sum() < 2 or not centres[ok][0] <= across_m <= centres[ok][-1]:
         return None
     return float(np.interp(across_m, centres[ok], heights[ok]))
+
+
+def measured_fill_toe(centres, heights, gap, bevel_deg):
+    """Measured bottom of the transition from the fill bead to the exposed bevel in one end strip."""
+    face, _ = bevel_toe(centres, heights, gap, bevel_deg)
+    if face is None:
+        return None
+    wall = np.searchsorted(centres, face[0])
+    first = np.searchsorted(centres, gap - SEARCH_BEFORE_GAP_M)
+    profile = heights[first:wall + TOE_RUN]
+    if len(profile) < TOE_RUN + 2 or not np.isfinite(profile).all():
+        return None
+    # Work back from the verified face to the valley. With a rounded or flat toe,
+    # choose the bevel-side end of the low region on the *measured* surface.
+    valley = int(np.argmin(profile[:wall - first + 1]))
+    lip = valley
+    while lip + 1 < len(profile) and profile[lip + 1] <= profile[valley] + .00010:
+        lip += 1
+    if (lip < 2 or lip + 2 >= len(profile)
+            or not TOE_HEIGHT_RANGE_M[0] <= profile[lip] <= TOE_HEIGHT_RANGE_M[1]
+            or np.count_nonzero(profile[max(0, valley-1):valley+2] <= profile[valley] + ON_FACE_M) < 2
+            or np.max(np.maximum.accumulate(profile[lip:]) - profile[lip:]) > ON_FACE_M
+            or profile[-1] - profile[lip] < BEAD_ABOVE_FACE_M):
+        return None
+    return np.array([centres[first + lip], profile[lip]])
+
+
+def footprint_fill_toe(centres, heights, guide, wire_radius):
+    """Follow the supported toe into the actual wire footprint, where the end face can shed laser returns."""
+    if guide is None:
+        return None
+    # The adjacent section identifies the branch. Allow a wire diameter of
+    # transverse change plus the resolution of the two observed bin centres.
+    candidates = np.flatnonzero(np.abs(centres - guide[0]) <= 2. * wire_radius + BIN_M)
+    if not len(candidates) or not np.isfinite(heights[candidates]).all():
+        return None
+    valley = candidates[np.argmin(heights[candidates])]
+    lip = valley
+    while lip < candidates[-1] and heights[lip + 1] <= heights[valley] + .00010:
+        lip += 1
+    bead = heights[lip-3:lip]
+    # A rounded junction can rise slowly at first; look across one wire
+    # diameter for two adjacent returns on the rising side, below the lip.
+    reach = int(np.ceil(2. * wire_radius / BIN_M))
+    face = heights[lip+1:lip+1+reach]
+    rising = (face >= heights[lip] + BEAD_ABOVE_FACE_M) & (face <= TOE_HEIGHT_RANGE_M[1])
+    if (len(bead) != 3 or not np.isfinite(bead).all() or not np.any(rising[1:] & rising[:-1])
+            or not TOE_HEIGHT_RANGE_M[0] <= heights[lip] <= TOE_HEIGHT_RANGE_M[1]
+            or np.min(bead) < heights[lip] - .00015
+            or np.min(bead) > heights[lip] + ON_FACE_M
+            or abs(heights[lip] - guide[1]) > 2. * wire_radius + ON_FACE_M):
+        return None
+    return np.array([centres[lip], heights[lip]])

@@ -251,11 +251,11 @@ def test_missing_jerk_limit_rejects_planning_and_is_not_cached():
     assert host._joint_motion_limits_cache == {}
 
 
-def test_plan_publishes_limited_tcp_trajectory_and_reports_reduced_speed():
+@pytest.mark.parametrize("avoid_collisions", [True, False])
+def test_plan_publishes_limited_tcp_trajectory_and_reports_reduced_speed(avoid_collisions):
     host = server_host(limits(velocity=0.01))
     response = SimpleNamespace(solution=nonlinear_path(), start_state=None, fraction=1.0)
-    host._cartesian_client = SimpleNamespace(wait_for_service=lambda **kwargs: True,
-                                            call_async=lambda request: None)
+    host._cartesian_client = SimpleNamespace(wait_for_service=lambda **kwargs: True, call_async=Mock())
     host._wait_for_future = lambda *args: response
     host.get_parameter = lambda name: SimpleNamespace(value="World")
     host.publish_trajectories = Mock()
@@ -265,7 +265,8 @@ def test_plan_publishes_limited_tcp_trajectory_and_reports_reduced_speed():
     request = SimpleNamespace(waypoint_hold_s=[], planning_group="right_manipulator",
                               waypoints=[first, last], interpolation_step=0.005,
                               tcp_speed_m_s=0.2, linear_motion_profile=True, velocity_scale=0.2)
-    result = CartesianPathActionServer.plan_with_moveit(host, request)
+    result = CartesianPathActionServer.plan_with_moveit(host, request, avoid_collisions=avoid_collisions)
+    assert host._cartesian_client.call_async.call_args.args[0].avoid_collisions is avoid_collisions
     speeds = cruise_speeds(result.solution)
     assert max(speeds) < 0.2
     assert max(speeds) - min(speeds) < 1e-8

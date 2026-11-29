@@ -111,18 +111,32 @@ def _launch_parameters(*specifications):
 def _check_existing_controller_manager(context, proc_root="/proc"):
     """Reject duplicate local hardware stacks before launching any nodes."""
     for process in Path(proc_root).iterdir():
-        if not process.name.isdigit():
+        if not process.name.isdigit() or int(process.name) == os.getpid():
             continue
         try:
-            executable = (process / "cmdline").read_bytes().split(b"\0", 1)[0]
+            argv = [os.fsdecode(arg) for arg in (process / "cmdline").read_bytes().split(b"\0") if arg]
         except (OSError, PermissionError):
             continue  # Processes can exit while /proc is being inspected.
-        if os.path.basename(os.fsdecode(executable)) == "ros2_control_node":
+        if not argv:
+            continue
+        executable = os.path.basename(argv[0])
+        if executable == "ros2_control_node":
             raise RuntimeError(
                 f"ros2_control_node is already running (PID {process.name}). "
                 "Stop the previous robot launch with Ctrl+C before starting "
                 "weld_action_gui.launch.py again."
             )
+        # The parent can outlive a crashed controller and leave MoveIt and Fastech running.
+        ros2 = 0 if executable == "ros2" else 1
+        if len(argv) > ros2 + 2 and os.path.basename(argv[ros2]) == "ros2" and argv[ros2 + 1] == "launch":
+            launch_args = argv[ros2 + 2:]
+            package_launch = launch_args[:2] == ["construct_robot", "weld_action_gui.launch.py"]
+            file_launch = os.path.basename(launch_args[0]) == "weld_action_gui.launch.py"
+            if package_launch or file_launch:
+                raise RuntimeError(
+                    f"The previous weld_action_gui.launch.py is still running (PID {process.name}). "
+                    "Stop it with Ctrl+C before starting another robot launch."
+                )
     return []
 
 
@@ -141,6 +155,23 @@ def hbeam_model_setting(requested, config=None):
         return "on"
     doc = yaml.safe_load(config.read_text(encoding="utf-8")) or {}
     return "on" if doc.get("enabled", True) else "off"
+
+
+def _development_wire_stickout_mm(offset=None):
+    """The Connection tab's wire stick-out ('23') when CONSTRUCT_HBEAM_WIRE_STICKOUT_MM is unset, else None (an
+    explicit environment value wins; no readable stick-out keeps the URDF wire)."""
+    if os.environ.get("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM", "").strip():
+        return None
+    if offset is None:
+        from construct_robot.io.teaching_yaml import teaching_config_dir
+        offset = Path(teaching_config_dir()) / "scan_teaching" / "wire_tip_offset.yaml"
+    try:
+        length = float((yaml.safe_load(Path(offset).read_text(encoding="utf-8")) or {})["stickout_mm"])
+    except (OSError, KeyError, TypeError, ValueError, yaml.YAMLError):
+        return None
+    if not 5. <= length <= 40.:
+        return None
+    return f"{length:g}"
 
 
 def _motion_stack(context, moveit_file):
@@ -170,6 +201,8 @@ def _motion_stack(context, moveit_file):
     elif requested == "real" and mock:
         raise RuntimeError("hbeam_sensing:=real requires the real controller configuration")
     arguments["hbeam_model"] = hbeam_model_setting(value("hbeam_model"))
+    if mode == "real" and arguments["hbeam_model"] == "on":
+        arguments["hbeam_web_session"] = str(Path.home() / "scan_data/hbeam_session")
     actions = [SetEnvironmentVariable("CONSTRUCT_HBEAM_MODE", mode)]
     if arguments["robot_model"] == "hongik_v5" and site.is_file():
         site_data = yaml.safe_load(site.read_text(encoding="utf-8")) or {}
@@ -178,6 +211,12 @@ def _motion_stack(context, moveit_file):
             arguments["hbeam_placement"] = str(placement)
         actions.append(SetEnvironmentVariable("CONSTRUCT_HBEAM_PLACEMENT", str(placement)))
     if mode != "off":
+        if stickout := _development_wire_stickout_mm():
+            # operator 2026-11-28: the wire model follows the Connection tab's stick-out (it was
+            # CONSTRUCT_HBEAM_WIRE_STICKOUT_MM=20 by hand); an explicit environment value still wins
+            os.environ["CONSTRUCT_HBEAM_WIRE_STICKOUT_MM"] = stickout
+            actions.append(SetEnvironmentVariable("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM", stickout))
+            print(f"[H-beam] Wire stick-out from the Connection tab: {stickout} mm", flush=True)
         arguments["hbeam_mock_reference"] = reference
         actions.extend([
             SetEnvironmentVariable("CONSTRUCT_HBEAM_TOOL", str(tool)),

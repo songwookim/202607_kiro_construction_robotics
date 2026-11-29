@@ -5,6 +5,8 @@ Welding · 3G task (no motion, no arc)."""
 import tkinter as tk
 from tkinter import ttk
 
+import yaml
+
 from construct_robot.application import scan_cycle_params as scp
 from construct_robot.application.pass_postures import posture_name
 
@@ -164,12 +166,10 @@ class ScanCycleParamsPanel:
         ttk.Label(page, text=f"H-beam · Welding · {self.position} · {passes} · parameters",
                   style="Title.TLabel").pack(anchor=tk.W)
         ttk.Label(page, foreground="#5f6368", wraplength=900, justify=tk.LEFT, text=(
-            f"H-beam passes, kept apart from the specimen (4-PASS / 3G MULTIPASS) values and postures. Apply P<n> copies "
-            f"that row (and, with the table on, its hot start / crater) into the Welding · {self.position} task, saves its "
-            f"task settings and gives the taught weld states the H-beam pass posture (pass_postures/hbeam_p<n>_*: "
-            f"orientation only, positions kept, joints by IK); nothing moves and no arc starts. After an Apply, an "
-            f"I/O/P/J/K/L capture in the Welding · {self.position} task is stored in that H-beam pass posture "
-            f"(the next Apply loads it). Dwell L / R and First as in the Welding tab.")).pack(anchor=tk.W, pady=(2, 8))
+            f"Apply P<n> loads the pass conditions and its saved weld poses into Welding · {self.position}. "
+            "I/J teaching after Apply updates that pass's start and goal. M is the task Initial pose.\n"
+            "Apply Corrected uses the active scan targets. Corrected P2 derives its GOAL from the active P1 and the measured J."
+        )).pack(anchor=tk.W, pady=(2, 8))
         table = ttk.LabelFrame(page, text="Per pass", padding=6)
         table.pack(fill=tk.X)
         ttk.Label(table, text="Pass").grid(row=0, column=0, padx=4, sticky=tk.W)
@@ -180,6 +180,8 @@ class ScanCycleParamsPanel:
             self._pass_cells(table, r, k, COLUMNS_HBEAM, self.vars)
             ttk.Button(table, text=f"Apply P{k}", command=lambda k=k: self.apply_pass(k)).grid(
                 row=r, column=len(COLUMNS_HBEAM) + 1, padx=4)
+            ttk.Button(table, text=f"Apply Corrected P{k}", command=lambda k=k: self.apply_corrected_pass(k)).grid(
+                row=r, column=len(COLUMNS_HBEAM) + 2, padx=4)
         if self.position == "1G":
             plane = ttk.Frame(page)
             plane.pack(fill=tk.X, pady=(6, 0))
@@ -291,7 +293,57 @@ class ScanCycleParamsPanel:
         self.weave_plane_status.set(self._weave_plane_text())
         self.host.log(f"{self.tag}: weave plane saved from I/J/O/K · {path}")
 
-    def apply_pass(self, k, *, corrected_poses=None):
+    def apply_corrected_pass(self, k):
+        from construct_robot.application import hbeam_scan_weld as scan_weld
+        from construct_robot.application.hongik_hbeam_development import load_apply_corrected
+        from construct_robot.application.hbeam_pass_arrival import POSITIONS
+        from construct_robot.application.hbeam_sensing import HBeamFiles
+
+        host = self.host
+        sensing = host.hbeam_sensing_panel
+        if (sensing.command is not None or sensing.posture_busy or host.hbeam_sequence_panel.active
+                or getattr(getattr(sensing, "development", None), "active", False)):
+            host.error(f"{self.tag}: 진행 중인 H형강 작업이 끝난 뒤 P{k} 보정을 적용하세요.")
+            return False
+        joint = next(joint for joint, position in POSITIONS.items() if position == self.position)
+        files = HBeamFiles(sensing.files.session, joint)
+        try:
+            published = load_apply_corrected(files, k)
+            if published is not None:
+                path, target = published
+            elif k == 2 and scan_weld.target_path(files, 1).is_file():
+                path, target = scan_weld.write_p2_from_p1(files)
+            else:
+                path, target = scan_weld.load_targets(files, k, for_weld=True)
+            poses = {"source": path, "states": target["states"], "scan_weld": True}
+            from_p1 = target.get("schema") == scan_weld.P2_FROM_P1_SCHEMA
+            if from_p1:
+                poses["capture_source"] = "hbeam_p2_from_p1"
+            elif target.get("cap_rescan"):
+                poses["capture_source"] = "hongik_1g_cap_rescan"
+            elif published is not None:
+                poses["capture_source"] = ("hongik_1g_bevel_lip" if self.position == "1G"
+                                           else "hongik_3g_development")
+        except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+            host.error(f"{self.tag}: P{k} 보정 적용 실패 · {error}")
+            return False
+        if not self.apply_pass(k, corrected_poses=poses):
+            return False
+        status = f"Corrected P{k}"
+        if published is not None:
+            status += f" · 홍익 {self.position} {target['registration']}"
+        if target.get("p2_from_root"):
+            status += " · GOAL J 보정"
+        elif from_p1:
+            status += " · P1 기준 예상 · GOAL J 보정"
+        if from_p1 or published is not None:
+            sensing.publish_weld_markers(self.position, k, {}, target)
+        if target.get("start_blocked"):
+            status += " · START 기둥 간섭 · 접근 계획 확인"
+        self.status.set(f"{self.status.get()} · {status} · {target.get('capture_run', path.parent.name)} · MoveIt IK 로그 확인")
+        return True
+
+    def apply_pass(self, k, *, corrected_poses=None, use_saved_targets=True):
         """Copy pass k into this mode's Welding task (Tk variables + settings). No motion, no arc."""
         host = self.host
         try:
@@ -307,8 +359,22 @@ class ScanCycleParamsPanel:
             return False
         values = scp.welding_tab_values(params, k, self.position)
         posture = posture_name(self.position, k, self.variant)
+        saved = None
+        if corrected_poses is None and self.variant == "hbeam" and use_saved_targets:
+            from construct_robot.application import hbeam_scan_weld
+
+            try:
+                saved = hbeam_scan_weld.load_saved_targets(self.position, k, required=False)
+            except (OSError, ValueError, TypeError, KeyError, yaml.YAMLError) as error:
+                host.error(f"{self.tag}: {error}")
+                return False
+            if saved is not None:
+                source, target = saved
+                corrected_poses = dict(source=source, states=target["states"], scan_weld=True,
+                                       capture_source="hbeam_saved_target",
+                                       teaching_posture=hbeam_scan_weld.saved_posture_name(k))
         if corrected_poses is not None:
-            if (self.variant != "hbeam" or self.position != "3G" or k != 2
+            if (self.variant != "hbeam" or k not in self.passes
                     or host.apply_pass_posture(posture, restore_positions=True, corrected_poses=corrected_poses) is None):
                 return False
         for name, value in values.items():
@@ -323,6 +389,8 @@ class ScanCycleParamsPanel:
         index = self.passes.index(k) if getattr(self, "variant", None) == "hbeam" else k - 1
         row = self._summary(params).split(" → ")[index]
         hint = f" · teach I / J at: {scp.AIMS_3G[k]}" if self.position == "3G" and self.variant is None else ""
+        if saved is not None:
+            hint = f" · 저장된 보정 목표 · {saved[0].name}"
         self.status.set(f"applied to Welding · {self.position}: {row}{hint}")
         host.log(f"{self.tag}: P{k} applied to Welding · {self.position} · {row}")
         return True

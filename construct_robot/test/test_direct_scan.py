@@ -13,6 +13,7 @@ from rclpy.time import Time
 from construct_robot.application import direct_scan
 from construct_robot.application.direct_scan import DirectScanController
 from construct_robot.core.scan_motion import ScanPose, build_scan_steps, check_scan_line
+from construct_robot.io.scan_cloud import load_scan_cloud, recorded_world_points
 from construct_robot.nodes import scan_recorder
 from construct_robot.nodes.scan_recorder import ScanRecorder, transform_matrix, world_points
 
@@ -115,8 +116,10 @@ def valid(x, z):
     return np.isfinite(z) & (z > 232.0)
 
 
-def test_recorder_pairs_frames_with_tf_and_saves(tmp_path):
-    recorder = ScanRecorder(fake_recorder_node(fail_stamps={2}), valid, out_root=str(tmp_path))
+@pytest.mark.parametrize("plate_scan", [False, True])
+def test_recorder_pairs_frames_with_tf_and_saves(tmp_path, plate_scan):
+    recorder = ScanRecorder(fake_recorder_node(fail_stamps={2}), valid, out_root=str(tmp_path),
+                            preview_limit=1 if plate_scan else None)
     recorder.add(SimpleNamespace(x=[0.0], z=[300.0]), 0)        # not recording yet: ignored
     recorder.start()
     for stamp in (1, 2, 3):
@@ -124,12 +127,104 @@ def test_recorder_pairs_frames_with_tf_and_saves(tmp_path):
     stats = recorder.stop()
     assert stats == {"frames": 2, "points": 2, "tf_failures": 1, "unresolved_frames": 0}
     np.testing.assert_allclose(recorder.all_points(), [[0.0, 0.0, 0.8]] * 2)
-    folder = recorder.save({"status": "OK"})
+    assert recorder.publisher.publish.call_args.args[0].width == (1 if plate_scan else 2)
+    folder = recorder.save({"status": "OK", "purpose": "plate_reference" if plate_scan else ""}, timings={})
     data = np.load(f"{folder}/scan.npz")
     assert data["stamp_ns"].tolist() == [1, 3] and data["T_world_optical"].shape == (2, 4, 4)
     assert data["points_frame_index"].tolist() == [0, 1]
+    assert "points_world_m" not in data.files
+    np.testing.assert_array_equal(load_scan_cloud(folder), recorder.all_points().astype(np.float32))
     meta = json.loads(open(f"{folder}/scan.json").read())
     assert meta["status"] == "OK" and meta["frames"] == 2 and meta["world_frame"] == "World"
+    assert meta["postprocess_s"]["archive"] >= 0
+
+
+@pytest.mark.parametrize("compact", [False, True])
+def test_world_cloud_round_trip_with_ragged_and_invalid_profiles(tmp_path, compact):
+    recorder = ScanRecorder(fake_recorder_node(), valid, out_root=tmp_path, deferred=True,
+                            publish_preview=False, settle_s=0.)
+    recorder.start()
+    for stamp, depths in enumerate(([280., 0., 310.] * 3, [], [0.], [0., 275.]), 1):
+        recorder.add(SimpleNamespace(x=np.arange(len(depths)), z=depths), stamp)
+    recorder.stop()
+    folder = recorder.save({}, raw_profiles_only=compact)
+    with np.load(f"{folder}/scan.npz") as data:
+        assert ("points_world_m" in data.files) is not compact
+        assert ("valid_columns_packed" in data.files) is compact
+        assert data["points_frame_index"].tolist() == [0] * 6 + [3]
+        np.testing.assert_array_equal(recorded_world_points(data), recorder.all_points().astype(np.float32))
+        if compact:
+            bad_index = data["points_frame_index"]
+            bad_index[-1] = 2
+            with pytest.raises(ValueError, match="frame indices"):
+                recorded_world_points(data, index=bad_index)
+
+
+def test_incomplete_scan_is_not_published(tmp_path, monkeypatch):
+    recorder = ScanRecorder(fake_recorder_node(), valid, out_root=tmp_path, publish_preview=False)
+    monkeypatch.setattr(scan_recorder.json, "dump", Mock(side_effect=OSError("disk full")))
+    with pytest.raises(OSError, match="disk full"):
+        recorder.save({"purpose": "plate_reference"})
+    assert not list(tmp_path.iterdir())
+
+
+def test_new_record_session_requests_raw_profiles(monkeypatch):
+    import subprocess
+    from construct_robot.nodes.scan_record_process import RecordSession
+
+    launch = Mock(return_value=SimpleNamespace(stdout=["READY {}\n"], poll=lambda: 0))
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    RecordSession({"ip": "127.0.0.1", "port": 1, "calib_file": "fake"},
+                  {"purpose": "plate_reference"}).start()
+    assert "--raw-profiles-only" in launch.call_args.args[0]
+
+
+@pytest.mark.parametrize("show_raw", [False, True])
+@pytest.mark.parametrize("compact", [False, True])
+def test_scan_process_keeps_scan_metadata_when_restoring_sensor_parameters(monkeypatch, tmp_path, show_raw, compact):
+    import faulthandler
+
+    from construct_robot.nodes import scan_record_process as process
+
+    handlers = {}
+    monkeypatch.setattr(process.signal, "signal", lambda sig, handler: handlers.update({sig: handler}))
+    monkeypatch.setattr(faulthandler, "register", Mock())
+    monkeypatch.setattr(process.rclpy, "init", Mock())
+    monkeypatch.setattr(process.rclpy, "try_shutdown", Mock())
+    monkeypatch.setattr(process.rclpy, "create_node", Mock(return_value=Mock()))
+    monkeypatch.setattr(process, "TransformListener", Mock())
+    monkeypatch.setattr(process, "SingleThreadedExecutor", Mock())
+    monkeypatch.setattr(process, "Buffer", Mock())
+    monkeypatch.setattr(process, "load_calib_pose", lambda _path: {"xyz": [0.] * 3, "rpy": [0.] * 3})
+    recorder = Mock(active=True, frames=[object()])
+    recorder.stop.return_value = {"frames": 1}
+    recorder.save.return_value = str(tmp_path)
+    monkeypatch.setattr(process, "ScanRecorder", Mock(return_value=recorder))
+    monkeypatch.setattr(process.os, "_exit", Mock())
+
+    params = SimpleNamespace(INIT_STANDARD={}, parse_params_text_with_meta=Mock(return_value=({}, {"Gain": {}})),
+                             writable_params=Mock(return_value={}), diff_params=Mock(return_value={}))
+    client = Mock(stats={}, param_backup={"Gain": 7}, param_backup_text="backup")
+    client.read_params.return_value = "", {}
+    client.set_params.return_value = SimpleNamespace(error=False)
+
+    def last_frame(timeout):
+        handlers[process.signal.SIGINT]()
+        return SimpleNamespace()
+
+    client.get_frame.side_effect = last_frame
+    driver = Mock(return_value=SimpleNamespace(connect=lambda: client))
+    monkeypatch.setattr(process, "_driver", lambda: (params, driver, valid))
+    meta = {"purpose": "plate_after_p1_initial", "scan_start_tcp": {"position_m": [0., 0., 0.]},
+            "show_raw_preview": show_raw}
+    args = ["--ip", "127.0.0.1", "--port", "1", "--calib", "fake", "--meta-json", json.dumps(meta)]
+    process.main(args + (["--raw-profiles-only"] if compact else []))
+    saved = recorder.save.call_args.args[0]
+    assert {key: saved[key] for key in meta} == meta
+    assert saved["sensor_process"]["restore"] == "restored"
+    assert process.ScanRecorder.call_args.kwargs["publish_preview"] is show_raw
+    assert recorder.save.call_args.kwargs["raw_profiles_only"] is compact
+    params.writable_params.assert_called_once_with({"Gain": 7}, {"Gain": {}})
 
 
 def test_recorder_fails_fast_on_stamps_older_than_the_buffer():
@@ -287,6 +382,45 @@ def test_adaptive_scan_cancellation_during_ik_prevents_the_approach(monkeypatch)
     assert order == [] and events == []
 
 
+def test_plate_scan_accepts_a_sweep_above_the_old_joint_travel_cap(monkeypatch):
+    scan, _live, _order, _events = controller(monkeypatch)
+    node = scan.host.node
+    node.latest_joint_positions = dict(zip(NAMES, START.positions))
+    def target(step, _pose):
+        joints = list(step["positions"])
+        if step["plate_ik_seed"] is None:
+            joints[3] += .35
+        return tuple(joints)
+
+    node._closest_corrected_joint_target = Mock(side_effect=target)
+    approach = Mock(wraps=node.run_sequence_named_pose)
+    sweep = Mock(wraps=node.run_sequence_cartesian_motion)
+    node.run_sequence_named_pose = approach
+    node.run_sequence_cartesian_motion = sweep
+
+    result = run(scan, clearance_m=0, plate_joint_path=True)
+
+    assert result["status"] == "OK"
+    assert node._closest_corrected_joint_target.call_count == 5
+    assert approach.call_args.args[0]["plate_joint_path"]
+    assert np.degrees(approach.call_args.args[0]["plate_scan_wrist_bounds"]) == pytest.approx([5, 175])
+    assert sweep.call_args.args[0]["plate_joint_path"]
+
+
+def test_plate_scan_reports_the_measured_singularity_before_asking_for_ik(monkeypatch):
+    scan, _live, order, events = controller(monkeypatch)
+    node = scan.host.node
+    node.latest_joint_positions = dict.fromkeys(NAMES, 0.0)
+    node._closest_corrected_joint_target = Mock()
+
+    result = run(scan, clearance_m=0, plate_joint_path=True)
+
+    assert result["status"] == "ERROR"
+    assert "스캔 C 접근 전 · 현재 J5 +0.0°" in result["message"]
+    node._closest_corrected_joint_target.assert_not_called()
+    assert order == [] and events == []
+
+
 def test_estimate_summary_lists_ends_and_pass_start_goal():
     from construct_robot.application.direct_scan import estimate_summary
     text = estimate_summary({
@@ -317,9 +451,11 @@ def test_hongik_env_preserves_ros_paths_and_appends_system_packages():
     assert env["PYTHONPATH"] == "/ws/install/lib:/usr/lib/python3/dist-packages"
 
 
-def test_deferred_recorder_resolves_every_frame_at_stop(tmp_path):
-    recorder = ScanRecorder(fake_recorder_node(fail_stamps={2}), valid, out_root=str(tmp_path), deferred=True,
-                            settle_s=0.0)
+@pytest.mark.parametrize("publish_preview", [False, True])
+def test_deferred_recorder_resolves_every_frame_at_stop(tmp_path, publish_preview):
+    node = fake_recorder_node(fail_stamps={2})
+    recorder = ScanRecorder(node, valid, out_root=str(tmp_path), deferred=True,
+                            settle_s=0.0, publish_preview=publish_preview)
     recorder.start()
     for stamp in (1, 2, 3):
         recorder.add(SimpleNamespace(x=[0.0], z=[300.0]), stamp)
@@ -327,6 +463,7 @@ def test_deferred_recorder_resolves_every_frame_at_stop(tmp_path):
     stats = recorder.stop()
     assert stats == {"frames": 2, "points": 2, "tf_failures": 1, "unresolved_frames": 0}
     assert [f[0] for f in recorder.frames] == [1, 3]
+    assert (node.create_publisher.call_count == 1) is publish_preview
 
 
 def test_return_pass_scans_back_to_the_start_and_records_both_lines():
@@ -462,3 +599,6 @@ def test_cap_surface_band_option_is_explicit_in_estimator_process(monkeypatch, t
     assert "--cap-surface-band" not in calls[-1]
     direct_scan.run_estimate("kiro", tmp_path, allow_surface_band=True)
     assert "--cap-surface-band" in calls[-1]
+    assert "--post-weld-opening" not in calls[-1]
+    direct_scan.run_estimate("kiro", tmp_path, post_weld_opening=True, bevel_direction="+X")
+    assert "--post-weld-opening" in calls[-1] and "--bevel-direction=+X" in calls[-1]

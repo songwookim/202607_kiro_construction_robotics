@@ -928,21 +928,47 @@ def test_pooling_three_runs_shrinks_the_tip_error():
     assert np.median(pooled) < 0.75 * np.median(single)
 
 
-def test_the_keyboard_rotation_centre_and_rviz_wire_follow_the_stickout_not_the_calibrated_tip(tmp_path):
-    """Operator 2026-11-24: Connection tab stick-out = RViz wire model = keyboard rotation centre (torch axis)."""
+def test_the_keyboard_rotation_centre_uses_the_calibrated_tip_in_the_calibration_tasks(tmp_path):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from construct_robot.gui.precision_sensing_test_panel import PrecisionSensingTestPanel
     from construct_robot.gui.weld_action_gui import WeldActionGui
+
     path = tmp_path / "isolated_teaching" / "wire_tip_offset.yaml"
-    assert tc.stickout_mm() == tc.NOMINAL_STICKOUT_MM                          # nothing calibrated: URDF 18 mm
+    assert tc.stickout_mm() == tc.NOMINAL_STICKOUT_MM
+    assert WeldActionGui._keyboard_pivot_offset("right", calibrated=True) == pytest.approx([0., 0., .018])
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("tip_tcp_m: [0.0045, -0.002, 0.0321]\nstickout_mm_at_calibration: 19.5\nstickout_mm: 19.5\n")
     tc.set_stickout(20.0)
+    calibrated = [0.0045, -0.002, 0.0326]
     np.testing.assert_allclose(tc.stickout_tip_tcp_m(), [0.0, 0.0, 0.020])
     np.testing.assert_allclose(WeldActionGui._keyboard_pivot_offset("right"), [0.0, 0.0, 0.020])
-    assert WeldActionGui._keyboard_pivot_offset("left") is None
-    np.testing.assert_allclose(tc.load_offset(), [0.0045, -0.002, 0.0326])      # scan targets: calibrated, +0.5 mm
+    # The plate wire follows the Connection tab since 2026-11-29 (it was the fixed URDF 18 mm).
+    assert WeldActionGui._keyboard_pivot_offset("right", plate=True, calibrated=True) == pytest.approx([0., 0., .020])
+    assert WeldActionGui._keyboard_pivot_offset("left", calibrated=True) is None
+
+    gui = object.__new__(WeldActionGui)
+    gui._keyboard_wire_context = "calibrated"
+    gui.keyboard_velocity_arm = None
+    gui.node = SimpleNamespace(publish_wire_tip_tf=Mock(), publish_wire_model=Mock())
+    panel = SimpleNamespace(host=gui)
+    selected = gui._selected_keyboard_pivot("right")
+    np.testing.assert_allclose(selected, calibrated)
+    PrecisionSensingTestPanel.publish_wire_tip(panel)
+    gui.node.publish_wire_tip_tf.assert_called_once_with(selected)
+    gui.node.publish_wire_model.assert_called_once_with(.020, pivot_tcp_m=selected)
+
+    gui.keyboard_velocity_arm = "right"
+    gui.node.keyboard_pivot_offsets = {"right": selected}
+    tc.set_stickout(21.0)
+    length, pivot = gui._keyboard_wire_preview()
+    assert length == pytest.approx(.021) and pivot == selected
+    gui.keyboard_velocity_arm = None
+    np.testing.assert_allclose(gui._keyboard_wire_preview()[1], [0.0045, -0.002, 0.0336])
 
 
-def test_the_wire_model_marker_is_a_1_2_mm_cylinder_ending_at_the_rotation_centre():
+def test_wire_model_shows_the_stickout_and_the_selected_rotation_centre():
     from construct_robot.nodes.weld_runtime_node import WeldGuiNode
 
     class Pub:
@@ -965,4 +991,9 @@ def test_the_wire_model_marker_is_a_1_2_mm_cylinder_ending_at_the_rotation_centr
     assert wire.header.frame_id == "right_manipulator_ee_point" and wire.frame_locked
     assert (wire.scale.x, wire.scale.y, wire.scale.z) == pytest.approx((0.0012, 0.0012, 0.020))
     assert wire.pose.position.z == pytest.approx(0.010) and tip.pose.position.z == pytest.approx(0.020)
+    calibrated = [-.00058, -.00441, .02571]
+    assert WeldGuiNode.publish_wire_model(node, .020, pivot_tcp_m=calibrated)
+    wire, pivot = node._wire_model_publisher.message.markers
+    assert wire.scale.z == .020 and wire.pose.position.z == .010
+    assert [getattr(pivot.pose.position, axis) for axis in "xyz"] == calibrated
     assert not WeldGuiNode.publish_wire_model(node, float("nan"))

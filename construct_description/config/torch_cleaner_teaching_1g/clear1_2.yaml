@@ -9,40 +9,28 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 5.348600055309207
-  - 1.1651757552662567
-  - 1.1644015397162764
-  - 2.7086454846528105
-  - -1.220053750173717
-  - -2.240116885655715
+  - 5.661619487721633
+  - 0.7254741759724936
+  - 1.789927746031287
+  - -4.162027832676076
+  - -0.5934189364759335
+  - 3.5107086448875386
 tcp_pose_world:
   position_m:
-    x: 0.47644099724758915
-    y: -1.6938871712383679
-    z: 0.7132459831410425
+    x: 0.5938623549443125
+    y: -1.2957090057009268
+    z: 0.9199772939323799
   orientation_xyzw:
-    x: 0.0178032570140223
-    y: 0.999726355285825
-    z: 0.011042449672475401
-    w: -0.010407828392376849
+    x: -0.6588518291040077
+    y: 0.7519449977616166
+    z: -0.012508589928393495
+    w: -0.0183445579284519
 capture_provenance:
   capture_source: measured_joint_fk
   tcp_source: moveit_fk
-  joint_state_timestamp: 1794532700.2214477
-  joint_state_age_ms: 4.815063963178545
-  tf_age_ms: 8.184194564819336
+  joint_state_timestamp: 1795846614.8625343
+  joint_state_age_ms: 3.1510400003753603
+  tf_age_ms: 12.226581573486328
   tf_fresh: true
-  tf_fk_position_error_mm: 1.5263043145882804e-12
+  tf_fk_position_error_mm: 1.447553722489536e-12
   tf_fk_orientation_error_deg: 0.0
-  j2_offset_correction:
-    time: '2026-11-24T14:52:01+09:00'
-    j2_added_deg: 3.58
-    recorded_positions_rad:
-    - 5.348600055309207
-    - 1.1026929680448596
-    - 1.1644015397162764
-    - 2.7086454846528105
-    - -1.220053750173717
-    - -2.240116885655715
-    note: 'right arm J2 reads ~+3.58 deg since 11-24 ~12:00; same physical pose (operator:
-      re-correct the cleaner)'

@@ -7,6 +7,7 @@ import time
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
 from construct_robot.core.cartesian_path_common import cartesian_path_length
@@ -83,6 +84,72 @@ def test_plan_shows_vertical_search_without_outputs_or_registration():
     nominal = contact["start_touch_nominal"]
     assert points[-1].position.z == pytest.approx(nominal.position.z - .010)
     assert "start_touch_result" not in contact
+
+
+@pytest.mark.parametrize("outcome,stop_short", [
+    ("contact", 0.), ("early", 0.), ("side", 0.), ("missing", 0.), ("collision", 0.),
+    ("contact", .0005), ("missing", .0005), ("below_limit", .0005), ("deeper", .0005), ("on_at_end", .0005),
+])
+def test_hbeam_entry_uses_exactly_the_checked_waypoints_before_accepting_contact(outcome, stop_short):
+    host, _executor, _steps, contact = setup_probe()
+    node = host.node
+    goal = contact["start_touch_nominal"]
+    wait, aligned, last = (copy.deepcopy(goal) for _ in range(3))
+    wait.position.x -= .003
+    wait.position.z += .015
+    aligned.position.z += .015
+    last.position.z += stop_short
+    contact.update(hbeam_scan_entry=True, points=(wait, aligned, last), tcp_speed_m_s=.002)
+
+    def move(step, execute):
+        if step["path_kind"] == "hbeam_start_touch_slow_descent":
+            # operator 2026-11-27: the entry ended without a contact -> the Traverse search on from its end
+            assert execute and step["touch_guard"] and step["tcp_speed_m_s"] == .0005
+            assert step["points"][-1].position.z == pytest.approx(last.position.z - .010)
+            assert step["points"][-1].position.x == pytest.approx(last.position.x)
+            if outcome == "deeper":
+                edge = copy.deepcopy(last)
+                edge.position.z -= .0015
+                node.touch_guard_edge_pose = edge
+                node.touch_guard_triggered.set()
+                node.touch_guard_stop_complete.set()
+                node.touch_guard_stop_success = True
+            return True, "descended"
+        assert step["points"] == (wait, aligned, last)
+        assert step["touch_guard"] and not step["continue_after_touch"]
+        if not execute:
+            return (False, "collision") if outcome == "collision" else (True, "planned")
+        assert step["reuse_approved_plan"]
+        if outcome in ("missing", "deeper", "on_at_end"):
+            if outcome == "on_at_end":         # the touch is ON when the entry stops at its end
+                node.node_touch_input_states["right"] = True
+                node._current_tcp_pose = lambda _group: copy.deepcopy(last)
+            return True, "no contact"
+        edge = copy.deepcopy(goal)
+        edge.position.z += {"early": .010, "below_limit": .0002}.get(outcome, .002)
+        edge.position.x += .001 if outcome == "side" else 0.
+        node.touch_guard_edge_pose = edge
+        node.touch_guard_triggered.set()
+        node.touch_guard_stop_complete.set()
+        node.touch_guard_stop_success = True
+        return False, "stopped by Fastech DI0"
+
+    node.run_sequence_cartesian_motion.side_effect = lambda step, execute: move(
+        dict(step, path_kind=step.get("path_kind")), execute)
+    ok, _ = seek_start_touch(host, contact, True)
+    assert ok == (outcome in ("contact", "deeper", "on_at_end"))
+    if outcome == "collision":
+        host._set_fastech_output_sync.assert_not_called()
+        assert node.run_sequence_cartesian_motion.call_count == 1
+    else:
+        assert [c.args for c in host._set_fastech_output_sync.call_args_list] == [(0, True), (0, False)]
+    if outcome == "missing":            # entry + the 10 mm search below its end, no contact anywhere
+        assert node.run_sequence_cartesian_motion.call_count == 3
+    if ok:
+        dz = {"deeper": stop_short - .0015, "on_at_end": stop_short}.get(outcome, .002)
+        assert contact["start_touch_result"]["delta_world_m"] == pytest.approx([0., 0., dz])
+    else:
+        assert "start_touch_result" not in contact
 
 
 def test_touch_uses_the_executed_weld_attitude_not_an_older_source_attitude():
@@ -490,6 +557,91 @@ def test_centre_probe_accepts_a_touch_above_the_expected_bottom():
     reference = first_points[0][-1]                  # the slow approach leg: (measured TCP, reference)
     assert reference.position.z == pytest.approx(nominal.position.z + 0.005)
     assert contact["start_touch_result"]["delta_world_m"] == pytest.approx([0, 0, 0.003])
+
+
+@pytest.mark.parametrize("position, number, outcome", [
+    ("1G", 1, "touch"), ("3G", 2, "touch"), ("1G", 3, "missing"), ("3G", 3, "early"),
+])
+@pytest.mark.parametrize("via_opening", [False, True])
+def test_flat_plate_traverse_searches_once_on_the_selected_start_normal(position, number, outcome, via_opening):
+    from construct_robot.application.scan_start_touch import configure_start_touch, start_touch_policy
+
+    host, _, steps, contact = setup_probe(number)
+    node = host.node
+    normal = np.array([.1, 0., np.sqrt(.99)] if position == "1G" else [.2, np.sqrt(.96), 0.])
+
+    def xyz(pose):
+        return np.array([pose.position.x, pose.position.y, pose.position.z])
+
+    def offset(pose, shift):
+        target = copy.deepcopy(pose)
+        target.position.x, target.position.y, target.position.z = xyz(pose) + shift
+        return target
+
+    motion = next(s for s in steps if s.get("scan_cycle_pass") == number and s.get("weld_scenario_stage") == "weld_motion")
+    target = motion["points"][0]
+    motion["usable_seam_start"] = offset(target, [.002, .001, 0.])
+    configure_start_touch([contact, motion], start_touch_policy(position, plate_normal_world=normal))
+    nominal = contact["start_touch_nominal"]
+    assert nominal == target
+    current = offset(target, .015 * normal)
+    if via_opening:
+        lip = offset(target, [.003, .002, .006])
+        contact["start_touch_via"] = (lip,)
+    node._current_tcp_pose = Mock(side_effect=lambda _: copy.deepcopy(current))
+    motions = []
+    height = .0012 if position == "1G" else -.0012
+
+    def move(step, execute):
+        nonlocal current
+        assert execute and step["collision_checking"] and step["touch_guard"]
+        motions.append(copy.deepcopy(step))
+        current = copy.deepcopy(step["points"][-1])
+        searching = step["path_kind"] == "start_touch_plate_normal_descent"
+        if outcome == "early" or (searching and outcome == "touch"):
+            current = offset(nominal, normal * height) if searching else current
+            node.touch_guard_edge_pose = current
+            node.touch_guard_triggered.set()
+            node.touch_guard_stop_complete.set()
+            node.touch_guard_stop_success = True
+            return step["continue_after_touch"], "contact"
+        return True, "moved"
+
+    node.run_sequence_cartesian_motion = Mock(side_effect=move)
+    ok, message = seek_start_touch(host, contact, True)
+    assert [call.args for call in host._set_fastech_output_sync.call_args_list] == [(0, True), (0, False)]
+    if via_opening:
+        assert motions[0]["points"][1] == lip and not motions[0]["continue_after_touch"]
+    searches = [step for step in motions if step["path_kind"] != "start_touch_move_to_reference_tcp"]
+    if outcome == "early":
+        assert searches == []
+    else:
+        search, = searches
+        assert search["path_kind"] == "start_touch_plate_normal_descent"
+        assert search["tcp_speed_m_s"] == .0005
+        np.testing.assert_allclose(xyz(search["points"][0]) - xyz(target), .005 * normal, atol=1e-12)
+        np.testing.assert_allclose(xyz(search["points"][-1]) - xyz(target), -.010 * normal, atol=1e-12)
+    if outcome != "touch":
+        assert not ok and "ARC 차단" in message
+        assert "start_touch_result" not in contact
+    else:
+        assert ok, message
+        original_goal = xyz(motion["points"][-1])
+        assert contact["start_touch_result"]["delta_world_m"] == pytest.approx(height * normal)
+        register_touch_height(steps, contact)
+        np.testing.assert_allclose(xyz(motion["points"][-1]) - original_goal, height * normal, atol=1e-12)
+
+
+def test_flat_plate_traverse_uses_the_seam_start_before_an_existing_lead_in():
+    from construct_robot.application.scan_start_touch import configure_start_touch, start_touch_policy
+
+    _, _, steps, contact = setup_probe()
+    motion = next(s for s in steps if s.get("scan_cycle_pass") == 1 and s.get("weld_scenario_stage") == "weld_motion")
+    lead_start = copy.deepcopy(motion["points"][0])
+    lead_start.position.x -= .008
+    motion["points"] = (lead_start, *motion["points"])
+    configure_start_touch([contact, {"role": "lead_in"}, motion], start_touch_policy("1G", plate_normal_world=[0, 0, 1]))
+    assert contact["start_touch_nominal"] == motion["usable_seam_start"]
 
 
 @pytest.mark.parametrize("policy", [dict(approach_clearance_m=0.006), dict(lateral_offset_m=[0.007, 0.0, 0.0]),

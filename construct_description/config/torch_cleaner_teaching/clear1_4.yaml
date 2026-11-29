@@ -1,5 +1,24 @@
+capture_provenance:
+  capture_source: measured_joint_fk
+  joint_state_age_ms: 7.457647996488959
+  joint_state_timestamp: 1795849982.4132924
+  tcp_source: moveit_fk
+  tf_age_ms: 9.456157684326172
+  tf_fk_orientation_error_deg: 0.0
+  tf_fk_position_error_mm: 4.577566798522238e-13
+  tf_fresh: true
+  z_offset_correction:
+    time: '2026-11-28'
+    z_added_mm: -3.0
+    source: torch_cleaner_teaching (3G) re-taught 2026-11-28 15:16, IK on the robot
+      model, orientation kept
+    recorded_position_m:
+      x: 0.5929220124127395
+      y: -1.3130102650728854
+      z: 0.9326933674610756
+    note: 'operator 2026-11-28: clear1_4 only, -2, -1.5, +0.5 mm (-3.0 mm); 1G / 3G
+      / HBEAM the same'
 format_version: 1
-planning_group: right_manipulator
 joint_state:
   names:
   - right_manipulator_joint1
@@ -9,40 +28,20 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 5.581419456758333
-  - 0.7166724631908759
-  - 1.7778989131776717
-  - -4.157683950622047
-  - -0.5636999895024395
-  - 3.430463340185707
+  - 5.648549479964162
+  - 0.723474517331744
+  - 1.775646663036076
+  - -4.1461124863180725
+  - -0.5955135758292269
+  - 3.4787512641687495
+planning_group: right_manipulator
 tcp_pose_world:
-  position_m:
-    x: 0.5420392620035436
-    y: -1.3671188441604027
-    z: 0.9359056747052259
   orientation_xyzw:
-    x: -0.6585107879911931
-    y: 0.7522688397273625
-    z: -0.011897471283537938
-    w: -0.017708332827351608
-capture_provenance:
-  capture_source: measured_joint_fk
-  tcp_source: moveit_fk
-  joint_state_timestamp: 1795465157.030782
-  joint_state_age_ms: 3.2925530103966594
-  tf_age_ms: 3.4911632537841797
-  tf_fresh: true
-  tf_fk_position_error_mm: 9.742167503148517e-13
-  tf_fk_orientation_error_deg: 0.0
-  j2_offset_correction:
-    time: '2026-11-24T14:52:01+09:00'
-    j2_added_deg: 3.58
-    recorded_positions_rad:
-    - 5.581419456758333
-    - 0.6541896759694789
-    - 1.7778989131776717
-    - -4.157683950622047
-    - -0.5636999895024395
-    - 3.430463340185707
-    note: 'right arm J2 reads ~+3.58 deg since 11-24 ~12:00; same physical pose (operator:
-      re-correct the cleaner)'
+    x: 0.6588647516437218
+    y: -0.7519577034811731
+    z: 0.012510210514090589
+    w: 0.018370604959811822
+  position_m:
+    x: 0.5929220124115562
+    y: -1.3130102650735926
+    z: 0.9296933674636856

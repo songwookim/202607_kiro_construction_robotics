@@ -12,20 +12,29 @@ Points, lines and TCP z-axis (torch direction) arrows are displayed without labe
 import json
 import math
 import sys
+import threading
 from pathlib import Path
 
 import numpy as np
 import yaml
-from geometry_msgs.msg import Point
+from builtin_interfaces.msg import Time
+from geometry_msgs.msg import Point, TransformStamped
 from rclpy.qos import DurabilityPolicy, QoSProfile
 from sensor_msgs.msg import PointCloud2, PointField
+from tf2_ros import TransformBroadcaster
 from visualization_msgs.msg import Marker, MarkerArray
+
+from construct_robot.core.scan_reference import matrix_quat, quat_matrix
+from construct_robot.io.scan_cloud import recorded_world_points
 
 MARKER_TOPIC = "/hongik_scanner/estimate_markers"
 CLOUD_TOPIC = "/hongik_scanner/scan_cloud"
 FRAME = "World"
 PASS_COLORS = ((1.0, 0.3, 0.2), (0.2, 0.9, 0.3), (0.3, 0.5, 1.0), (1.0, 0.8, 0.1), (0.9, 0.3, 0.9))
 MAX_CLOUD_POINTS = 300_000
+PLATE_FRAME = "plate_workpiece"
+PLATE_TCP_FRAMES = ("plate_pass/start_tcp", "plate_pass/goal_tcp")
+PLATE_WIRE_FRAMES = ("plate_pass/start_wire", "plate_pass/goal_wire")
 
 
 def _find(doc, key):
@@ -89,6 +98,67 @@ def _marker(ns, mid, kind, color, scale, stamp):
 
 def _pt(v):
     return Point(x=float(v[0]), y=float(v[1]), z=float(v[2]))
+
+
+def plate_pass_markers(stamp, position=None, number=None, points=None, normal=None, *, show_axes=False):
+    """Show the selected pass's wire-tip points and attach the XYZ arrows to its TCP TF."""
+    namespace = "plate_pass_targets"
+    axis_namespace = "plate_pass_axes"
+    axis_markers = [Marker(ns=axis_namespace, id=i, action=Marker.DELETE) for i in range(6)]
+    if points is None:
+        markers = [Marker(ns=namespace, id=i, action=Marker.DELETE) for i in range(5)]
+        for marker in markers + axis_markers:
+            marker.header.frame_id, marker.header.stamp = FRAME, stamp
+        return MarkerArray(markers=markers + axis_markers)
+
+    points = np.asarray(points, float)
+    if points.shape != (2, 3) or not np.isfinite(points).all():
+        raise ValueError("invalid flat-plate pass targets")
+    line = _marker(namespace, 4, Marker.LINE_STRIP, (0.2, 0.9, 1.0), (.0012, 0., 0.), stamp)
+    line.points = [_pt(point) for point in points]
+    markers = [line]
+    for i, (label, color) in enumerate((("START", (.15, 1., .3)), ("GOAL", (1., .52, .15)))):
+        dot = _marker(namespace, i, Marker.SPHERE, color, (.005,) * 3, stamp)
+        dot.pose.position = _pt(points[i])
+        text = _marker(namespace, i + 2, Marker.TEXT_VIEW_FACING, color, (0., 0., .014), stamp)
+        text.text = f"{position} P{number} {label}"
+        text.pose.position = _pt(points[i] + .024 * np.asarray(normal))
+        markers.extend((dot, text))
+        if show_axes:
+            for j, color in enumerate(((1., .12, .12), (.16, 1., .18), (.21, .53, 1.))):
+                axis = _marker(axis_namespace, i * 3 + j, Marker.ARROW, color, (.0013, .003, .004), Time())
+                axis.header.frame_id, axis.frame_locked = PLATE_TCP_FRAMES[i], True
+                axis.points = [Point(), _pt(np.eye(3)[j] * (.027 if j == 2 else .018))]
+                axis_markers[i * 3 + j] = axis
+    return MarkerArray(markers=markers + axis_markers)
+
+
+def _section_layer(stamp, namespace, segments, color):
+    marker = _marker(namespace, 0, Marker.LINE_LIST, color, (.0008, 0., 0.), stamp)
+    if len(segments):
+        marker.points = [_pt(point) for point in segments]
+    else:
+        marker.action = Marker.DELETE
+    return marker
+
+
+def plate_transforms(preview, geometry, *, targets=True):
+    """World -> workpiece -> exact final TCP poses -> wire tips."""
+    def transform(parent, child, xyz, quat):
+        tf = TransformStamped()
+        tf.header.frame_id, tf.child_frame_id = parent, child
+        t, q = tf.transform.translation, tf.transform.rotation
+        t.x, t.y, t.z = map(float, xyz)
+        q.x, q.y, q.z, q.w = map(float, quat)
+        return tf
+
+    axes, origin = geometry.axes, geometry.origin
+    frames = [transform(FRAME, PLATE_FRAME, origin, matrix_quat(axes))]
+    if targets:
+        for (xyz, quat), tcp, wire in zip(preview.tcp_poses, PLATE_TCP_FRAMES, PLATE_WIRE_FRAMES, strict=True):
+            frames.append(transform(PLATE_FRAME, tcp, (xyz - origin) @ axes, matrix_quat(axes.T @ quat_matrix(quat))))
+            frames.append(transform(tcp, wire, preview.wire_tcp_m, (0., 0., 0., 1.)))
+    return frames
 
 
 def _loaded_markers(loaded, stamp):
@@ -171,9 +241,10 @@ def build_markers(ends, passes, stamp, corrected_lines=(), reference_points=(), 
 def scan_cloud(scan_dir, stamp):
     """The scan's World points; re-based like its estimate when that used another calib (calib_used.json)."""
     scan_dir = Path(scan_dir).expanduser()
-    data = np.load(scan_dir / "scan.npz")
-    points = np.asarray(data["points_world_m"], np.float32).reshape(-1, 3)
-    index = np.asarray(data["points_frame_index"]) if "points_frame_index" in data.files else None
+    with np.load(scan_dir / "scan.npz") as data:
+        index = data["points_frame_index"] if "points_frame_index" in data.files else None
+        T_old = data["T_world_optical"] if "T_world_optical" in data.files else None
+        points = np.asarray(recorded_world_points(data, index=index, poses=T_old), np.float32).reshape(-1, 3)
     step = int(math.ceil(len(points) / MAX_CLOUD_POINTS)) if len(points) > MAX_CLOUD_POINTS else 1
     points = points[::step]
     used_path = scan_dir / "hongik_estimate" / "calib_used.json"
@@ -181,10 +252,13 @@ def scan_cloud(scan_dir, stamp):
         used = json.loads(used_path.read_text())
         if used.get("rebased") and used.get("recorded") and used.get("used"):
             from construct_robot.core.scan_calib import calib_matrix, rebase_optical, rebase_points
-            T_old = np.asarray(data["T_world_optical"], float)
             T_new = rebase_optical(T_old, calib_matrix(used["recorded"]["xyz"], used["recorded"]["rpy"]),
                                    calib_matrix(used["used"]["xyz"], used["used"]["rpy"]))
             points = rebase_points(points, index[::step], T_old, T_new).astype(np.float32)
+    return _cloud_message(points, stamp)
+
+
+def _cloud_message(points, stamp):
     msg = PointCloud2()
     msg.header.frame_id, msg.header.stamp = FRAME, stamp
     msg.height, msg.width = 1, len(points)
@@ -221,6 +295,59 @@ class EstimateViz:
     def show(self, scan_dir, corrected_lines=(), reference_points=()):
         """Publish the scan cloud and the estimate markers; returns (n ends, n passes)."""
         return self.publish_prepared(self.prepare(scan_dir, corrected_lines, reference_points))
+
+
+class PlatePassViz(EstimateViz):
+    """Publish the selected flat-plate layers and refresh their display-only TF."""
+
+    def __init__(self, node):
+        super().__init__(node)
+        self._lock = threading.Lock()
+        self._frames = []
+        self.tf = TransformBroadcaster(node)
+        self.timer = node.create_timer(.1, self._broadcast)
+
+    def _broadcast(self):
+        stamp = self.node.get_clock().now().to_msg()
+        with self._lock:
+            for frame in self._frames:
+                frame.header.stamp = stamp
+            if self._frames:
+                self.tf.sendTransform(self._frames)
+
+    def show_plate(self, position, number, preview, geometry, cloud, *, targets, sections, design):
+        # The archived scene is fixed. A newly opened RViz window must use the latest display TF.
+        stamp = Time()
+        with self._lock:
+            self._frames = plate_transforms(preview, geometry, targets=targets)
+        self._broadcast()
+        normal = geometry.axes[:, 2]
+        markers = (plate_pass_markers(stamp, position, number, preview.wire_points, normal, show_axes=True)
+                   if targets else plate_pass_markers(stamp))
+        markers.markers.extend((
+            _section_layer(stamp, "plate_processed_sections", geometry.sections if sections else (), (.18, .85, 1.)),
+            _section_layer(stamp, "plate_reference_shape", geometry.design if design else (), (1., .7, .3)),
+        ))
+        self.markers.publish(markers)
+        if cloud is None:
+            cloud = _cloud_message(np.empty((0, 3), np.float32), stamp)
+        else:
+            cloud.header.stamp = stamp
+        self.cloud.publish(cloud)
+
+    def clear_plate(self, keep_cloud=False):
+        """keep_cloud: leave the last scan cloud (published by the recorder) on screen."""
+        with self._lock:
+            self._frames = []
+        stamp = self.node.get_clock().now().to_msg()
+        markers = plate_pass_markers(stamp)
+        markers.markers.extend((
+            _section_layer(stamp, "plate_processed_sections", (), (0., 0., 0.)),
+            _section_layer(stamp, "plate_reference_shape", (), (0., 0., 0.)),
+        ))
+        self.markers.publish(markers)
+        if not keep_cloud:
+            self.cloud.publish(_cloud_message(np.empty((0, 3), np.float32), stamp))
 
 
 def main(argv=None):

@@ -1,7 +1,11 @@
 """Display checked Hongik scan paths and supervise whole-scan approval."""
 
+from collections import OrderedDict
 from copy import deepcopy
+from hashlib import sha256
 import math
+import pickle
+from threading import Lock
 from time import monotonic, sleep
 import xml.etree.ElementTree as ET
 
@@ -12,6 +16,68 @@ PREVIEW_TOPIC = "/display_planned_path"
 PREVIEW_READY = "RVIZ PREVIEW READY"
 SCAN_APPROVAL = "bf_scan"
 NANOSECONDS = 1_000_000_000
+_VIEW_CACHE = OrderedDict()
+_VIEW_CACHE_LOCK = Lock()
+
+
+def _view_inputs(scan, mounts):
+    """Fingerprint the geometry used by the optical search, independent of a run's ID."""
+    from scan_l0.config import job_to_dict
+
+    job = job_to_dict(scan.job)
+    job.pop("job_id", None)
+    specimen = scan.spec.to_dict()
+    specimen.pop("name", None)
+    world = scan.world
+    stationary_geometry = (world.up, world.plate_point, world.plate_normal, world.line, world.floor_m,
+                           world.assembly_joint, scan._unspanned())
+    # The optical and clearance solids bind the loaded geometry of the per-run cell files.
+    rows = scan.rs.tool_pose_rows()
+    inputs = dict(
+        job=job, specimen=specimen, world=stationary_geometry, solids=scan._optical_solids(), clearance=scan._collision_solids(),
+        tool=scan._tool_points_flange(), hit=scan.rough_hit, uncertainty=scan.rough_unc, placement=scan.placement,
+        sensor=(scan._sensor_window(), scan._fixed_standoff()), policy=scan.policy.as_dict(),
+        speeds=(scan.v_scan, scan.v_pos, scan.accel), view=(scan._scan_directions(), getattr(scan, "_end_pitch", None)),
+        constraints=(rows.rows, rows.up, rows._p), robot=scan.rs.robot_description, mounts=mounts,
+    )
+    return tuple((field, sha256(pickle.dumps(value, protocol=4)).digest()) for field, value in inputs.items())
+
+
+def _optical_candidates(scan, mounts, search):
+    """Reuse only the optical sweep. The planner still checks every selected path from live joints."""
+    scan._check_stop("before the assembly-aware view search")
+    started = monotonic()
+    try:
+        key = _view_inputs(scan, mounts)
+    except (AttributeError, RuntimeError, TypeError, ValueError, pickle.PickleError) as error:
+        scan._p(f"[plan] optical view reuse unavailable: {error}")
+        return search(mounts)
+    with _VIEW_CACHE_LOCK:
+        cached = _VIEW_CACHE.get(key)
+        previous = next(reversed(_VIEW_CACHE), None)
+        if cached is not None:
+            _VIEW_CACHE.move_to_end(key)
+    if cached is None:
+        if previous is not None:
+            prior = dict(previous)
+            changed = ", ".join(field for field, digest in key if prior[field] != digest)
+            scan._p(f"[plan] optical inputs changed: {changed}")
+        result = search(mounts)
+        with _VIEW_CACHE_LOCK:
+            _VIEW_CACHE[key] = deepcopy(result)
+            if len(_VIEW_CACHE) > 4:
+                _VIEW_CACHE.popitem(last=False)
+        return result
+    result = deepcopy(cached)
+    current_mounts = {mount[0]: mount for mount in mounts}
+    for view in result["views"]:
+        view["specs"] = [(current_mounts[spec[0][0]], *spec[1:]) for spec in view["specs"]]
+    result["specs"] = [spec for view in result["views"] for spec in view["specs"]]
+    scan._av_step0 = result["grid_step_deg"]
+    result["cached_evaluations"], result["n_eval"] = result["n_eval"], 0
+    result["compute_s"] = monotonic() - started
+    scan._p(f"[plan] reused {result['cached_evaluations']} optical view evaluations · planning from current joints")
+    return result
 
 
 def display_checked_scan(model_id, measured_state, segments):
@@ -89,6 +155,9 @@ def scan_preview_class(*, publish_before_approval=None):
     class PreviewScanBackForth(ScanBackForth):
         rviz_preview = None
         sequence_approved = False
+
+        def _assembly_views(self, mounts):
+            return _optical_candidates(self, mounts, super()._assembly_views)
 
         def _approach(self, plan, name="bf_approach"):
             approach = super()._approach(plan, name)

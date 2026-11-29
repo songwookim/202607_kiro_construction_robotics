@@ -239,3 +239,20 @@
                          sign = yaw if direction == "S->E" else -yaw
                          k_ = (m_[0], direction, sign, round(float(psi), 9))
                          row, cands, cx = srch["options"].get(k_) or self._option(m_, direction, sign, psi, q_now, T_now,
+@@ -3575,7 +3646,7 @@
+         up along the plate normal to the higher end, across, down; blocked: over the obstacle tops) checked by the backend
+         (check_joint: nothing sent) -> MovePlan. None: REFUSED with the reasons (nothing sent). Used by the run and the dry run."""
+         from .arm_configuration import reference_branch
+-        from .move_plan import MoveContext, move_to
++        from .move_plan import MoveContext, ROUTE_DIRECT, ROUTE_VIA_REFERENCE, move_to
+         be = self.rs.backend
+         self._check_stop(f"before move '{name}'")
+         v = self.v_pos
+@@ -3599,6 +3670,7 @@
+                           step_m=float(getattr(mj, "cartesian_step_m", 0.005)),
+                           max_joint_step_rad=float(getattr(mj, "max_joint_step_rad", None) or 0.05),
+                           speed_mps=v, speed_source="the positioning speed", stop=self._check_stop,
++                          routes=(ROUTE_VIA_REFERENCE, ROUTE_DIRECT),
+                           admit=self._scene_admit(plan["ranked"]))
+         try:
+             mp = move_to([np.asarray(c["q"], dtype=float) for c in plan["ranked"]], ctx)

@@ -1,5 +1,7 @@
 """File and process interface to the Hongik H-beam workflow."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from hashlib import sha256
 import json
@@ -12,10 +14,21 @@ import threading
 from tempfile import NamedTemporaryFile
 
 
-LIVE_STEPS = {"teach", "run", "record-touch", "record-landmark", "apply-placement", "arrive", "leave"}
+LIVE_STEPS = {"teach", "run", "record-touch", "weld-record", "record-landmark", "apply-placement", "arrive", "leave"}
 MOTION_STEPS = {"run", "arrive", "leave"}
 TOUCH_LABELS = ("end_a", "end_b")
 CONFIRM_SERVICE = "/hongik_fine_sensing/hongik_auto_teach_server/confirm_move"
+hbeam_motion_owner = ContextVar("hbeam_motion_owner", default=None)
+
+
+@contextmanager
+def hbeam_motion_scope(owner):
+    """Associate motion requests with the active H-beam operation in this worker."""
+    token = hbeam_motion_owner.set(owner)
+    try:
+        yield
+    finally:
+        hbeam_motion_owner.reset(token)
 
 
 def scan_view_args(joint):

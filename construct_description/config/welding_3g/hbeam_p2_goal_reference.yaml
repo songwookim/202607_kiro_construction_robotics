@@ -1,0 +1,18 @@
+# 3G P2 GOAL and the corrected P1 TCP at the same physical end.
+schema: construct_robot.hbeam_p2_goal_j/1
+joint: web
+station: S
+wire_tcp_m: [0.0, 0.0, 0.02]
+p1_reference_tcp_world:
+  position_m: [-0.47005976824126144, -1.8879301159642428, 1.0104691874728842]
+  orientation_xyzw: [-0.16217343915527618, -0.6316996097263727, 0.7179972431056327, 0.2431775844867481]
+j_tcp_world:
+  position_m: [-0.469183494831296, -1.8817154456166638, 1.0104762789423796]
+  orientation_xyzw: [-0.16241418141716274, -0.6313474770548861, 0.7185150400358044, 0.24240077172602068]
+reference:
+  scan_run: 20261127_012155_039_ps
+  p1_state: weld_end
+  j_recorded_at: '2026-11-27T07:12:24.666365+09:00'
+  j_record: p2_goal_reference_j_20261127_071224.json
+  j_sha256: 40329b72342a61036cb20ed4370a8cf7f41617f9c878a3fc6a2d54aea46f749d
+  p1_target_sha256: 02e2b7e2106c53bae4cb4450c0142285a4af8a15ffa2783fe3b8d157fe1771c3

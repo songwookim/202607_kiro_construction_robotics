@@ -12,7 +12,21 @@
      station = (P-origin) @ axis
      best = np.full(len(P), np.inf)
      owner = np.full(len(P), -1, int)
-@@ -648,23 +653,28 @@
+@@ -409,6 +414,13 @@
+     if len(P) < 5:
+         raise ValueError('no observed section within the declared design placement neighbourhood')
+     R_total, b_total, initialization = initial_section_frame(P,rows,edges,initial,root)
++    if spec['id'] == 'web' and design['groove'].get('backing_ends_groove'):
++        fitted_normal = R_total @ initial['n']
++        if abs(fitted_normal @ initial['square_side']) > abs(fitted_normal @ initial['n']):
++            initialization.update(applied=False, reason='web top seed aligns with the square wall; start from the placed section',
++                                  rejected_top_normal=fitted_normal.tolist())
++            initialization.pop('top_scale_m', None)
++            R_total, b_total = np.eye(3), np.zeros(3)
+     M._transform(pieces,R_total,b_total)
+     root = root@R_total.T+b_total; u = M.unit(root[1]-root[0]); centre = root.mean(0)
+     rounds = []
+@@ -648,23 +660,28 @@
      # ... the joint's other faces: where the design puts them to its declared fabrication tolerance
      scales=np.r_[np.sqrt(observed_scale**2+dimension_sigma**2*np.sum(dimension_jacobian**2,axis=1)),
                   np.full(len(edges)-len(ROLES),np.hypot(observed_scale,float(fabrication_tolerance_m)))]

@@ -51,6 +51,7 @@ def _result_gui(pending):
     gui._set_keyboard_jog_enable_state = Mock()
     gui.root = Mock()
     gui.node = Mock()
+    gui.precision_sensing_test_panel = Mock()
     gui.keyboard_jog_enabled = _Var(False)
     gui.keyboard_jog_status = _Var("")
     gui.multi_pass_registration = None
@@ -66,6 +67,7 @@ def test_disable_success_runs_pending_execute():
     gui.root.after_idle.assert_called_once_with(pending)
     assert gui._after_keyboard_disabled is None
     assert gui.keyboard_velocity_arm is None
+    gui.precision_sensing_test_panel.publish_wire_tip.assert_called_once_with()
 
 
 def test_disable_failure_drops_pending_execute():

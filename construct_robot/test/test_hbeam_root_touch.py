@@ -143,3 +143,28 @@ def test_p1_uses_end_vertices_and_wire_seated_on_both_faces(monkeypatch):
         centre = hbeam_p1_root.wire_position(pose, 18)
         expected = .0006 * np.sqrt(1 - (faces @ R[:, 2]) ** 2)
         assert faces @ (centre - points[index]) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("station", [.0005, .1995])
+def test_p1_wait_at_both_ends_comes_from_the_same_rotated_measured_opening(station):
+    rotation = Rotation.from_euler("xyz", [6., 11., -26.], degrees=True).as_matrix()
+    origin = np.array([.2, -1., .8])
+    sections, along, normal = hbeam_p1_root.groove_sections({
+        "centerline": {"u": rotation[:, 1], "n": rotation[:, 2]},
+        "sections": [
+            {key: rotation @ [x, y, z] + origin for key, x, z in (
+                ("groove_top_m", 0., .010), ("bevel_root_m", .0056, 0.),
+                ("square_root_m", .0112, 0.))}
+            for y in (0., .1, .2)],
+    })
+    root = np.eye(4)
+    root[:3, :3] = rotation @ Rotation.from_euler("x", 150, degrees=True).as_matrix()
+    wire = np.array([0., 0., .020])
+    root_tip = rotation @ [.0061, station, .0003] + origin
+    root[:3, 3] = root_tip - root[:3, :3] @ wire
+    wait = hbeam_p1_root.wait_above_opening(root, wire, sections, along, normal)
+
+    expected_tip = rotation @ [.0056, station, .015] + origin
+    np.testing.assert_allclose(wait[:3, :3], root[:3, :3], atol=1.e-12)
+    np.testing.assert_allclose((wait @ np.r_[wire, 1.])[:3], expected_tip, atol=1.e-12)
+    np.testing.assert_allclose((root @ np.r_[wire, 1.])[:3], root_tip, atol=1.e-12)

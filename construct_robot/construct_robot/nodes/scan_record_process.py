@@ -21,6 +21,7 @@ from rclpy.executors import SingleThreadedExecutor
 from tf2_ros import Buffer, TransformListener
 
 from construct_robot.nodes.scan_recorder import ScanRecorder
+from construct_robot.nodes.scan_estimate_markers import MAX_CLOUD_POINTS
 from construct_robot.core.scan_calib import calib_matrix
 from construct_robot.io.scan_calib import load_calib_pose
 from construct_robot.nodes.scanner_live import _driver, LASER_FRAME
@@ -40,7 +41,11 @@ def main(argv=None):
     ap.add_argument("--backup-dir", default="~/scan_data/sensor_backup")
     ap.add_argument("--out-root", default=None, help="default: io.scan_paths.scan_results_root()")
     ap.add_argument("--meta-json", default="{}", help="metadata stored in scan.json")
+    # A running older GUI still expects stored XYZ when it spawns a new recorder.
+    ap.add_argument("--raw-profiles-only", action="store_true")
     a = ap.parse_args(argv)
+    meta = json.loads(a.meta_json)
+    plate_scan = str(meta.get("purpose", "")).startswith("plate_")
     import faulthandler
     faulthandler.register(signal.SIGUSR1, all_threads=True)    # kill -USR1 <pid>: dump every thread's stack (debugging)
     params, client_type, valid_mask = _driver()
@@ -61,6 +66,8 @@ def main(argv=None):
     # server stack publishes its own calib as laser_link -> hongik_profiler_optical_frame and the last one would win.
     calib = load_calib_pose(a.calib)
     recorder = ScanRecorder(node, valid_mask, out_root=a.out_root, deferred=True,
+                            settle_s=0.0 if plate_scan else 0.3, preview_limit=MAX_CLOUD_POINTS if plate_scan else None,
+                            publish_preview=not plate_scan or bool(meta.get("show_raw_preview")),
                             laser_to_optical=calib_matrix(calib["xyz"], calib["rpy"]))
     result = {"status": "ERROR", "message": "", "folder": None}
     client = None
@@ -95,6 +102,7 @@ def main(argv=None):
     except Exception as error:
         result["message"] = str(error)
     finally:
+        restore_start = time.perf_counter()
         sensor = {}
         if client is not None:
             sensor = {"driver_stats": dict(client.stats)}
@@ -103,8 +111,8 @@ def main(argv=None):
                 time.sleep(0.2)
                 client.drain()
                 if client.param_backup:
-                    _values, meta = params.parse_params_text_with_meta(client.param_backup_text or "")
-                    restore = params.writable_params(client.param_backup, meta)
+                    _values, parameter_meta = params.parse_params_text_with_meta(client.param_backup_text or "")
+                    restore = params.writable_params(client.param_backup, parameter_meta)
                     reply = client.set_params(restore, check=False)
                     _text, after = client.read_params()
                     mismatch = params.diff_params(restore, after)
@@ -114,15 +122,23 @@ def main(argv=None):
                 sensor["restore"] = f"failed: {error}"
             finally:
                 client.close()
+        timings = {"sensor_restore": time.perf_counter() - restore_start}
+        tf_start = time.perf_counter()
+        freeze_tf = plate_scan and recorder.active
+        if freeze_tf:
+            time.sleep(0.3)    # Receive the final timestamped transforms before draining the captured frames.
+            executor.shutdown(timeout_sec=2.0)
+            spinner.join(timeout=2.0)
         stats = recorder.stop()
-        result.update(stats=stats, sensor=sensor)
+        timings["tf_and_preview"] = time.perf_counter() - tf_start
+        result.update(stats=stats, sensor=sensor, postprocess_s=timings)
         if recorder.frames:
-            meta = json.loads(a.meta_json)
             meta.update(status=meta.get("status", result["status"]), sensor_process=sensor, calib=calib)
-            result["folder"] = recorder.save(meta)
+            result["folder"] = recorder.save(meta, timings=timings, raw_profiles_only=a.raw_profiles_only)
         _say("RESULT", json.dumps(result, default=str))
-        executor.shutdown(timeout_sec=2.0)
-        spinner.join(timeout=2.0)
+        if not freeze_tf:
+            executor.shutdown(timeout_sec=2.0)
+            spinner.join(timeout=2.0)
         node.destroy_node()
         rclpy.try_shutdown()
     # The result is printed and the data saved; skip interpreter teardown (rclpy C++ objects can abort there).
@@ -150,10 +166,12 @@ class RecordSession:
                "--ip", str(self.sensor["ip"]), "--port", str(int(self.sensor["port"])),
                "--calib", str(self.sensor["calib_file"]), "--gain", str(int(self.sensor.get("gain") or 0)),
                "--backup-dir", str(self.sensor.get("backup_dir") or "~/scan_data/sensor_backup"),
-               "--meta-json", json.dumps(self.meta, default=str)]
+               "--meta-json", json.dumps(self.meta, default=str), "--raw-profiles-only"]
         if self.sensor.get("out_root"):
             cmd += ["--out-root", str(self.sensor["out_root"])]
-        self.process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+        plate_scan = str(self.meta.get("purpose", "")).startswith("plate_")
+        env = {**os.environ, "OPENBLAS_NUM_THREADS": "1"} if plate_scan else None
+        self.process = subprocess.Popen(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
         threading.Thread(target=self._read, daemon=True).start()
         if not self._ready.wait(self.ready_timeout_s):
             self.abort()

@@ -86,7 +86,7 @@ def test_recovery_retreats_then_realigns_without_changing_target(monkeypatch):
 
 
 @pytest.mark.parametrize("case", ["1G", "STOP", "after_arc", "unknown_arc", "used", "crater", "weld_motion",
-                                  "start_contact", "planning_failure"])
+                                  "start_contact", "planning_failure", "plate_groove_entry"])
 def test_nonrecoverable_failure_never_moves(monkeypatch, case):
     host, state, moves, step, steps, fresh = make_recovery_host(monkeypatch)
     used, arc, message = set(), set(), MESSAGE
@@ -97,6 +97,7 @@ def test_nonrecoverable_failure_never_moves(monkeypatch, case):
     if case == "used": used.add("P2")
     if case in ("crater", "weld_motion", "start_contact"): step["weld_scenario_stage"] = case
     if case == "planning_failure": message = "Cartesian path planning failed"
+    if case == "plate_groove_entry": step["plate_groove_entry"] = True
     assert recovery.recover_approach(host, steps, step, message, used, arc) is None
     assert not moves
 

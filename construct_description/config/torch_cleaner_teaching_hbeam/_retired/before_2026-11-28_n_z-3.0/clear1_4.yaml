@@ -1,0 +1,47 @@
+capture_provenance:
+  capture_source: measured_joint_fk
+  joint_state_age_ms: 7.457647996488959
+  joint_state_timestamp: 1795849982.4132924
+  tcp_source: moveit_fk
+  tf_age_ms: 9.456157684326172
+  tf_fk_orientation_error_deg: 0.0
+  tf_fk_position_error_mm: 4.577566798522238e-13
+  tf_fresh: true
+  z_offset_correction:
+    time: '2026-11-28'
+    z_added_mm: -3.5
+    source: torch_cleaner_teaching (3G) re-taught 2026-11-28 15:16, IK on the robot
+      model, orientation kept
+    recorded_position_m:
+      x: 0.5929220124127395
+      y: -1.3130102650728854
+      z: 0.9326933674610756
+    note: 'operator 2026-11-28: clear1_4 only, -2 mm then 1.5 mm more (-3.5 mm); 1G
+      / 3G / HBEAM the same'
+format_version: 1
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.648549558165278
+  - 0.7239365655183163
+  - 1.7756170569370189
+  - -4.146651511573098
+  - -0.5952818104782497
+  - 3.4794023444803988
+planning_group: right_manipulator
+tcp_pose_world:
+  orientation_xyzw:
+    x: 0.658852492815212
+    y: -0.7519437549418003
+    z: 0.01251001899693696
+    w: 0.018371011834941983
+  position_m:
+    x: 0.5929220124115686
+    y: -1.3130102650735913
+    z: 0.9291933674636824

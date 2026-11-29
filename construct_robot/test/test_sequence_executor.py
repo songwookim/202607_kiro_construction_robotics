@@ -10,6 +10,7 @@ from geometry_msgs.msg import Pose
 import pytest
 
 from construct_robot.application import sequence_executor as executor_module
+from construct_robot.application.hbeam_sensing import hbeam_motion_owner, hbeam_motion_scope
 from construct_robot.application.sequence_executor import (
     SequenceExecutor,
     record_step_conditions,
@@ -101,6 +102,7 @@ def test_executor_imports_no_tkinter_or_gui():
 def test_same_slot_members_run_in_parallel_and_groups_run_in_order():
     host, executor = make_host()
     barrier = threading.Barrier(2, timeout=2.0)
+    owner = object()
     order = []
 
     def head(step, execute):
@@ -109,6 +111,7 @@ def test_same_slot_members_run_in_parallel_and_groups_run_in_order():
         return True, "head ok"
 
     def named_pose(step, execute):
+        assert hbeam_motion_owner.get() is owner
         if step["parallel_slot"] == 1:
             barrier.wait()
         order.append(("named", step["parallel_slot"]))
@@ -116,7 +119,8 @@ def test_same_slot_members_run_in_parallel_and_groups_run_in_order():
 
     host.node.run_sequence_head_motion = head
     host.node.run_sequence_named_pose = named_pose
-    run(executor, [named(1), {"type": "head_motion", "parallel_slot": 1}, named(2)])
+    with hbeam_motion_scope(owner):
+        run(executor, [named(1), {"type": "head_motion", "parallel_slot": 1}, named(2)])
 
     assert order[-1] == ("named", 2)
     assert sorted(order[:2]) == [("head", 1), ("named", 1)]
@@ -274,23 +278,27 @@ def test_preflight_passes_and_begin_starts_worker(monkeypatch):
     steps = [named(1)]
     assert executor.execution_preflight_error(steps, work_cycle=False) is None
     started = []
+    owner = object()
+    host._sequence_worker = lambda *args: started.append((hbeam_motion_owner.get(), args))
 
     class InlineThread:
         def __init__(self, target, args, daemon):
-            started.append((target, args, daemon))
+            assert daemon
+            self.target, self.args = target, args
 
         def start(self):
-            pass
+            self.target(*self.args)
 
     monkeypatch.setattr(executor_module.threading, "Thread", InlineThread)
     host.sequence_stop_requested = True
-    executor.begin(steps, [0], True, fake_arc_snapshot=True)
+    with hbeam_motion_scope(owner):
+        executor.begin(steps, [0], True, fake_arc_snapshot=True)
     assert host._sequence_fake_arc_snapshot is True
     assert host._weld_feedback_stopped is False
     assert host.sequence_stop_requested is False
     assert host.sequence_model.running
     host._set_sequence_status.assert_called_once_with("EXECUTE running · 1 step(s)")
-    assert started == [(host._sequence_worker, (steps, [0], True), True)]
+    assert started == [(owner, (steps, [0], True))]
     # While running, the Execute-time FAKE ARC snapshot wins over the live toggle;
     # the GUI exposes sequence_running as a property over its SequenceModel.
     host.sequence_running = host.sequence_model.running
@@ -528,6 +536,24 @@ def test_early_weld_preplan_starts_once_at_start_wait_seeded_with_its_joints():
     node.path_start_joints.assert_called_once_with(snapshot, {"j1": 0.4})
     assert node.run_sequence_cartesian_motion.call_count == 1
     assert weld["reuse_approved_plan"]
+
+
+def test_hbeam_checked_entry_keeps_its_approved_plan_until_contact_registration():
+    executor, steps, weld, node = _early_preplan_fixture()
+    contact = steps[0]
+    contact["hbeam_scan_entry"] = True
+    wait = {"type": "named_pose", "weld_scenario_id": "w1", "weld_scenario_stage": "start_wait"}
+    steps.insert(0, wait)
+
+    executor.start_early_weld_preplan(steps, wait)
+    executor.start_early_weld_preplan(steps, contact)
+    node.run_sequence_cartesian_motion.assert_not_called()
+
+    contact["start_touch_applied"] = True
+    executor.start_early_weld_preplan(steps, contact)
+    assert executor.preplan_weld_motion(steps, steps[-1]) is None
+    assert weld["reuse_approved_plan"]
+    assert node.run_sequence_cartesian_motion.call_count == 1
 
 
 def test_changed_early_plan_is_rejected_without_waiting_for_obsolete_job():

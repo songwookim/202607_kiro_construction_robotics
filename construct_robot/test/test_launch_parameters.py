@@ -62,6 +62,11 @@ def test_duplicate_hardware_launch_is_rejected_before_nodes_start(tmp_path):
     (process / "cmdline").write_bytes(b"/opt/ros/humble/lib/controller_manager/ros2_control_node\0--ros-args\0")
     with pytest.raises(RuntimeError, match="already running.*PID 123"):
         module._check_existing_controller_manager(None, tmp_path)
+    (process / "cmdline").write_bytes(
+        b"/usr/bin/python3\0/opt/ros/humble/bin/ros2\0launch\0construct_robot\0weld_action_gui.launch.py\0"
+    )
+    with pytest.raises(RuntimeError, match="previous weld_action_gui.launch.py.*PID 123"):
+        module._check_existing_controller_manager(None, tmp_path)
     description = module.generate_launch_description()
     from launch.actions import OpaqueFunction
     assert isinstance(description.entities[0], OpaqueFunction)

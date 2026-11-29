@@ -133,3 +133,25 @@ def test_individual_confirmation_stays_available(scan_backend):
     scan._confirm("bf_approach", 0., 0., "joint", "move")
     scan._confirm("bf_descend", 0., 0., "local", "move")
     assert scan.confirmations == ["bf_approach", "bf_descend"]
+
+
+def test_optics_cache_reuses_candidates_but_rebinds_current_mount_and_misses_new_geometry(monkeypatch):
+    import construct_robot.nodes.hbeam_scan_preview as preview
+
+    monkeypatch.setattr(preview, "_VIEW_CACHE", preview.OrderedDict())
+    monkeypatch.setattr(preview, "_view_inputs", lambda scan, mounts: (("geometry", scan.geometry),))
+    scan = SimpleNamespace(geometry="old", _check_stop=Mock(), _p=Mock())
+    mount = ("camera", [], object(), {})
+
+    def search(mounts):
+        return {"views": [{"specs": [(mounts[0], "S->E", 1, 20.0, 0.0)]}],
+                "grid_step_deg": 6.0, "n_eval": 654}
+
+    first = preview._optical_candidates(scan, [mount], search)
+    first["views"][0]["specs"].clear()
+    new_mount = ("camera", [], object(), {})
+    cached = preview._optical_candidates(scan, [new_mount], Mock(side_effect=AssertionError))
+    assert cached["n_eval"] == 0 and cached["cached_evaluations"] == 654
+    assert cached["specs"][0][0] is new_mount
+    scan.geometry = "moved"
+    assert preview._optical_candidates(scan, [new_mount], search)["n_eval"] == 654

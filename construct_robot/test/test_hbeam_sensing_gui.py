@@ -26,6 +26,32 @@ def write_report(path, data):
     return path
 
 
+def test_hbeam_tabs_keep_development_and_manual_scan(monkeypatch):
+    import tkinter as tk
+
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        pytest.skip("no display")
+    try:
+        root.withdraw()
+        monkeypatch.setattr(HBeamFiles, "captures", lambda _: {})
+        monkeypatch.setattr(HBeamFiles, "placement_matches_teach", lambda *_: False)
+        monkeypatch.setattr(HBeamSensingPanel, "_load_landmarks", lambda _: None)
+        gui = SimpleNamespace(root=root, hbeam_mode="real", execution_allowed=False)
+        panel = HBeamSensingPanel(gui, root)
+        panel.install_development()
+        notebook = panel.development_parent.master
+        development, setup = notebook.tabs()
+        assert notebook.tab(development, "text") == "14번 시퀀스 기반 개발"
+        assert notebook.tab(setup, "text") == "설치·기존 센싱"
+        assert panel.development.listbox.size() == 39
+        assert str(panel.run_box).startswith(f"{setup}.")
+        assert str(panel.scan_move).startswith(f"{setup}.")
+    finally:
+        root.destroy()
+
+
 def test_gui_lists_acquisitions_and_uses_only_current_touch_correction(tmp_path):
     files = HBeamFiles(tmp_path, "web")
     root = files.work / "runs"
@@ -297,8 +323,8 @@ def test_step_output_also_goes_to_the_terminal_log():
             return 0
     HBeamSensingPanel._worker(panel, Command(), ("place", "--joint", "top_flange"), False)
     lines = [c.args[0] for c in logger.info.call_args_list]
-    assert lines == ["[H-beam place] $ hbeam place --joint top_flange", "[H-beam place] RESULT: OK - placed",
-                     "[H-beam place] exit code 0"]
+    assert lines[:2] == ["[H-beam place] $ hbeam place --joint top_flange", "[H-beam place] RESULT: OK - placed"]
+    assert lines[2].startswith("[H-beam place] exit code 0 · total ")
     assert [fn for fn, _a in posted] == [panel._line, panel._finished]
 
 

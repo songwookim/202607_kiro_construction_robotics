@@ -67,9 +67,8 @@ def _restore_stale(host):
 
 
 def collisions_off(host, steps):
-    """Welding sequence: allow every collision in move_group. Returns a token for restore(), or None (nothing
-    changed: not welding, no node, or move_group refused - then the normal checks stay on)."""
-    if not is_welding_sequence(steps):
+    """Relax the matrix for sequences using the welding policy and return a token for restore()."""
+    if not is_welding_sequence(steps) or any(step.get("keep_moveit_collision_checking") for step in steps):
         return None
     node = _node(host)
     if node is None:

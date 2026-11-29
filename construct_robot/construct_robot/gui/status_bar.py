@@ -24,6 +24,15 @@ PIPELINE_COLORS = {
     "ERROR": ("#7f1d1d", "#fee2e2"),
 }
 LOG_COLORS = {"WAITING": "#d1d5db", "RESULT": "#86efac", "ERROR": "#fca5a5"}
+MAX_DISPLAY_CHARS = 320
+
+
+def display_message(message):
+    """Bound the text drawn by Tk while ROS and scan logs keep the full message."""
+    text = " ".join(str(message).split())
+    if len(text) > MAX_DISPLAY_CHARS:
+        return text[:MAX_DISPLAY_CHARS - 1] + "…"
+    return text
 
 
 def _state_from_label(text):
@@ -62,6 +71,8 @@ class OperatorStatusBar:
     def __init__(self, gui, parent):
         self.gui = gui
         self.unacknowledged_errors = 0
+        self._displayed_connections = {}
+        self._displayed_jog_colors = CHIP_IDLE
         self.frame = tk.Frame(parent, bg=BAR_BG)
         self.frame.pack(side=tk.TOP, fill=tk.X)
 
@@ -125,10 +136,15 @@ class OperatorStatusBar:
                 if source is None:
                     continue
                 state = _state_from_label(source.cget("text"))
+                if self._displayed_connections.get(key) == state:
+                    continue
                 background, foreground = _chip_colors(state)
                 chip.configure(text=f"{title} {state}", bg=background, fg=foreground)
-            background, foreground = _jog_colors(self.gui.keyboard_jog_status.get())
-            self.jog_chip.configure(bg=background, fg=foreground)
+                self._displayed_connections[key] = state
+            colors = _jog_colors(self.gui.keyboard_jog_status.get())
+            if colors != self._displayed_jog_colors:
+                self.jog_chip.configure(bg=colors[0], fg=colors[1])
+                self._displayed_jog_colors = colors
         except tk.TclError:
             pass
         finally:

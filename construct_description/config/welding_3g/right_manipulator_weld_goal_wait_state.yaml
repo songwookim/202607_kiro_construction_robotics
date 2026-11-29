@@ -9,24 +9,22 @@ joint_state:
   - right_manipulator_joint5
   - right_manipulator_joint6
   positions_rad:
-  - 4.967451930333027
-  - 1.3186458131453045
-  - 1.753045970266295
-  - 1.351395966736219
-  - -1.7230110723771304
-  - -0.05695398441643616
+  - 4.966452020035547
+  - 1.3173841489134643
+  - 1.7395311546246197
+  - 1.3482144039097932
+  - -1.7196967567428656
+  - -0.07151895881042507
 tcp_pose_world:
   position_m:
-    x: -0.46669974879512444
-    y: -1.8631473404629075
-    z: 1.0045698281832853
+    x: -0.4643989593688096
+    y: -1.8756635792385332
+    z: 1.0066607140975308
   orientation_xyzw:
     x: -0.16241641463316014
     y: -0.6313487754941091
     z: 0.7185128543727032
     w: 0.24240237218515281
 capture_provenance:
-  capture_source: derived_from_taught_ij
-  tcp_source: moveit_ik
-  derived_from: pass_postures/hbeam_p1_20261124-121117.yaml
-  written: '2026-11-24T12:14:57+09:00'
+  capture_source: hbeam_saved_target
+  source: /home/irs/ros2_ws/src/construct_robot_ros2/construct_description/config/welding_3g/pass_postures/hbeam_saved_p1_20261127-081319.yaml

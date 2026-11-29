@@ -1,0 +1,47 @@
+capture_provenance:
+  capture_source: measured_joint_fk
+  joint_state_age_ms: 7.457647996488959
+  joint_state_timestamp: 1795849982.4132924
+  tcp_source: moveit_fk
+  tf_age_ms: 9.456157684326172
+  tf_fk_orientation_error_deg: 0.0
+  tf_fk_position_error_mm: 4.577566798522238e-13
+  tf_fresh: true
+  z_offset_correction:
+    time: '2026-11-28'
+    z_added_mm: -2.0
+    source: torch_cleaner_teaching (3G) re-taught 2026-11-28 15:16, IK on the robot
+      model, orientation kept
+    recorded_position_m:
+      x: 0.5929220124127395
+      y: -1.3130102650728854
+      z: 0.9326933674610756
+    note: 'operator: 3G execute cut pose 2 mm -z, and 1G / 3G / HBEAM cleaners the
+      same'
+format_version: 1
+joint_state:
+  names:
+  - right_manipulator_joint1
+  - right_manipulator_joint2
+  - right_manipulator_joint3
+  - right_manipulator_joint4
+  - right_manipulator_joint5
+  - right_manipulator_joint6
+  positions_rad:
+  - 5.648550283921762
+  - 0.7225507651194201
+  - 1.7757054442631828
+  - -4.1450381009361505
+  - -0.5959794061885128
+  - 3.477453536845808
+planning_group: right_manipulator
+tcp_pose_world:
+  orientation_xyzw:
+    x: 0.65885228957692
+    y: -0.7519439040982768
+    z: 0.012510387488674135
+    w: 0.01837160357201356
+  position_m:
+    x: 0.5929220124125703
+    y: -1.3130102650734439
+    z: 0.9306933674634222

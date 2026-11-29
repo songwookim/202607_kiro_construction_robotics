@@ -69,6 +69,15 @@ def test_other_sequences_keep_collision_checking():
     assert node.applied == []
 
 
+def test_flat_pass_weld_keeps_the_configured_collision_matrix():
+    node = Node()
+    steps = [dict(step) for step in WELD]
+    steps[0]["keep_moveit_collision_checking"] = True
+    assert wc.is_welding_sequence(steps)
+    assert wc.collisions_off(Host(node), steps) is None
+    assert node.applied == [] and not wc.backup_path().exists()
+
+
 def test_overlapping_runs_restore_once_at_the_end():
     node = Node()
     host = Host(node)

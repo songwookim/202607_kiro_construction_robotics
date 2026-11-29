@@ -4,6 +4,7 @@ import time
 from unittest.mock import Mock
 
 import pytest
+from geometry_msgs.msg import Pose
 
 from construct_robot.gui.weld_action_gui import WeldActionGui, WeldGuiNode
 from construct_robot.gui import weld_action_gui
@@ -34,7 +35,7 @@ def test_guarded_contact_bounce_keeps_the_first_edge_pose(monkeypatch):
     first, second = object(), object()
     node = SimpleNamespace(active_touch_probe=None, active_touch_guard=("right", "start touch"),
                            fastech_touch_input_state=False, node_touch_input_states={"left": False, "right": False},
-                           touch_guard_triggered=threading.Event(),
+                           touch_guard_triggered=threading.Event(), touch_guard_use_joint_edge=False,
                            _current_tcp_pose=Mock(side_effect=[first, second]), stop_touch_guarded_motion=Mock(),
                            ui=SimpleNamespace(post=Mock(), update_touch_input=Mock()))
     worker = Mock()
@@ -46,6 +47,57 @@ def test_guarded_contact_bounce_keeps_the_first_edge_pose(monkeypatch):
     node._current_tcp_pose.assert_called_once()
     factory.assert_called_once()
     worker.start.assert_called_once()
+
+
+@pytest.mark.parametrize("stale", [False, True])
+def test_flat_plate_contact_stops_before_fk_and_uses_the_di0_joint_sample(monkeypatch, stale):
+    node = object.__new__(WeldGuiNode)
+    node.node_touch_input_states = {"right": False, "left": False}
+    node.fastech_touch_input_state = False
+    node.active_touch_probe = node.active_touch_guard = None
+    node.touch_guard_triggered = threading.Event()
+    node.touch_guard_stop_complete = threading.Event()
+    node.measured_joint_snapshot_lock = threading.Lock()
+    node.ui = SimpleNamespace(post=Mock(), update_touch_input=Mock(), log=Mock())
+    node.plate_cartesian_motion_client = object()
+    node.cartesian_motion_client = object()
+    node.get_clock = lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=100_000_000_000))
+    node.get_parameter = lambda _: SimpleNamespace(value=250.0)
+    node._current_tcp_pose = Mock()
+    now = time.monotonic()
+    names = [f"right_manipulator_joint{i}" for i in range(1, 7)]
+    values = [i * .01 for i in range(6)]
+    edge_sample = {"received_monotonic": now, "stamp_sec": 99.5 if stale else 99.98,
+                   "positions": dict(reversed(list(zip(names, values, strict=True))))}
+    node.measured_joint_snapshots = {"right": edge_sample}
+    pose = Pose()
+    pose.orientation.w = 1.0
+    node._fk_pose_for_joints = Mock(return_value=pose)
+    node.stop_touch_guarded_motion = Mock()
+    worker = Mock()
+    monkeypatch.setattr(weld_runtime_node.threading, "Thread", Mock(return_value=worker))
+
+    def send(_client, _goal, _label, **_kw):
+        node.update_fastech_touch_input(True)
+        worker.start.assert_called_once()
+        node._fk_pose_for_joints.assert_not_called()
+        node.measured_joint_snapshots["right"] = {**edge_sample, "positions": dict.fromkeys(names, 1.0)}
+        node.touch_guard_stop_complete.set()
+        node.touch_guard_stop_success = True
+        return SimpleNamespace(success=False, message="canceled")
+
+    node._send_action_goal_and_wait = send
+    step = {"planning_group": "right_manipulator", "interpolation_step": .002, "velocity_scale": .2,
+            "points": (pose, pose), "touch_guard": True, "plate_groove_entry": True, "continue_after_touch": True}
+    success, message = node.run_sequence_cartesian_motion(step, True)
+    assert "stopped by Fastech DI0" in message
+    node._current_tcp_pose.assert_not_called()
+    if stale:
+        assert not success and node.touch_guard_edge_pose is None and "500 ms" in message
+        node._fk_pose_for_joints.assert_not_called()
+    else:
+        assert success and node.touch_guard_edge_pose is pose and "관절 FK" in message
+        node._fk_pose_for_joints.assert_called_once_with("right_manipulator", names, values)
 
 
 def test_deactivation_stop_does_not_repeat_direct_stop():

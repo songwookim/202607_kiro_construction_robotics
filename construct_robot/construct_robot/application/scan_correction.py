@@ -288,7 +288,7 @@ def _find(doc, key):
     return None
 
 
-def load_estimate_detail(scan_dir):
+def load_estimate_detail(scan_dir, *, wire_tcp_m=None):
     """Seam frame and per pass: aim points, Hongik TCP poses, tcp_to_aim L of <scan_dir>/hongik_estimate."""
     out = Path(scan_dir).expanduser() / "hongik_estimate"
     est = json.loads((out / "estimate.json").read_text())
@@ -305,7 +305,7 @@ def load_estimate_detail(scan_dir):
         if aim is None or L is None:
             raise ValueError(f"{path.name}: no aim point / tcp_to_aim in the info file")
         row = {"k": int(doc["pass"]), "role": _find(info, "role") or "", "hongik_L_m": float(L) * 1e-3,
-               "L_m": wire_tip_model(float(L) * 1e-3)}
+               "L_m": wire_tip_model(float(L) * 1e-3) if wire_tcp_m is None else wire_tcp_m}
         for end in ENDS:
             row[f"tcp_{end}"], row[f"quat_{end}"] = _pose_from_doc(doc[f"current_{end}"])
             row[f"aim_{end}"] = np.asarray(aim[end], float)

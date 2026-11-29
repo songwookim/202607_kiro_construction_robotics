@@ -1,0 +1,100 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Workpiece grid (10 mm)
+      Enabled: true
+      Alpha: 0.35
+      Cell Size: 0.01
+      Plane Cell Count: 46
+      Color: 115; 133; 147
+      Reference Frame: <Fixed Frame>
+      Value: true
+    - Class: rviz_default_plugins/Axes
+      Name: Workpiece origin
+      Enabled: true
+      Length: 0.018
+      Radius: 0.001
+      Reference Frame: plate_workpiece
+      Value: true
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Sections and pass poses
+      Enabled: true
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /hongik_scanner/estimate_markers
+      Value: true
+    - Class: rviz_default_plugins/PointCloud2
+      Name: Raw scan before touch registration
+      Enabled: true
+      Alpha: 0.5
+      Color: 139; 151; 163
+      Color Transformer: FlatColor
+      Style: Points
+      Size (Pixels): 2
+      Topic:
+        Depth: 1
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+        Value: /hongik_scanner/scan_cloud
+      Value: true
+    - Class: rviz_default_plugins/TF
+      Name: Workpiece and pass TF
+      Enabled: true
+      Frame Timeout: 2
+      Marker Scale: 0.25
+      Show Axes: false
+      Show Arrows: false
+      Show Names: false
+      Frames:
+        All Enabled: false
+        plate_workpiece:
+          Value: true
+        plate_pass/start_tcp:
+          Value: true
+        plate_pass/goal_tcp:
+          Value: true
+        plate_pass/start_wire:
+          Value: true
+        plate_pass/goal_wire:
+          Value: true
+      Value: true
+  Enabled: true
+  Global Options:
+    Background Color: 25; 33; 41
+    Fixed Frame: plate_workpiece
+    Frame Rate: 15
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Transformation:
+    Current:
+      Class: rviz_default_plugins/TF
+  Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Distance: 0.47
+      Focal Point:
+        X: 0
+        Y: 0
+        Z: 0.009
+      Name: Current View
+      Near Clip Distance: 0.001
+      Pitch: 0.65
+      Yaw: 1.0
+      Target Frame: plate_workpiece
+      Value: Orbit (rviz_default_plugins)
+Window Geometry:
+  Height: 720
+  Width: 1060

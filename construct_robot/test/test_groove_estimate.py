@@ -131,3 +131,19 @@ def test_known_specimen_length_moves_both_ends_out_alike():
 def test_the_specimen_length_is_recognised_from_the_scan(scanned, length):
     from construct_robot.application.kiro_estimate import specimen_length_for
     assert specimen_length_for(scanned, {"weld_length_mm": 200.0}) == length
+
+
+@pytest.mark.parametrize("direction,design_s,design_e", [("S->E", .001, .201), ("E->S", -.005, .195)])
+def test_design_length_starts_at_observed_overlap_in_weld_order(direction, design_s, design_e):
+    from construct_robot.core.groove_estimate import fit_ends_to_length, register_length_at_weld_start
+
+    u = np.array([1., 0., 0.])
+    corners = {"S": [.001, .01, .01], "E": [.195, .01, .01]}
+    g = {"u": u, "length_mm": 197., "S": 0. * u, "E": .197 * u, "end_side_difference_mm": [-2., 4.],
+         "opening_landmarks_world_m": {"bevel_top": corners}}
+    for source in (g, fit_ends_to_length(g, 200.)):
+        result = register_length_at_weld_start(source, 200., direction)
+        assert result["material_length_mm"] == pytest.approx(194.)
+        for key, station in (("S", design_s), ("E", design_e)):
+            np.testing.assert_allclose(result[key], station * u)
+            np.testing.assert_allclose(result["opening_landmarks_world_m"]["bevel_top"][key], corners[key])

@@ -1,0 +1,184 @@
+format_version: 1
+note: 4-PASS PARAMS / 3G MULTIPASS PARAMS Apply P# gives the taught weld states these
+  ORIENTATIONS (positions kept, joints by MoveIt IK); the newest <name>_*.yaml is
+  used
+weld_position: 1G
+specimen: H-beam
+derived_from: hbeam_p1_20261127-091027.yaml
+source: '2026-11-27 operator (''이 값으로 맞춰줘''): plain 1G H-beam P1 = the corrected P1
+  from the 11-26 23:35 Hongik top_flange scan (runs/20261126_233501_343_ps/weld_pass_1.json);
+  all six states copied unchanged (positions, torch, joints) from the saved corrected
+  target. Replaces hbeam_p{k}_20261124-132600 (11-24 P/L based) for Apply P{k} without
+  ''보정 목표 사용''. | 2026-11-27 operator: END, GOAL WAIT and finish +1.5 mm World x (toward
+  the left arm), IK by live /compute_ik'
+states:
+  weld_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.003484273868679
+      - 0.7023499042994248
+      - 1.6047177017679963
+      - 1.5028258407933799
+      - -0.31683504085054126
+      - -2.359377187938491
+    tcp_pose_world:
+      position_m:
+        x: 0.10499350934377726
+        y: -2.0070076690830128
+        z: 1.1390025009716085
+      orientation_xyzw:
+        x: -0.510844673603251
+        y: 0.8276159203460925
+        z: -0.2291581277711252
+        w: -0.0397008855985733
+  weld_start_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.004698036522594
+      - 0.737107884575744
+      - 1.6098718839816484
+      - 1.3841885388232171
+      - -0.3228533849339463
+      - -2.2335358326974117
+    tcp_pose_world:
+      position_m:
+        x: 0.10901527561851025
+        y: -1.998070062033487
+        z: 1.0970291594220123
+      orientation_xyzw:
+        x: -0.5107973367266594
+        y: 0.8276348990621782
+        z: -0.2291911315389976
+        w: -0.039723794772953014
+  weld_start:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.012491016245795
+      - 0.7381903041244312
+      - 1.6211594993274396
+      - 1.357189502081821
+      - -0.33078547991288487
+      - -2.199113392774256
+    tcp_pose_world:
+      position_m:
+        x: 0.11331756526025641
+        y: -1.996670183753507
+        z: 1.0846598894266202
+      orientation_xyzw:
+        x: -0.5107741872403683
+        y: 0.8276445800705217
+        z: -0.22920699277482245
+        w: -0.03972824174255417
+  weld_goal_wait:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.067664409660966
+      - 0.5758861680608712
+      - 1.9004868289213668
+      - 1.139070179917027
+      - -0.40319338140527344
+      - -1.921435867193317
+    tcp_pose_world:
+      position_m:
+        x: 0.11171078693977496
+        y: -1.7992591222259806
+        z: 1.103755493578724
+      orientation_xyzw:
+        x: -0.5107670764374929
+        y: 0.8276472422423365
+        z: -0.2292163449287768
+        w: -0.03971024116828876
+  weld_end:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.068282448238079
+      - 0.5895048812860353
+      - 1.9017108886958682
+      - 1.1088484389280817
+      - -0.40994887494517845
+      - -1.8880000829104793
+    tcp_pose_world:
+      position_m:
+        x: 0.11220547297624385
+        y: -1.798765970884163
+        z: 1.0890923565301656
+      orientation_xyzw:
+        x: -0.5107670764374929
+        y: 0.8276472422423365
+        z: -0.2292163449287768
+        w: -0.03971024116828876
+  weld_finish:
+    planning_group: right_manipulator
+    joint_state:
+      names:
+      - right_manipulator_joint1
+      - right_manipulator_joint2
+      - right_manipulator_joint3
+      - right_manipulator_joint4
+      - right_manipulator_joint5
+      - right_manipulator_joint6
+      positions_rad:
+      - 5.064631925997255
+      - 0.5405452641104526
+      - 1.8818424334105053
+      - 1.2566570056491366
+      - -0.3817256709512897
+      - -2.0511259915757445
+    tcp_pose_world:
+      position_m:
+        x: 0.11223169209935242
+        y: -1.8097820949933867
+        z: 1.1508155491278877
+      orientation_xyzw:
+        x: -0.5107345280300492
+        y: 0.8276651810734887
+        z: -0.22922259406320136
+        w: -0.03971891599035643
+taught:
+  weld_wait: '2026-11-27T08:13:19+09:00'
+  weld_start_wait: '2026-11-27T08:13:19+09:00'
+  weld_start: '2026-11-27T09:10:27+09:00'
+  weld_goal_wait: '2026-11-27T09:43:07+09:00'
+  weld_end: '2026-11-27T09:43:07+09:00'
+  weld_finish: '2026-11-27T09:43:07+09:00'
+saved: '2026-11-27T09:43:07+09:00'

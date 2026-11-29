@@ -2,7 +2,7 @@ format_version: 1
 welding_position: 3G
 values:
   teaching_pose_name: "7 \xB7 Weld end pose"
-  velocity_percent: 40.6
+  velocity_percent: 33.305263157894736
   speed_mode: scale
   tcp_speed_mm_s: 10.0
   interpolation_step_mm: 5.0

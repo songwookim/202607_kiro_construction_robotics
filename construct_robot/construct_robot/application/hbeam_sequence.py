@@ -85,6 +85,15 @@ def plan(first=0, last=None, stages=STAGES):
     return [(i, action) for i in range(first, last + 1) for action in actions(stages[i])]
 
 
+def scan_pass(index, stages=STAGES):
+    """The weld immediately following this scan in the operator's sequence."""
+    scan = stages[index]
+    weld = next((row for row in stages[index + 1:] if row.kind in ("scan", "weld")), None)
+    if scan.kind != "scan" or weld is None or weld.kind != "weld" or weld.position != scan.position:
+        raise ValueError("스캔에 대응하는 용접 패스를 찾을 수 없습니다.")
+    return weld.k
+
+
 def summary(stages=STAGES):
     return " → ".join(stage.text for stage in stages)
 
@@ -131,7 +140,52 @@ def without_cut_lead_in(steps):
     return rest
 
 
+FAKE_ARC_SPEED_FACTOR = 2.0       # operator 2026-11-27: "2배속", FAKE ARC motion tests only
+# 2026-11-27 09:20: the first 2배속 run (GUI 33 % -> 67 %) aborted the blended init -> 1G ref -> cleaner start joint move
+# ("State tolerances failed for joint 5: Position Error 0.150012 / Tolerance 0.15"): the real wrist lags its command by
+# a roughly constant time, so the lag grows with speed and the ~140 deg wrist turn crossed the 0.15 rad path tolerance.
+# Joint moves of a 2배속 run therefore go at most this velocity scale (never slower than the GUI value).
+FAKE_ARC_JOINT_SCALE_MAX = 0.5
+
+
+def faster_joint_scale(scale, factor=FAKE_ARC_SPEED_FACTOR):
+    """A joint move's velocity scale in a 2배속 run: x factor, at most FAKE_ARC_JOINT_SCALE_MAX unless already above."""
+    scale = float(scale)
+    return min(scale * float(factor), max(scale, FAKE_ARC_JOINT_SCALE_MAX))
+
+
+def faster_rows(steps, factor=FAKE_ARC_SPEED_FACTOR):
+    """Copies of built rows for a FAKE ARC motion test at `factor` x speed: every robot motion's velocity_scale x
+    factor (Cartesian at most 1.0, joint moves faster_joint_scale) and the weld scenario's TCP speeds (weld travel, approach / exit lines) x factor. Touch-guarded
+    rows (the start-wait approach, the start touch / H-beam entry and its searches) keep their speeds; IO rows and
+    timings unchanged. The caller makes sure the ARC is fake."""
+    factor = float(factor)
+    if not factor >= 1.0:
+        raise ValueError("speed factor must be >= 1")
+    rows = []
+    for step in steps:
+        row = dict(step)
+        if row.get("type") in ("named_pose", "motion") and not row.get("touch_guard"):
+            if row.get("velocity_scale"):
+                row["velocity_scale"] = (faster_joint_scale(row["velocity_scale"], factor) if row["type"] == "named_pose"
+                                         else min(1.0, float(row["velocity_scale"]) * factor))
+            if row.get("weld_scenario_id") is not None and row.get("tcp_speed_m_s"):
+                row["tcp_speed_m_s"] = float(row["tcp_speed_m_s"]) * factor
+        row["fake_arc_speed_factor"] = factor      # run_sequence refuses these rows without FAKE ARC
+        rows.append(row)
+    return rows
+
+
 JOINT_LIMIT_RAD = 2.0 * math.pi - 0.01      # RB20 arm joints +-360 deg (a little margin)
+
+
+def nearest_joint_angle(value, reference):
+    """Keep the equivalent angle nearest the reference within the arm's limits."""
+    if abs(value - reference) <= math.pi:
+        return value
+    choices = (value + turns * 2.0 * math.pi for turns in (-2, -1, 0, 1, 2))
+    return min((v for v in choices if abs(v) <= JOINT_LIMIT_RAD or v == value),
+               key=lambda v: (abs(v - reference), v != value))
 
 
 def init_move_step(taught_pose, velocity_scale, robot_q=None):
@@ -148,10 +202,7 @@ def init_move_step(taught_pose, velocity_scale, robot_q=None):
     for name, value in zip(names, positions):
         value = float(value)
         if robot_q and robot_q.get(name) is not None:
-            now = float(robot_q[name])
-            choices = [value + turns * 2.0 * math.pi for turns in (-2, -1, 0, 1, 2)]
-            value = min((v for v in choices if abs(v) <= JOINT_LIMIT_RAD or v == value),
-                        key=lambda v: (abs(v - now), v != value))
+            value = nearest_joint_angle(value, float(robot_q[name]))
         q.append(value)
     # its own pose name: "robot_start" would arm the teaching-pose touch guard (and skip the % speed retime) -
     # the init move runs like the scan reference moves

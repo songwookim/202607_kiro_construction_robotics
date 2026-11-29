@@ -133,6 +133,34 @@ def test_pass_2_waits_move_across_the_seam_onto_the_groove_centre(tmp_path):
     np.testing.assert_allclose(root, [0.05, 0.00225, 0.005], atol=1e-12)        # 3G root: floor centre, 2.25 mm
 
 
+@pytest.mark.parametrize("bevel_sign", (-1, 1))
+def test_flat_plate_root_waits_centre_in_the_gap_and_preserve_the_aim(teaching, monkeypatch, bevel_sign):
+    from construct_robot.application import kiro_estimate as ke
+
+    scan = write_four_pass_estimate(teaching)
+    path = scan / "hongik_estimate/estimate.json"
+    estimate = json.loads(path.read_text())
+    root = dict(start=AIM["start"], goal=np.array([AIM["start"][0], *AIM["goal"][1:]]))
+    estimate.update(estimator="kiro", bevel_sign_w=bevel_sign, groove={"root_gap_mm": 6.0},
+                    ends={name: {"point_m": root[end].tolist()} for name, end in (("S", "start"), ("E", "goal"))})
+    path.write_text(json.dumps(estimate))
+    monkeypatch.setattr(ke, "groove_centre_probe_offset", lambda *args, **kwargs: None)
+    orientations = teach_all()
+    postures = {1: {"states": {
+        name: {"orientation_xyzw": quat, "names": NAMES, "positions": [0.1] * 6}
+        for name, quat in (("weld_start", Q13), ("weld_end", Q2))
+    }}}
+    row = fp.four_pass_targets(scan, None, orientations, passes=(1,), plate_postures=postures)[1]
+    legacy = fp.four_pass_targets(scan, None, orientations, passes=(1,))[1]
+    for end, far_wait, quat in (("start", "weld_wait", Q13), ("goal", "weld_finish", Q2)):
+        np.testing.assert_allclose(row[end][1], quat)
+        np.testing.assert_allclose(aim_from_tcp(*row[end], L), AIM[end], atol=1e-12)
+        np.testing.assert_allclose(aim_from_tcp(*legacy[f"{end}_wait"], L), AIM[end] + [0, 0, .005], atol=1e-12)
+        centre = np.array([root[end][0] - bevel_sign * .003, *AIM[end][1:]])
+        for name, lift in ((f"{end}_wait", .005), (far_wait, .100)):
+            np.testing.assert_allclose(aim_from_tcp(*row[name], L), centre + [0, 0, lift], atol=1e-12)
+
+
 def test_written_pass_files_load_as_4_pass_teaching(teaching):
     scan = write_four_pass_estimate(teaching)
     orientations = teach_all()
@@ -299,7 +327,9 @@ def test_seeded_ik_refuses_another_arm_branch_and_retries_from_the_current_joint
 
         def call_async(request):
             seeds.append(tuple(request.ik_request.robot_state.joint_state.position))
-            return SimpleNamespace(add_done_callback=lambda cb: cb(SimpleNamespace(result=lambda: response)))
+            future = SimpleNamespace(result=lambda: response)
+            future.add_done_callback = lambda cb: cb(future)
+            return future
         host = SimpleNamespace(ik_client=SimpleNamespace(wait_for_service=lambda timeout_sec: True, call_async=call_async),
                                get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=Time)),
                                get_logger=Mock(), latest_joint_positions=dict(zip(NAMES, current)),
@@ -1041,6 +1071,63 @@ def test_surface_band_estimate_cannot_generate_root_or_fill(teaching):
     assert set(fp.four_pass_targets(scan, None, orientations, passes=(3,))) == {3}
 
 
+def test_plate_1g_p2_uses_the_groove_layout_and_separate_taught_angles(teaching, monkeypatch):
+    from construct_robot.application import kiro_estimate as ke
+
+    scan = write_four_pass_estimate(teaching)
+    monkeypatch.setattr(sc, "load_design_layout", lambda: {2: [0., .005, .005]})
+    postures = {2: {"states": {
+        name: {"orientation_xyzw": quat, "names": NAMES, "positions": [0.] * 6,
+               "position_m": [0.8, -1.1, 0.3]}
+        for name, quat in (("weld_start", Q13), ("weld_end", Q2))
+    }}}
+    offsets = {"start": [0., .002, .003], "goal": [0., .003, .004]}
+    monkeypatch.setattr(ke, "adjust_plate_aim_to_bead", lambda _, end, aim, points, cap: (
+        aim + [0., 0., .0005], {"method": "bead_height_trim", "normal_shift_mm": .5},
+    ))
+    targets = fp.four_pass_targets(scan, None, teach_all(), passes=(2,), plate_postures=postures,
+                                   plate_after_pass=1, plate_offsets=offsets)
+    frame = sc.load_estimate_detail(scan)["frame"]
+    for end, quat in (("start", Q13), ("goal", Q2)):
+        tcp, actual_quat = targets[2][end]
+        np.testing.assert_allclose(actual_quat, quat)
+        expected = AIM[end] + [.005, 0., .0055] + frame.to_world(offsets[end])
+        np.testing.assert_allclose(aim_from_tcp(tcp, quat, L), expected, atol=1e-10)
+        assert targets[2]["rescan_bead_adjustment"][end]["normal_shift_mm"] == .5
+
+
+def test_plate_1g_cap_trims_the_geometric_aim_without_a_defect_search(teaching, monkeypatch):
+    from construct_robot.application import kiro_estimate as ke
+
+    scan = write_four_pass_estimate(teaching)
+    path = scan / "hongik_estimate/estimate.json"
+    est = json.loads(path.read_text())
+    est["groove"] = {"allowed_passes": [4]}
+    path.write_text(json.dumps(est))
+    teach_all()
+    orientations = fp.load_pass_orientations()
+    postures = {4: {"states": {"weld_start": {
+        "orientation_xyzw": DOWN, "names": NAMES, "positions": [0.] * 6,
+    }}}}
+    nominal = {end: AIM[end] + [.002, 0., .011] for end in AIM}
+    monkeypatch.setattr(ke, "estimate_points", lambda _: np.empty((0, 3)))
+    def cap_aim(_, end, aim, points):
+        assert not len(points)
+        return nominal[end], {"alignment_source": "measured_bead_edges"}
+
+    def trim(_, end, aim, points, cap):
+        assert cap
+        np.testing.assert_allclose(aim, nominal[end])
+        return aim + [0., 0., -.0002], {"normal_shift_mm": -.2}
+
+    monkeypatch.setattr(ke, "cap_aim_3g", cap_aim)
+    monkeypatch.setattr(ke, "adjust_plate_aim_to_bead", trim)
+    goals = fp.four_pass_targets(scan, None, orientations, passes=(4,), plate_postures=postures, plate_after_pass=3)
+    for end in AIM:
+        np.testing.assert_allclose(goals[4][f"aim_{end}"], nominal[end] + [0., 0., -.0002])
+        assert goals[4]["cap_aim_1g"][end]["alignment_source"] == "measured_bead_edges"
+
+
 def test_pre_weld_plate_3g_exports_three_passes_with_independent_touch_offsets(teaching, monkeypatch):
     from construct_robot.application import kiro_estimate as ke
 
@@ -1061,6 +1148,11 @@ def test_pre_weld_plate_3g_exports_three_passes_with_independent_touch_offsets(t
         "weld_end": {"orientation_xyzw": Q2, "names": NAMES, "positions": [0.2] * 6},
     }} for k in (1, 2, 3)}
     plain = fp.four_pass_targets(scan, None, orientations, position="3G", passes=(1, 2, 3), plate_postures=postures)
+    legacy = {"file": "old_3g.yaml", "note": "", "end_inset_m": 0.,
+              "tcp_shift_world_m": np.array([.001, .004, -.002]),
+              "start_shift_world_m": np.array([.001, .002, .003]), "goal_shift_world_m": np.zeros(3),
+              "pass_translation_world_m": {2: np.array([0., 0., .0079])}}
+    monkeypatch.setattr(fp, "load_target_adjustment", lambda _: legacy)
     offsets = {"start": [.003, .002, .001], "goal": [.001, -.004, .002]}
     folder, targets = fp.write_four_pass_teaching(
         scan, None, orientations, position="3G", passes=(1, 2, 3), out_dir=teaching / "plate",
@@ -1072,21 +1164,45 @@ def test_pre_weld_plate_3g_exports_three_passes_with_independent_touch_offsets(t
             delta = frame.to_world(offsets[end])
             np.testing.assert_allclose(targets_k[end][0] - plain[k][end][0], delta, atol=1e-10)
             np.testing.assert_allclose(targets_k[side_pose][0] - plain[k][side_pose][0], delta, atol=1e-10)
+            if k == 1:
+                seam_end = np.asarray(est["ends"]["S"]["point_m"])
+                for name in (f"{end}_wait", side_pose):
+                    tip = aim_from_tcp(*targets_k[name], L)
+                    assert (tip - seam_end - delta) @ frame.w == pytest.approx(.0025)
         doc = yaml.safe_load((folder / f"pass_{k}.yaml").read_text())
         assert doc["generated_from"]["plate_touch_offsets_seam_m"] == offsets
+        assert "target_adjustment" not in doc["generated_from"]
         assert doc["poses"]["weld_end"]["joint_state"]["positions_rad"] == [0.2] * 6
         assert "target_review_required" not in doc
         assert doc["poses"]["weld_end"]["capture_provenance"]["plate_after_pass"] == 0
     assert not (sc.history_dir(scan) / "four_pass_3G").exists()
 
     monkeypatch.setattr(ke, "estimate_points", lambda *_: np.zeros((1, 3)))
-    monkeypatch.setattr(ke, "fill_aim_3g", lambda _scan, end, aim, _pts: (
-        aim, {"method": "groove_fallback", "reason": "missing toe"} if end == "goal"
-        else {"method": "bevel_bead_toe"}
-    ))
+    monkeypatch.setattr(ke, "fill_aim_3g", lambda *args: pytest.fail("flat plate must use the nominal fill layout"))
     measured = fp.four_pass_targets(scan, None, orientations, position="3G", passes=(2, 3),
                                     plate_postures=postures, plate_after_pass=1)
-    assert measured[2]["fill_aim_3g"]["start"]["method"] == "bevel_bead_toe"
-    assert len(measured[2]["target_review_required"]) == 1
-    assert "goal" in measured[2]["target_review_required"][0]
-    assert "target_review_required" not in measured[3]
+    for end in AIM:
+        assert measured[2]["rescan_bead_adjustment"][end]["method"] == "nominal"
+        np.testing.assert_allclose(measured[2][end][0], plain[2][end][0], atol=1e-10)
+    assert "target_review_required" not in measured[2]
+    assert "rescan_bead_adjustment" not in measured[3]
+
+    cap_reference = {"file": "cap_geometry.yaml", "id": "taught", "reference_scan": "old",
+                     "ends": {end: {"inset_mm": 4., "opening_fraction": .5, "above_top_mm": 1.} for end in AIM}}
+    monkeypatch.setattr(fp, "load_cap_reference", lambda: cap_reference)
+    cap_args = dict(position="3G", passes=(3,), plate_postures=postures, plate_after_pass=2, plate_offsets=offsets)
+    cap = fp.four_pass_targets(scan, None, orientations, **cap_args)[3]
+    cap_reference["origin_offset_travel_bevel_normal_mm"] = [2., -3., 4.]
+    corrected_cap = fp.four_pass_targets(scan, None, orientations, **cap_args)[3]
+    for end in AIM:
+        assert corrected_cap["cap_aim_3g"][end]["method"] == "cap_taught_rule"
+        np.testing.assert_allclose(corrected_cap[f"aim_{end}"], cap[f"aim_{end}"], atol=1e-10)
+
+    # Loading all references in Welding must also leave a flat-plate file unmodified.
+    saved = folder / "pass_2.yaml"
+    doc = yaml.safe_load(saved.read_text())
+    doc["generated_from"]["target_adjustment"] = {"tcp_shift_world_m": [.002, .003, .004]}
+    saved.write_text(yaml.safe_dump(doc))
+    previous = saved.read_bytes()
+    assert fp.sync_target_adjustment(folder, "3G") == []
+    assert saved.read_bytes() == previous

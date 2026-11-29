@@ -51,6 +51,7 @@ from construct_robot.core.trajectory_limits import (SERVO_LAG_REALIZED_TOLERANCE
 PLANNING_TIMEOUT = 30.0
 EXECUTION_TIMEOUT = 120.0
 LINEAR_TCP_RAMP_DURATION_S = 1.0
+HBEAM_ENDPOINT_ACTION = "cartesian_path_hbeam_endpoint"
 
 
 def weave_acceleration_factor(request):
@@ -212,8 +213,7 @@ class CartesianPathActionServer(Node):
         self.declare_parameter("path_deviation_limit_mm", PATH_DEVIATION_LIMIT_MM)
         self.declare_parameter("path_orientation_limit_deg", PATH_ORIENTATION_LIMIT_DEG)
         self._approved_plan_lock = threading.Lock()
-        self._approved_plan_signature = None
-        self._approved_plan_response = None
+        self._approved_plans = {}
         self._execute_handle_lock = threading.Lock()
         self._execute_calls = {}
         self._canceled_execute_goals = set()
@@ -255,6 +255,16 @@ class CartesianPathActionServer(Node):
         self._plate_server = ActionServer(
             self, CartesianPath, "cartesian_path_plate",
             execute_callback=lambda handle: self.execute_callback(handle, plate_joint_path=True),
+            goal_callback=self.goal_callback, cancel_callback=self.cancel_callback, callback_group=callback_group,
+        )
+        self._plate_p1_server = ActionServer(
+            self, CartesianPath, "cartesian_path_plate_p1",
+            execute_callback=lambda handle: self.execute_callback(handle, plate_joint_path=True),
+            goal_callback=self.goal_callback, cancel_callback=self.cancel_callback, callback_group=callback_group,
+        )
+        self._hbeam_endpoint_server = ActionServer(
+            self, CartesianPath, HBEAM_ENDPOINT_ACTION,
+            execute_callback=lambda handle: self.execute_callback(handle, avoid_collisions=False),
             goal_callback=self.goal_callback, cancel_callback=self.cancel_callback, callback_group=callback_group,
         )
         self.get_logger().info(
@@ -400,6 +410,8 @@ class CartesianPathActionServer(Node):
         waypoints=None,
         start_state=None,
         publish=True,
+        *,
+        avoid_collisions=True,
     ):
         if request.waypoint_hold_s:
             return self.plan_with_holds(request, start_state, publish)
@@ -419,7 +431,7 @@ class CartesianPathActionServer(Node):
         cartesian.waypoints = effective_waypoints
         cartesian.max_step = request.interpolation_step
         cartesian.jump_threshold = 0.0
-        cartesian.avoid_collisions = True
+        cartesian.avoid_collisions = avoid_collisions
         response = self._wait_for_future(
             self._cartesian_client.call_async(cartesian),
             PLANNING_TIMEOUT,
@@ -429,7 +441,7 @@ class CartesianPathActionServer(Node):
             raise RuntimeError("MoveIt Cartesian service returned no response")
         if (response.fraction >= 0.999 and len(response.solution.joint_trajectory.points) < 2
                 and 1e-5 < cartesian_path_length(effective_waypoints) <= SHORT_PATH_MAX_LENGTH_M):
-            self._rebuild_short_path(request, effective_waypoints, response)
+            self._rebuild_short_path(request, effective_waypoints, response, avoid_collisions=avoid_collisions)
         if request.tcp_speed_m_s > 0.0:
             applied_scale, achieved_speed = scale_trajectory_to_tcp_speed(
                 response.solution,
@@ -613,10 +625,10 @@ class CartesianPathActionServer(Node):
             self.publish_trajectories(combined.start_state, [combined.solution])
         return combined
 
-    def _rebuild_short_path(self, request, waypoints, response):
+    def _rebuild_short_path(self, request, waypoints, response, *, avoid_collisions=True):
         """A short complete path MoveIt returned as one point at t = 0 (its time parameterization drops joint motion
-        below ~1 mrad; 2026-11-08 14:13 a 1.4 mm weave leg): IK every waypoint (collision-checked, seeded from the
-        previous knot), a smoothstep along the knots by Cartesian length at the requested TCP speed (or 10 mm/s),
+        below ~1 mrad; 2026-11-08 14:13 a 1.4 mm weave leg): solve IK at every waypoint with the requested
+        collision policy and the previous knot as the seed. Fit a smoothstep at the requested TCP speed (or 10 mm/s),
         stretched only as the joint velocity / acceleration limits need (as MoveIt's own time-optimal legs; 14:28:
         the jerk limit stretched a 1.4 mm leg 39x - a 2.3 s stop at the weld start). The caller's path-fidelity check
         verifies the TCP path as for any plan."""
@@ -640,7 +652,7 @@ class CartesianPathActionServer(Node):
             ik.ik_request.ik_link_name = tip_link_for_group(request.planning_group)
             ik.ik_request.pose_stamped.header.frame_id = self.get_parameter("planning_frame").value
             ik.ik_request.pose_stamped.pose = copy.deepcopy(pose)
-            ik.ik_request.avoid_collisions = True
+            ik.ik_request.avoid_collisions = avoid_collisions
             ik.ik_request.timeout.nanosec = 500_000_000
             result = self._wait_for_future(self._ik_client.call_async(ik), PLANNING_TIMEOUT, "short path IK")
             if result is None or result.error_code.val != 1:
@@ -795,28 +807,24 @@ class CartesianPathActionServer(Node):
         state.joint_state.position = positions
         return state
 
-    def approve_plan(self, request, response):
+    def approve_plan(self, request, response, *, avoid_collisions=True):
         with self._approved_plan_lock:
-            self._approved_plan_signature = self.plan_signature(request)
-            self._approved_plan_response = copy.deepcopy(response)
+            self._approved_plans[avoid_collisions] = self.plan_signature(request), copy.deepcopy(response)
 
-    def approved_plan(self, request):
+    def approved_plan(self, request, *, avoid_collisions=True):
         signature = self.plan_signature(request)
         with self._approved_plan_lock:
-            if (
-                self._approved_plan_response is None
-                or signature != self._approved_plan_signature
-            ):
+            planned_signature, response = self._approved_plans.get(avoid_collisions, (None, None))
+            if signature != planned_signature:
                 raise RuntimeError(
                     "No matching approved plan. Press Plan Preview again "
                     "after every path or speed change."
                 )
-            return copy.deepcopy(self._approved_plan_response)
+            return copy.deepcopy(response)
 
-    def consume_approved_plan(self):
+    def consume_approved_plan(self, *, avoid_collisions=True):
         with self._approved_plan_lock:
-            self._approved_plan_signature = None
-            self._approved_plan_response = None
+            self._approved_plans.pop(avoid_collisions, None)
 
     def execute_moveit_trajectory(self, trajectory, goal_handle=None):
         key = None if goal_handle is None else bytes(goal_handle.goal_id.uuid)
@@ -884,21 +892,27 @@ class CartesianPathActionServer(Node):
                 )
         return CancelResponse.ACCEPT
 
-    def execute_callback(self, goal_handle, *, plate_joint_path=False):
+    def execute_callback(self, goal_handle, *, plate_joint_path=False, avoid_collisions=True):
         key = bytes(goal_handle.goal_id.uuid)
         try:
-            if plate_joint_path:
-                return self._execute_callback(goal_handle, plate_joint_path=True)
-            return self._execute_callback(goal_handle)
+            return self._execute_callback(goal_handle, plate_joint_path=plate_joint_path, avoid_collisions=avoid_collisions)
         finally:
             with self._execute_handle_lock:
                 self._canceled_execute_goals.discard(key)
 
-    def _execute_callback(self, goal_handle, *, plate_joint_path=False):
+    def _execute_callback(self, goal_handle, *, plate_joint_path=False, avoid_collisions=True):
         request = goal_handle.request
         result = CartesianPath.Result()
         received = time.monotonic()
         approved_execute = bool(request.execute_requested and request.reuse_approved_plan)
+        use_moveit = self.get_parameter("use_moveit").value
+        if not avoid_collisions and (
+            not use_moveit or request.planning_group != "right_manipulator" or not request.start_joint_positions
+            or request.waypoint_hold_s or (request.execute_requested and not approved_execute)
+        ):
+            goal_handle.abort()
+            result.message = "H형강 끝점 접근에는 오른팔의 시작 관절값과 사전 계획이 필요합니다."
+            return result
         if not approved_execute:
             self.publish_weld_markers(
                 request.waypoints,
@@ -906,7 +920,6 @@ class CartesianPathActionServer(Node):
             )
 
         moveit_plan = None
-        use_moveit = self.get_parameter("use_moveit").value
         if plate_joint_path and not use_moveit:
             goal_handle.abort()
             result.success = False
@@ -915,13 +928,14 @@ class CartesianPathActionServer(Node):
         if use_moveit:
             try:
                 if request.reuse_approved_plan:
-                    moveit_plan = self.approved_plan(request)
+                    moveit_plan = self.approved_plan(request, avoid_collisions=avoid_collisions)
                     self.get_logger().info(
                         "Using the exact matching GUI-approved trajectory"
                     )
                 else:
                     moveit_plan = self.plan_with_moveit(
                         request, start_state=self._requested_start_state(request),
+                        avoid_collisions=avoid_collisions,
                         **({"publish": False} if plate_joint_path else {}))
                 if moveit_plan.fraction < 0.999:
                     goal_handle.abort()
@@ -940,7 +954,7 @@ class CartesianPathActionServer(Node):
                     if not approved_execute:
                         self.publish_trajectories(moveit_plan.start_state, [moveit_plan.solution])
                 if not request.execute_requested:
-                    self.approve_plan(request, moveit_plan)
+                    self.approve_plan(request, moveit_plan, avoid_collisions=avoid_collisions)
             except (RuntimeError, ValueError) as error:
                 goal_handle.abort()
                 result.success = False
@@ -994,7 +1008,7 @@ class CartesianPathActionServer(Node):
                 result.sampled_path = sampled_path
                 return result
             if request.reuse_approved_plan:
-                self.consume_approved_plan()
+                self.consume_approved_plan(avoid_collisions=avoid_collisions)
             self.get_logger().info(
                 f"Cartesian goal -> trajectory sent in {time.monotonic() - received:.3f} s "
                 f"({len(request.waypoints)} waypoints, {'approved plan' if approved_execute else 'planned now'})"

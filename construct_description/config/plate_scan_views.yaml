@@ -1,0 +1,68 @@
+schema: construct_robot.plate_scan_views/2
+specimen:
+  thickness_mm: 10.0
+  root_gap_mm: 5.0
+  bevel_deg: 30
+  plate_width_mm: 300.0
+  backing_width_mm: 35.0
+  backing_thickness_mm: 10.0
+  end_overtravel_mm: 25.0
+views:
+  1G:
+    nominal_axis_world:
+    - -0.046061103912845375
+    - -0.9988791876079501
+    - 0.010896938561432045
+    nominal_normal_world:
+    - -0.015806210911949524
+    - 0.011635932659517281
+    - 0.9998073658299134
+    optical_orientation_xyzw:
+    - 0.7053843046066397
+    - -0.6916548014802256
+    - -0.049325275616132334
+    - -0.14701576646519848
+    standoff_mm: 370
+    end_offsets_mm:
+    - -26.405
+    - 26.405
+    simulation:
+      rank: 1
+      optical_points_tested: 162
+      face_station_groups: 27
+      minimum_projected_support: 0.246
+      collision_samples: 36
+      cartesian_waypoints: 46
+      ray_angle_from_normal_deg: 17.84
+      virtual_seam_length_mm: 198.93
+      reference_scan: 20261105-234128_scan
+      reference_standoff_mm: 365.1
+  3G:
+    nominal_axis_world:
+    - -0.007066236016905717
+    - -0.0384975504526277
+    - 0.99923370985856
+    nominal_normal_world:
+    - 0.03522343326331274
+    - 0.9986289664999425
+    - 0.03872333942729806
+    optical_orientation_xyzw:
+    - -0.6916548014802255
+    - 0.7053843046066398
+    - -0.14701576646519848
+    - -0.049325275616132355
+    standoff_mm: 370
+    end_offsets_mm:
+    - -26.405
+    - 26.405
+    simulation:
+      rank: 1
+      optical_points_tested: 180
+      face_station_groups: 30
+      minimum_projected_support: 0.246
+      collision_samples: 24
+      cartesian_waypoints: 34
+      ray_angle_from_normal_deg: 17.84
+      virtual_seam_length_mm: 200.0
+      reference_scan: 20261113-204908_scan
+      reference_standoff_mm: 370.8

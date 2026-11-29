@@ -62,6 +62,25 @@ def test_arm_kinematics_are_preserved_from_local_v4():
             assert ET.tostring(joint).strip() == ET.tostring(new[name]).strip(), name
 
 
+def test_eoat2_part_inertias_sum_to_the_cad_payload_without_counting_the_base_twice():
+    robot = _robot()
+    assert robot.find("link[@name='hongik_eoat_base_link']/inertial") is None
+    joints = {j.find("child").get("link"): j for j in robot.findall("joint")}
+    flange = _zero_joint_pose(joints, "hongik_flange")
+    parts = {"hongik_eoat_bracket_link": 1.5, "hongik_eoat_scanner_link": 1.5, "hongik_torch_body_link": .5}
+    weighted = np.zeros(3)
+    for link, mass in parts.items():
+        inertial = robot.find(f"link[@name='{link}']/inertial")
+        assert float(inertial.find("mass").get("value")) == mass
+        center = np.fromstring(inertial.find("origin").get("xyz"), sep=" ")
+        weighted += mass * (np.linalg.solve(flange, _zero_joint_pose(joints, link)) @ [*center, 1.])[:3]
+        values = inertial.find("inertia").attrib
+        tensor = [[float(values[f"i{''.join(sorted((a, b)))}"]) for b in "xyz"] for a in "xyz"]
+        eigenvalues = np.linalg.eigvalsh(tensor)
+        assert 0. < eigenvalues[0] and eigenvalues[2] <= eigenvalues[:2].sum()
+    np.testing.assert_allclose(weighted / sum(parts.values()), [.002370087, -.002831760, .099004266], atol=1e-9)
+
+
 def test_all_model_meshes_resolve_to_verified_local_assets():
     robot = _robot()
     for mesh in robot.findall(".//mesh"):

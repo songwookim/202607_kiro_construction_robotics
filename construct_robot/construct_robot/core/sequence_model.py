@@ -269,7 +269,12 @@ def validate_managed_weld_sequence(steps, require_complete=False):
                     or step.get("allow_initial_touch_motion", False)
                 ):
                     raise ValueError("Scan start touch requires a guarded motion and a fresh input edge")
-                if step.get("touch_guard", False) and (
+                if step.get("plate_groove_entry") and not step.get("start_touch_probe"):
+                    if (step.get("type") != "motion" or not step.get("touch_guard")
+                            or any(step.get(key) for key in ("allow_initial_touch_motion", "accept_initial_touch",
+                                                            "continue_after_touch"))):
+                        raise ValueError("Flat-plate groove entry must stop on any contact before ARC")
+                elif step.get("touch_guard", False) and (
                     not step.get("continue_after_touch", False)
                     or step.get("accept_initial_touch", False)
                 ):

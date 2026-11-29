@@ -4,7 +4,7 @@ root bead do not move the root corners; a groove filled to the top is refused.""
 import numpy as np
 import pytest
 
-from construct_robot.core.groove_estimate import (LASER_FAN_DEG, GrooveEstimateError, estimate_groove_model,
+from construct_robot.core.groove_estimate import (LASER_FAN_DEG, GrooveEstimateError, _opening_edge_points, estimate_groove_model,
                                                    estimate_groove_outline, fit_ends_to_length)
 
 SPEC = {"thickness_mm": 10.0, "bevel_angle_deg": 30.0, "root_gap_mm": 5.0, "weld_length_mm": 200.0}
@@ -77,6 +77,29 @@ def test_turned_shifted_specimen_and_root_bead_keep_the_root_corners(turn_deg, s
         along, across, normal = (np.asarray(g[f"corner1_{end}"]) - truth[end]) @ frame * 1e3
         # along: the plate ends at 1 mm profile spacing (+-0.5 mm); across / normal: the opening edges
         assert abs(along) < 0.6 and abs(across) < 0.2 and abs(normal) < 0.1, (end, along, across, normal)
+        for feature, expected_across in (("bevel_top", BEVEL_W), ("square_top", -5.0)):
+            landmark = g["opening_landmarks_world_m"][feature][end]
+            along, across, normal = (np.asarray(landmark) - truth[end]) @ frame * 1e3
+            assert abs(along) < .7 and abs(across - expected_across) < .2 and abs(normal - 10.) < .1
+
+
+@pytest.mark.parametrize("grouped", [False, True])
+def test_opening_edge_search_preserves_profile_boundaries_and_rejects_ambiguous_gaps(grouped):
+    left = np.linspace(-15., -10., 51)
+    right = np.linspace(0., 5., 51)
+    profiles = [np.r_[left, right], np.r_[left, right, right + 15.],
+                np.r_[np.linspace(-11., -10., 51), right], np.r_[left[::5], right[::5]]]
+    lateral = np.concatenate(profiles)
+    frame = np.repeat([3, 7, 8, 10], [len(p) for p in profiles])
+    order = np.random.default_rng(4).permutation(len(frame))
+    if grouped:
+        order = order[np.argsort(frame[order], kind="stable")]
+    frame, lateral = frame[order], lateral[order]
+    X = np.column_stack((np.zeros_like(lateral), lateral))
+    lo, hi = _opening_edge_points(X, frame, np.ones(len(frame), dtype=bool), 10.0)
+    assert frame[lo].tolist() == frame[hi].tolist() == [3]
+    assert lateral[lo].tolist() == [-10.]
+    assert lateral[hi].tolist() == [0.]
 
 
 def test_the_bevel_side_comes_from_the_hint_when_the_walls_do_not_show_it():
@@ -92,6 +115,46 @@ def test_a_groove_filled_to_the_top_is_refused():
     P, fi, O, _truth, _T = _scan(fill_depth=0.2)         # the bead is on the plate-top plane: no opening
     with pytest.raises(GrooveEstimateError, match="opening edges"):
         estimate_groove_model(P, fi, O, spec=SPEC, up=(0.0, 1.0, 0.0), bevel_side="right")
+
+
+@pytest.mark.parametrize("anchor", ["bevel_top", "square_top", "hidden", "partial"])
+def test_single_exposed_face_registers_the_design_only_with_physical_support(anchor):
+    points, fi, origins, truth, _ = _scan(turn_deg=3., shift_mm=(16., -2.),
+                                          fill_depth=.9 if anchor == "hidden" else 4.)
+    n = np.array([0., 1., 0.])
+    u, w = truth["u"], truth["w"]
+    square = truth["S"] - .005 * w + .010 * n
+    along, lat = ((points - square) @ np.c_[u, w] * 1e3).T
+    ragged = 5. + BEVEL_W if anchor == "square_top" else 0.
+    shift = np.maximum(0., 1. - np.abs(lat - ragged) / 4.) * np.sin(along / 4.)
+    points += shift[:, None] * .001 * w
+    if anchor == "partial":
+        height = (points - square) @ n * 1e3
+        points += np.where(along > 110., np.maximum(0., -.9 - height), 0.)[:, None] * .001 * n
+    if anchor == "square_top":
+        # The sensor sees points down the vertical wall. Both the wall and shoulder
+        # stay at their measured locations while the opposing bead edge wanders.
+        frames = np.unique(fi)
+        depths = np.arange(.15, 3.6, .15)
+        stations = (origins[frames, 2] - square[2]) / u[2]
+        walls = square + stations[:, None, None] * u - depths[None, :, None] * .001 * n
+        points = np.vstack((points, walls.reshape(-1, 3)))
+        fi = np.r_[fi, np.repeat(frames, len(depths))]
+    kwargs = dict(spec=SPEC, up=n, locked_bevel_world=w, use_design_section=True)
+    with pytest.raises(GrooveEstimateError, match="not straight"):
+        estimate_groove_model(points, fi, origins, **kwargs)
+    if anchor in ("hidden", "partial"):
+        with pytest.raises(GrooveEstimateError, match="neither exposed wall"):
+            estimate_groove_model(points, fi, origins, recover_exposed_lip=True, **kwargs)
+        return
+    g = estimate_groove_model(points, fi, origins, recover_exposed_lip=True, **kwargs)
+    assert g["registration_anchor"] == anchor and g["landmark_sources"][anchor] == "exposed_face"
+    assert "specimen_design" in g["landmark_sources"].values()
+    for end in ("S", "E"):
+        np.testing.assert_allclose((g["corner1_" + end] - truth[end]) @ np.c_[w, n], 0., atol=.2e-3)
+        delta = np.subtract(g["opening_landmarks_world_m"]["bevel_top"][end],
+                            g["opening_landmarks_world_m"]["square_top"][end])
+        assert delta @ w * 1e3 == pytest.approx(5. + BEVEL_W, abs=.05)
 
 
 def test_another_groove_width_is_refused():
@@ -131,3 +194,23 @@ def test_a_covered_opening_is_located_from_the_bevel_plate_outline():
 def test_the_laser_line_end_on_the_plate_is_not_taken_for_its_outer_edge():
     P, fi, O, _truth, T = _scan(centre_x=40.0, standoff_m=0.4)       # the line ends at x ~121, the edge is at 155
     assert estimate_groove_model(P, fi, O, spec=SPEC, up=(0.0, 1.0, 0.0), optical_frames=T)["bevel_plate_edge"] is None
+
+
+def test_a_straight_bevel_edge_over_an_open_groove_anchors_when_the_square_edge_is_ragged(monkeypatch):
+    """Operator 2026-11-29: after 1G P2 the square-wall top edge was partly melted (rms 0.50 mm) while the bevel edge
+    stayed straight; with no exposed wall face found, the straight bevel edge over the open groove anchors."""
+    import construct_robot.core.groove_estimate as ge
+    points, fi, origins, truth, _ = _scan(turn_deg=3., shift_mm=(16., -2.), fill_depth=4.)
+    n = np.array([0., 1., 0.])
+    u, w = truth["u"], truth["w"]
+    square = truth["S"] - .005 * w + .010 * n
+    along, lat = ((points - square) @ np.c_[u, w] * 1e3).T
+    shift = np.maximum(0., 1. - np.abs(lat) / 4.) * np.sin(along / 4.)       # the square edge wanders
+    points = points + shift[:, None] * .001 * w
+    monkeypatch.setattr(ge, "_exposed_lip", lambda *a, **k: None)            # no wall face confirmed
+    kwargs = dict(spec=SPEC, up=n, locked_bevel_world=w, use_design_section=True)
+    g = estimate_groove_model(points, fi, origins, recover_exposed_lip=True, **kwargs)
+    assert g["registration_anchor"] == "bevel_top"
+    assert g["exposed_lip_fit"]["method"] == "straight_opening_edge"
+    for end in ("S", "E"):
+        np.testing.assert_allclose((g["corner1_" + end] - truth[end]) @ np.c_[w, n], 0., atol=.3e-3)

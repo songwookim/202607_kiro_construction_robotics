@@ -614,3 +614,68 @@ def test_auto_start_after_an_earlier_stop_now_runs(tk_root, monkeypatch):
     host.sequence_stop_requested = True
     runner.start()
     assert calls[0] == ("D", "scan_end") and runner.waiting_play
+
+
+def test_stage_rows_map_runs_onto_the_shown_list():
+    """Operator 2026-11-25: the multipass tabs list the whole run like the H-beam sequence tab."""
+    rows = steps3g.auto_rows("3G")
+    assert rows == steps3g.auto_plan() and len(rows) == 24
+    weld = rows.index((2, "weld"))
+    assert steps3g.run_rows(rows, weld, only=True) == [weld - 1, weld]          # its Build first
+    assert steps3g.run_rows(rows, weld)[0] == weld - 1
+    wait = rows.index((1, "wait_play"))
+    assert steps3g.run_rows(rows, wait)[0] == rows.index((2, "scan"))
+    with pytest.raises(ValueError):
+        steps3g.run_rows(rows, wait, only=True)
+    assert steps3g.run_rows(rows, 2, only=True) == [2] and rows[2] == (1, "params")
+    plan = steps3g.auto_plan(range(2, 4))
+    mapped = steps3g.pass_rows(rows, plan)
+    assert mapped[0] == rows.index((1, "to_d"), 1) and [rows[r] for r in mapped[1:]] == plan[1:]
+    assert steps3g.pass_rows(rows, steps3g.auto_plan()) == [r for r in range(len(rows))]
+
+
+@pytest.mark.parametrize("position", ["1G", "3G"])
+def test_the_tab_shows_the_stage_list_and_marks_progress(tk_root, monkeypatch, position):
+    runner, host, calls = _auto(tk_root, monkeypatch, position=position)
+    shown = runner.listbox.get(0, "end")
+    assert len(shown) == len(steps3g.auto_rows(position)) and "D 자세로 이동" in shown[0]
+    runner.start()
+    assert runner.waiting_play
+    wait = runner.stages.index((1, "wait_play"))
+    shown = runner.listbox.get(0, "end")
+    assert all(line.startswith("✓") for line in shown[:wait]) and shown[wait].startswith("▶")
+    assert all(line.startswith(" ") for line in shown[wait + 1:])
+
+
+def test_selected_stage_only_and_from_there(tk_root, monkeypatch):
+    runner, host, calls = _auto(tk_root, monkeypatch)
+    runner.start_row(runner.stages.index((2, "weld")), only=True)       # rebuild + weld that pass only
+    assert calls == [("build",), ("execute", True)] and not runner.active
+    calls.clear()
+    runner.start_row(runner.stages.index((3, "load")))                  # no scan in this run: the newest one
+    assert calls[0] == ("load", 3) and ("build",) in calls and calls[-1] == ("D", "scan_end")
+    assert not runner.active and "P3→P3" in runner.status.get()
+    calls.clear()
+    runner.start_row(None)
+    runner.start_row(runner.stages.index((1, "wait_play")), only=True)
+    assert not calls and not runner.active
+
+
+def test_a_failed_stage_is_selected_in_the_list_for_a_restart(tk_root, monkeypatch):
+    runner, host, calls = _auto(tk_root, monkeypatch, fail="weld")
+    runner.start()
+    failed = runner.stages.index((1, "weld"))
+    assert runner.listbox.curselection() == (failed,)
+    calls.clear()
+    runner.start_row(runner._selected(), only=True)
+    assert calls == [("build",), ("execute", True)]
+
+
+def test_a_wire_cut_started_alone_may_start_inside_the_groove(tk_root, monkeypatch):
+    runner, host, calls = _auto(tk_root, monkeypatch)
+    host.node._current_tcp_pose = lambda group: _pose(0.011, -1.8620, 0.972)     # 1.3 mm out of START
+    runner.start_row(runner.stages.index((1, "cut")), only=True)
+    assert calls == [("cut", True), ("execute", True)]
+    calls.clear()
+    runner.start_row(runner.stages.index((1, "scan")), only=True)
+    assert not calls

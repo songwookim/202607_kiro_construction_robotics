@@ -227,7 +227,7 @@ class HBeamSensePosePanel:
 
     def save_teach(self, position):
         try:
-            path = sp.save_scan_postures(self._session_folder(), position)
+            path = sp.save_scan_postures(self._session_folder(), position, newest_only=True)
         except (OSError, ValueError, yaml.YAMLError) as error:
             self.saved_status[position].set(f"{position} 스캔 자세 저장 실패 · {error}")
             return

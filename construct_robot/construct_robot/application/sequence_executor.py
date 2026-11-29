@@ -19,6 +19,7 @@ Host interface used here (duck-typed; see ``SequenceRuntimeHost``).
 
 import copy
 from collections import Counter, defaultdict
+from contextvars import copy_context
 import threading
 import time
 import math
@@ -370,8 +371,8 @@ class SequenceExecutor:
             f"{mode} running · {len(steps)} step(s)"
         )
         threading.Thread(
-            target=host._sequence_worker,
-            args=(steps, indices, execute_requested),
+            target=copy_context().run,
+            args=(host._sequence_worker, steps, indices, execute_requested),
             daemon=True,
         ).start()
 
@@ -543,6 +544,13 @@ class SequenceExecutor:
         node = self.host.node
         if weld_motion is None or not hasattr(node, "path_start_joints"):
             return
+        # Scan-based H-beam entry has to execute its approved Cartesian plan.
+        # The weld preplan uses the same server cache, so wait for contact registration.
+        if any(step.get("weld_scenario_id") == scenario_id
+               and step.get("weld_scenario_stage") == "start_contact"
+               and step.get("hbeam_scan_entry") and not step.get("start_touch_applied")
+               for step in steps):
+            return
         previous = preplans.get(scenario_id)
         if previous is not None and previous["path"] == self._path_key(weld_motion):
             return
@@ -577,7 +585,7 @@ class SequenceExecutor:
                 early["finished"] = time.monotonic()
                 early["done"].set()
 
-        threading.Thread(target=plan, daemon=True).start()
+        threading.Thread(target=copy_context().run, args=(plan,), daemon=True).start()
 
     def _use_early_preplan(self, weld_motion, scenario_id):
         early = self.__dict__.get("_early_preplans", {}).pop(scenario_id, None)
@@ -789,8 +797,8 @@ class SequenceExecutor:
                         self.start_early_weld_preplan(steps, step)
             for stored_index, step in members:
                 worker = threading.Thread(
-                    target=run_member,
-                    args=(stored_index, step),
+                    target=copy_context().run,
+                    args=(run_member, stored_index, step),
                     daemon=True,
                 )
                 workers.append(worker)

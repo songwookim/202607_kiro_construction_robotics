@@ -2,8 +2,10 @@
 
 import importlib.util
 from pathlib import Path
+from types import SimpleNamespace
 import xml.etree.ElementTree as ET
 
+import numpy as np
 import pytest
 import xacro
 import yaml
@@ -42,6 +44,83 @@ def test_dynamic_scene_keeps_beam_placement_frame_and_wire(launch_module):
     assert ET.tostring(new_joint) == ET.tostring(old_joint)
     wire = "link[@name='hongik_welding_wire_link']/collision/geometry/cylinder"
     assert dynamic.find(wire).get("length") == "0.018"
+
+
+def test_hbeam_wire_override_matches_the_development_wire_and_preserves_robot_joints(launch_module):
+    from construct_robot.application.hongik_hbeam_development import _require_live_wire
+
+    xml = robot_xml(mock=False)
+    baseline = ET.fromstring(xml)
+    wire = np.array([0., 0., .020])
+    with pytest.raises(ValueError, match=r"와이어 충돌 모델 18 mm.*Connection 탭 와이어 20 mm"):
+        _require_live_wire(baseline, wire, .0005)
+    adjusted = ET.fromstring(launch_module._with_wire_stickout(xml, "20"))
+    _require_live_wire(adjusted, wire, .0005)
+    for kind in ("visual", "collision"):
+        element = adjusted.find(f"link[@name='hongik_welding_wire_link']/{kind}")
+        assert float(element.find("geometry/cylinder").get("length")) == .020
+        assert np.fromstring(element.find("origin").get("xyz"), sep=" ")[2] == .010
+    for name in ("hongik_wire_tip_joint", "hongik_weld_joint"):
+        assert adjusted.find(f"joint[@name='{name}']/origin").get("xyz") == "0 0 0.02"
+    tip_joints = {"hongik_wire_tip_joint", "hongik_weld_joint"}
+    for old, new in zip(baseline.findall("joint"), adjusted.findall("joint"), strict=True):
+        if old.get("name") not in tip_joints:
+            assert ET.tostring(old) == ET.tostring(new)
+
+
+def test_web_collision_placement_moves_only_the_observed_joint_parts(tmp_path, monkeypatch):
+    from construct_robot.application import hbeam_collision as collision
+
+    weld = collision.weld
+    joint = "PLATE_WELD_REPL_V2_3_638"
+    vertices = np.array([[0., 0., 0.], [1., 0., 0.], [0., 2., 0.], [0., 0., 3.]]) * .01
+    model = weld._save(tmp_path / "design.json", {
+        "joints": {"web": {"root_line_m": [[0., 0., .3], [0., 0., 0.]],
+                           "normal_model": [0., -1., 0.], "piece_ids": [joint]}},
+        "pieces": [{"id": joint, "vertices_m": vertices.tolist()}],
+    })
+    spec = weld._save(tmp_path / "joint.json", {"id": "web", "scene": {
+        "model": weld.source_record(model), "joint_pieces": [joint],
+    }})
+    ref = tmp_path / "test-scan/LAB_HBEAM_RESULT.json"
+    archive = ref.parent / "robot/robot_description.urdf"
+    archive.parent.mkdir(parents=True)
+    xml = ET.tostring(ET.fromstring(robot_xml(mock=False)), encoding="unicode")
+    archive.write_text(xml)
+    weld_reference = tmp_path / "web/weld_reference.json"
+    weld_reference.parent.mkdir()
+    weld_reference.touch()
+    fit_path = tmp_path / "fit.json"
+    fit_path.touch()
+    paths = SimpleNamespace(fit=fit_path, reference=ref, wire=np.array([0., 0., .020]))
+    monkeypatch.setattr(weld, "calibration_files", lambda *_: paths)
+    touch = np.eye(4)
+    touch[:3, 3] = [0., 0., .003]
+    monkeypatch.setattr(weld, "load_fit", lambda *_: (paths, {"base_from_scan": touch.tolist()}))
+    rotation = np.array([[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]])
+    shift = np.array([.010, -.009, .008])
+    declared = collision.fixed_transform(ET.fromstring(xml), "World", collision.MODEL_FRAME)
+    monkeypatch.setattr(weld, "_scan", lambda *_: SimpleNamespace(path=ref, world_from_base=declared,
+        request={"joint_spec": weld.source_record(spec)}, measured={
+            "centerline": {"station_axis": [0., 0., -1.], "n": [1., 0., 0.]},
+            "fitted_scene": [{"id": joint, "V": (vertices @ rotation.T + shift)[::-1].tolist()}],
+        }))
+
+    adjusted, reference, pieces = collision.web_collision_model(xml, tmp_path)
+    assert reference == "test-scan" and pieces == (joint,)
+    original, planned = ET.fromstring(xml), ET.fromstring(adjusted)
+    for kind in ("collision", "visual"):
+        beam = f"link[@name='hongik_hbeam_link']/{kind}"
+        for before, after in zip(original.findall(beam), planned.findall(beam), strict=True):
+            if before.get("name") == joint:
+                assert np.fromstring(after.find("origin").get("xyz"), sep=" ") == pytest.approx(shift + touch[:3, 3])
+                assert np.fromstring(after.find("origin").get("rpy"), sep=" ") == pytest.approx([0., 0., np.pi / 2.])
+            else:
+                assert ET.tostring(before) == ET.tostring(after)
+    assert [ET.tostring(j) for j in original.findall("joint")] == [ET.tostring(j) for j in planned.findall("joint")]
+    wire = "link[@name='hongik_welding_wire_link']/collision/geometry/cylinder"
+    assert float(planned.find(wire).get("length")) == .020
+    assert archive.read_text() == xml
 
 
 def test_reference_seeds_named_mock_joints_and_rejects_real_plugins(launch_module, tmp_path):

@@ -5,9 +5,32 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from geometry_msgs.msg import Pose
 
 from construct_robot.nodes import action_call
 from construct_robot.nodes.weld_runtime_node import WeldGuiNode
+
+
+@pytest.mark.parametrize(("pose_name", "label"), [("weld_start", "START"), ("weld_end", "GOAL")])
+def test_corrected_p1_rejects_a_colliding_goal_before_cartesian_planning(pose_name, label):
+    contact = "hongik_hbeam_link <-> hongik_welding_wire_link 3.7 mm"
+    node = SimpleNamespace(
+        initial_planned_trajectory=object(),
+        initial_planned_target=object(),
+        validate_named_pose_recall=Mock(),
+        check_state_validity=Mock(return_value=(False, [contact], [])),
+        _plan_named_tcp_linear=Mock(),
+        ui=SimpleNamespace(post=Mock(), error=Mock()),
+    )
+    names = tuple(f"right_manipulator_joint{i}" for i in range(1, 7))
+    positions = (0.0,) * len(names)
+    WeldGuiNode.plan_initial_state(node, "right_manipulator", names, positions, .1, pose_name, Pose(),
+                                   hbeam_p1_position="3G")
+    node.check_state_validity.assert_called_once_with("right_manipulator", names, positions, timeout=2.0)
+    node.ui.post.assert_called_once_with(node.ui.error, f"3G P1 {label} 보정 목표 자세 충돌 · {contact}")
+    node._plan_named_tcp_linear.assert_not_called()
+    assert node.initial_planned_trajectory is None
+    assert node.initial_planned_target is None
 
 
 def test_unchanged_io_skips_render_but_keeps_robot_feedback_fresh(monkeypatch):
@@ -116,3 +139,20 @@ def test_controller_switch_still_requires_readback():
     node.wait_for_controller_state.assert_called_once_with(
         "right_manipulator_controller", "inactive",
     )
+
+
+def test_system_state_raw_callback_decodes_one_in_n():
+    """The GUI takes system_state serialized and decodes 1 in N (operator 2026-11-29: GUI CPU)."""
+    from types import SimpleNamespace
+    from rclpy.serialization import serialize_message
+    from rbpodo_msgs.msg import SystemState
+    from construct_robot.nodes import weld_runtime_node as runtime
+
+    seen = []
+    host = SimpleNamespace(_system_state=lambda message, arm: seen.append((arm, int(message.robot_state))))
+    callback = runtime.WeldGuiNode._system_state_raw_callback(host, "right", decimation=5)
+    message = SystemState()
+    message.robot_state = 1
+    for _ in range(11):
+        callback(serialize_message(message))
+    assert seen == [("right", 1)] * 3

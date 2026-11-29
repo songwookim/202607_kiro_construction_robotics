@@ -7,10 +7,13 @@ the sensor receive thread never waits on TF. Sensor only: no robot motion.
 
 from datetime import datetime
 import json
+import math
 import os
 import queue
+import tempfile
 import threading
 import time
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import numpy as np
 from rclpy.duration import Duration
@@ -18,6 +21,7 @@ from rclpy.qos import DurabilityPolicy, QoSProfile
 from rclpy.time import Time
 from sensor_msgs.msg import PointCloud2, PointField
 
+from construct_robot.core.scan_calib import world_points
 from construct_robot.nodes.scanner_live import LASER_FRAME, SENSOR_FRAME
 
 SCAN_CLOUD_TOPIC = "/hongik_scanner/scan_cloud"
@@ -38,19 +42,12 @@ def transform_matrix(transform):
     return matrix
 
 
-def world_points(x_mm, z_mm, valid, T_world_opt):
-    """Valid (x, z) mm samples on the laser plane (optical y = 0) -> Nx3 World metres."""
-    x = np.asarray(x_mm, dtype=np.float64)[valid] * 1e-3
-    z = np.asarray(z_mm, dtype=np.float64)[valid] * 1e-3
-    local = np.stack((x, np.zeros_like(x), z, np.ones_like(x)))
-    return (T_world_opt @ local)[:3].T
-
-
 class ScanRecorder:
     # Robot TF can trail the sensor stamps by ~1 s on this cell (2026-10-14: TF 0.8 s stale). Frames are
     # resolved in order, so one wait lets the following frames resolve at once.
     def __init__(self, node, valid_mask, *, out_root=None, tf_timeout_s=2.0,
-                 drain_timeout_s=120.0, deferred=False, settle_s=0.3, laser_to_optical=None):
+                 drain_timeout_s=120.0, deferred=False, settle_s=0.3, laser_to_optical=None, preview_limit=None,
+                 publish_preview=True):
         """deferred: store frames while recording and resolve every pose once at stop() from the buffered TF
         (the TF buffer must keep the whole scan). Online resolving competes with the frame thread for the GIL
         and fell to ~13 frames/s on this PC (2026-10-14), leaving a backlog after the scan.
@@ -60,6 +57,7 @@ class ScanRecorder:
         self.pose_frame = SENSOR_FRAME if self.laser_to_optical is None else LASER_FRAME
         self.deferred = bool(deferred)
         self.settle_s = float(settle_s)
+        self.preview_limit = preview_limit
         self._pending = []
         self.node = node
         self.valid_mask = valid_mask
@@ -73,13 +71,14 @@ class ScanRecorder:
         self._lock = threading.Lock()
         self._thread = None
         self._active = False
-        self.frames = []           # (stamp_ns, x_mm, z_mm, T_world_opt)
+        self.frames = []           # (stamp_ns, x_mm, z_mm, T_world_opt, packed valid columns)
         self.points = []           # World Nx3 per frame
         self.tf_failures = 0
         self.unresolved = 0
         self.last_tf_error = ""
-        self.publisher = node.create_publisher(
+        self.publisher = (node.create_publisher(
             PointCloud2, SCAN_CLOUD_TOPIC, QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL))
+            if publish_preview else None)
 
     @property
     def active(self):
@@ -95,7 +94,12 @@ class ScanRecorder:
             if not self.deferred:
                 self._thread = threading.Thread(target=self._work, daemon=True)
                 self._thread.start()
-        self.publisher.publish(self.cloud(np.empty((0, 3))))
+        if self.publisher is not None:
+            self.publisher.publish(self.cloud(np.empty((0, 3))))
+
+    def _publish_preview(self):
+        if self.publisher is not None:
+            self.publisher.publish(self.cloud(self.all_points()))
 
     def add(self, record, stamp_ns):
         """Called by the sensor thread for every frame."""
@@ -118,14 +122,14 @@ class ScanRecorder:
             for item in self._pending:
                 self._resolve(item, wait=False)
             self._pending = []
-            self.publisher.publish(self.cloud(self.all_points()))
+            self._publish_preview()
             return self.stats()
         self._queue.put(None)
         if thread is not None:
             thread.join(timeout=self.drain_timeout_s)
             if thread.is_alive():
                 self.unresolved = self._queue.qsize()
-        self.publisher.publish(self.cloud(self.all_points()))
+        self._publish_preview()
         return self.stats()
 
     def _work(self):
@@ -138,13 +142,17 @@ class ScanRecorder:
                 continue
             if len(self.frames) - last_publish >= 25:
                 last_publish = len(self.frames)
-                self.publisher.publish(self.cloud(self.all_points()))
+                self._publish_preview()
 
     def _resolve(self, item, *, wait):
         stamp_ns, x, z = item
         try:
-            transform = (self._lookup(stamp_ns) if wait else
-                         self.node.tf_buffer.lookup_transform(WORLD_FRAME, self.pose_frame, Time(nanoseconds=stamp_ns)))
+            if wait:
+                transform = self._lookup(stamp_ns)
+            else:
+                buffer = self.node.tf_buffer
+                lookup = getattr(buffer, "lookup_transform_core", buffer.lookup_transform)
+                transform = lookup(WORLD_FRAME, self.pose_frame, Time(nanoseconds=stamp_ns))
         except Exception as error:
             self.tf_failures += 1
             self.last_tf_error = f"{type(error).__name__}: {error}"[:300]
@@ -153,7 +161,7 @@ class ScanRecorder:
         if self.laser_to_optical is not None:
             T = T @ self.laser_to_optical
         valid = self.valid_mask(x, z) if x.size else np.zeros(0, bool)
-        self.frames.append((stamp_ns, x, z, T))
+        self.frames.append((stamp_ns, x, z, T, np.packbits(valid)))
         self.points.append(world_points(x, z, valid, T))
         return True
 
@@ -179,6 +187,8 @@ class ScanRecorder:
                 "tf_failures": self.tf_failures, "unresolved_frames": self.unresolved}
 
     def cloud(self, points):
+        if self.preview_limit and len(points) > self.preview_limit:
+            points = points[::math.ceil(len(points) / self.preview_limit)]
         points = np.asarray(points, dtype=np.float32).reshape(-1, 3)
         message = PointCloud2()
         message.header.stamp = self.node.get_clock().now().to_msg()
@@ -191,30 +201,53 @@ class ScanRecorder:
         message.data = points.tobytes()
         return message
 
-    def save(self, meta):
+    def save(self, meta, *, timings=None, raw_profiles_only=True):
         """Write <out_root>/<YYYYmmdd-HHMMSS>_scan/{scan.npz, scan.json}; returns the folder."""
         folder = os.path.join(self.out_root, datetime.now().strftime("%Y%m%d-%H%M%S") + "_scan")
-        os.makedirs(folder, exist_ok=False)
+        os.makedirs(self.out_root, exist_ok=True)
+        if os.path.exists(folder):
+            raise FileExistsError(folder)
+        started = time.perf_counter()
         width = max((len(f[1]) for f in self.frames), default=0)
         x = np.full((len(self.frames), width), np.nan, np.float32)
         z = np.full_like(x, np.nan)
-        for i, (_stamp, fx, fz, _T) in enumerate(self.frames):
+        packed = np.zeros((len(x), (width + 7) // 8), np.uint8) if raw_profiles_only else None
+        for i, (_stamp, fx, fz, _T, valid) in enumerate(self.frames):
             x[i, :len(fx)], z[i, :len(fz)] = fx, fz
-        np.savez_compressed(
-            os.path.join(folder, "scan.npz"),
+            if packed is not None:
+                packed[i, :len(valid)] = valid
+        arrays = dict(
             stamp_ns=np.array([f[0] for f in self.frames], np.int64),
             x_mm=x, z_mm=z,
             T_world_optical=np.array([f[3] for f in self.frames]).reshape(-1, 4, 4),
-            points_world_m=self.all_points().astype(np.float32),
             points_frame_index=np.concatenate(
                 [np.full(len(p), i, np.int32) for i, p in enumerate(self.points)]) if self.points
             else np.empty(0, np.int32),
         )
+        if raw_profiles_only:
+            arrays["valid_columns_packed"] = packed
+        else:
+            arrays["points_world_m"] = self.all_points().astype(np.float32)
         document = dict(meta, **self.stats(), world_frame=WORLD_FRAME, sensor_frame=SENSOR_FRAME,
                         pose_source=(f"TF {WORLD_FRAME} <- {SENSOR_FRAME}" if self.laser_to_optical is None else
                                      f"TF {WORLD_FRAME} <- {LASER_FRAME} @ calib laser_link -> optical (local)"),
-                        files={"scan.npz": "stamp_ns, x_mm, z_mm (raw sensor columns), T_world_optical, "
-                                           "points_world_m (valid samples in World), points_frame_index"})
-        with open(os.path.join(folder, "scan.json"), "w", encoding="utf-8") as stream:
-            json.dump(document, stream, indent=2, ensure_ascii=False, default=str)
+                        files={"scan.npz": ", ".join(arrays)})
+        # Publish both files together so a full disk cannot leave a selectable partial scan.
+        with tempfile.TemporaryDirectory(prefix=".scan-", dir=self.out_root) as staging:
+            pending = os.path.join(staging, "recording")
+            os.mkdir(pending)
+            archive_path = os.path.join(pending, "scan.npz")
+            if str(meta.get("purpose", "")).startswith("plate_"):
+                with ZipFile(archive_path, "w", compression=ZIP_DEFLATED, compresslevel=1) as archive:
+                    for name, values in arrays.items():
+                        with archive.open(f"{name}.npy", "w", force_zip64=True) as entry:
+                            np.lib.format.write_array(entry, values, allow_pickle=False)
+            else:
+                np.savez_compressed(archive_path, **arrays)
+            if timings is not None:
+                timings["archive"] = time.perf_counter() - started
+                document["postprocess_s"] = timings
+            with open(os.path.join(pending, "scan.json"), "w", encoding="utf-8") as stream:
+                json.dump(document, stream, indent=2, ensure_ascii=False, default=str)
+            os.rename(pending, folder)
         return folder

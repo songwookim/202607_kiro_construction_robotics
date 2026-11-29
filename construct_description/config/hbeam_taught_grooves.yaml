@@ -1,0 +1,17 @@
+# Fixed groove frames for the H-beam pass teaching. S is listed before E.
+# The reference scans and their P1 two-point fits establish the axes in World.
+# A new scan or touch fit registers the current part without changing these frames.
+schema: construct_robot.hbeam_taught_groove/1
+joints:
+  top_flange:
+    reference_run: 20261126_233501_343_ps
+    root_centers_world_m:
+    - [0.116392076137, -1.806634093745, 1.070988919125]
+    - [0.115189450017, -2.006516097268, 1.064225905162]
+    plate_normal_world: [-0.000916670222, -0.033810157954, 0.999427852791]
+  web:
+    reference_run: 20261127_012155_039_ps
+    root_centers_world_m:
+    - [-0.480072413029, -1.904882415606, 1.013438123432]
+    - [-0.478078869173, -1.887908468101, 0.723942163375]
+    plate_normal_world: [0.009831164375, 0.998233316601, 0.058596875644]

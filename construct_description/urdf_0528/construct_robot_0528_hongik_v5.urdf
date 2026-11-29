@@ -757,12 +757,9 @@
     <parent link="hongik_flange" />
     <child link="hongik_eoat_base_link" />
   </joint>
+  <!-- EOAT2 total is 3.5 kg. Approximate assembly COM in this frame: (0.002832, 0.002370, 0.099004) m.
+       The three part inertias use their CAD volumes and the supplied masses, with uniform density per group. -->
   <link name="hongik_eoat_base_link">
-    <inertial>
-      <origin xyz="0 0 0" rpy="0 0 0" />
-      <mass value="2.0" />
-      <inertia ixx="0.01" ixy="0" ixz="0" iyy="0.01" iyz="0" izz="0.01" />
-    </inertial>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -787,6 +784,12 @@
   </joint>
   <link name="hongik_weld_link" />
   <link name="hongik_eoat_bracket_link">
+    <!-- Bracket collision mesh and the separate fitted dust plate. -->
+    <inertial>
+      <origin xyz="-0.026400470 -0.000013832 0.055589145" rpy="0 0 0" />
+      <mass value="1.5" />
+      <inertia ixx="0.004637995" ixy="-0.000002248" ixz="0.004345741" iyy="0.012875125" iyz="0.000001684" izz="0.009209512" />
+    </inertial>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -815,6 +818,12 @@
     <child link="hongik_eoat_bracket_link" />
   </joint>
   <link name="hongik_eoat_scanner_link">
+    <!-- Profiler assembly from the scanner collision mesh, including its guard. -->
+    <inertial>
+      <origin xyz="0.085991553 0.005460702 0.100773368" rpy="0 0 0" />
+      <mass value="1.5" />
+      <inertia ixx="0.001845881" ixy="-0.000096493" ixz="0.000294823" iyy="0.006952451" iyz="0.000130663" izz="0.005892672" />
+    </inertial>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -828,6 +837,12 @@
     <child link="hongik_eoat_scanner_link" />
   </joint>
   <link name="hongik_torch_body_link">
+    <!-- Torch body, nozzle and contact tip combined. The flexible cable has no supplied mass. -->
+    <inertial>
+      <origin xyz="-0.158950932 0.000250000 0.223942322" rpy="0 0 0" />
+      <mass value="0.5" />
+      <inertia ixx="0.004945708" ixy="0" ixz="0.001230270" iyy="0.005323742" iyz="0" izz="0.000423767" />
+    </inertial>
     <collision>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>

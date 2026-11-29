@@ -16,6 +16,7 @@ import numpy as np
 import yaml
 
 from construct_robot.application.hbeam_sensing import HBeamFiles
+from construct_robot.application.hbeam_sequence import nearest_joint_angle
 from construct_robot.io.teaching_yaml import ARM_JOINT_NAMES, _finite_float, atomic_yaml, teaching_config_dir
 
 # model frame (hongik_hbeam_link = the design model): the top-flange groove
@@ -48,7 +49,13 @@ def _joint_state(names, positions):
     return {"names": order, "positions_rad": [values[name] for name in order]}
 
 
-def save_scan_postures(folder, position):
+def _posture_version(row, placement_time):
+    recorded = datetime.fromisoformat(row["recorded"]).astimezone()
+    moved = row.get("moved_with_placement") or placement_time
+    return (max(recorded, datetime.fromisoformat(moved).astimezone()) if moved else recorded, recorded)
+
+
+def save_scan_postures(folder, position, *, newest_only=False):
     """Store the latest complete teach as a named scan preset, with its source identity."""
     path = scan_postures_path(position)
     files = HBeamFiles(Path(folder).expanduser().resolve(), SCAN_TEACH_JOINTS[position])
@@ -67,6 +74,10 @@ def save_scan_postures(folder, position):
             joints = entry["joint_state"]
             poses[role] = {"recorded": str(entry["time"]), "point_source": str(entry["point_source"]),
                            "joint_state": _joint_state(joints["joint_names"], joints["joints_rad"])}
+        moved = teach.get("moved_with_placement") or {}
+        if moved.get("time"):
+            for role in SCAN_POSTURE_ROLES:
+                poses[role]["moved_with_placement"] = moved["time"]
         doc = {
             "schema": SCAN_POSTURES_SCHEMA, "welding_position": position, "session_joint": files.joint,
             "saved": datetime.now().astimezone().isoformat(timespec="seconds"), "teach_time": str(teach["time"]),
@@ -77,6 +88,28 @@ def save_scan_postures(folder, position):
         }
     except (KeyError, TypeError) as error:
         raise ValueError(f"Incomplete {position} scan teach: {files.work}") from error
+    if newest_only and path.is_file():
+        saved = yaml.safe_load(path.read_text(encoding="utf-8"))
+        if (saved.get("schema") != SCAN_POSTURES_SCHEMA or saved.get("welding_position") != position
+                or saved.get("session_joint") != files.joint):
+            raise ValueError(f"Unexpected scan posture type in {path.name}")
+        saved_poses = saved["poses"]
+        saved_placement = (saved.get("moved_with_placement") or {}).get("time")
+        for role, row in poses.items():
+            old = saved_poses.get(role)
+            if old is None:
+                continue
+            if _posture_version(row, None) <= _posture_version(old, saved_placement):
+                poses[role] = old
+                continue
+            before, state = old["joint_state"], row["joint_state"]
+            previous = dict(zip(before["names"], before["positions_rad"], strict=True))
+            state["positions_rad"] = [nearest_joint_angle(q, previous[name])
+                                      for name, q in zip(state["names"], state["positions_rad"], strict=True)]
+        if poses == saved_poses:
+            return path
+    if moved:
+        doc["moved_with_placement"] = moved
     atomic_yaml(path, doc)
     return path
 

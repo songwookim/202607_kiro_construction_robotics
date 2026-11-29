@@ -7,6 +7,7 @@ unchanged.
 
 import collections
 import copy
+import itertools
 import math
 import os
 import threading
@@ -20,7 +21,7 @@ from geometry_msgs.msg import Point, Pose, PoseArray, TransformStamped
 from control_msgs.action import FollowJointTrajectory
 from controller_manager_msgs.srv import ListControllers, SwitchController
 from moveit_msgs.action import ExecuteTrajectory, MoveGroup
-from moveit_msgs.msg import (Constraints, DisplayTrajectory, JointConstraint, PlanningScene, PlanningSceneComponents,
+from moveit_msgs.msg import (Constraints, DisplayTrajectory, JointConstraint, MoveItErrorCodes, PlanningScene, PlanningSceneComponents,
                              RobotTrajectory)
 from moveit_msgs.srv import (ApplyPlanningScene, GetCartesianPath, GetPlanningScene, GetPositionFK, GetPositionIK,
                              GetStateValidity)
@@ -29,6 +30,7 @@ from rclpy.duration import Duration
 from rclpy.executors import ExternalShutdownException, SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy, QoSProfile, ReliabilityPolicy
+from rclpy.serialization import deserialize_message
 from rbpodo_msgs.msg import SystemState
 from rbpodo_msgs.srv import MoveStop, SetDigitalOutput, SetRobotPower
 from sensor_msgs.msg import JointState
@@ -42,6 +44,7 @@ from wide_sensing_msgs.msg import WideSensingResult
 from construct_msgs.action import CartesianPath
 from construct_msgs.msg import DigitalIoState
 from construct_msgs.srv import SetDigitalOutput as FastechSetDigitalOutput
+from construct_robot.application.hbeam_sensing import hbeam_motion_owner
 from construct_robot.core.cartesian_path_common import (
     _quaternion_rotate_vector,
     circle_waypoints,
@@ -58,7 +61,8 @@ from construct_robot.core.cartesian_path_common import (
     tip_link_for_group,
     weaving_from_path,
 )
-from construct_robot.nodes.cartesian_path_server import make_weld_visualization
+from construct_robot.core.collision_matrix import acm_allowing_everything
+from construct_robot.nodes.cartesian_path_server import HBEAM_ENDPOINT_ACTION, make_weld_visualization
 from construct_robot.core.trajectory_limits import straight_joint_retime
 from construct_robot.core.keyboard_jog import (
     KEYBOARD_LINEAR_SPEEDS_MM_S, keyboard_velocity_vector, next_keyboard_speed,
@@ -92,6 +96,8 @@ FASTECH_TOUCH_OUTPUT_PORT = 0
 # Production touch sensing no longer consumes these Rainbow ports.
 LEGACY_RAINBOW_TOUCH_INPUT_PORT = 8
 LEGACY_RAINBOW_TOUCH_OUTPUT_PORT = 4
+# system_state: decode 1 in N of the driver's 125 Hz per arm (25 Hz); see WeldGuiNode._system_state_raw_callback
+SYSTEM_STATE_DECIMATION = 5
 
 HEAD_JOINT_NAME_ORDER = (
     "robot_head_rev_joint1",
@@ -209,7 +215,9 @@ class WeldGuiNode(Node):
         self.cartesian_motion_client = ActionClient(
             self, CartesianPath, "cartesian_path"
         )
+        self.hbeam_endpoint_motion_client = ActionClient(self, CartesianPath, HBEAM_ENDPOINT_ACTION)
         self.plate_cartesian_motion_client = ActionClient(self, CartesianPath, "cartesian_path_plate")
+        self.plate_p1_cartesian_motion_client = ActionClient(self, CartesianPath, "cartesian_path_plate_p1")
         self.move_group_client = ActionClient(
             self,
             MoveGroup,
@@ -365,6 +373,8 @@ class WeldGuiNode(Node):
         self.touch_guard_triggered = threading.Event()
         self.touch_guard_stop_complete = threading.Event()
         self.touch_guard_stop_success = False
+        self.touch_guard_use_joint_edge = False
+        self.touch_guard_joint_edge = None
         self.fastech_io_connected = False
         self.fastech_touch_input_state = None
         self.node_touch_input_states = {"left": None, "right": None}
@@ -468,18 +478,17 @@ class WeldGuiNode(Node):
         self.create_timer(0.5, self._check_robot_feedback)
         self.precision_sensing_test = PrecisionSensingTestBridge(self)
         self.scanner_live = ScannerLiveBridge(self)
-        self.joint_state_node.create_subscription(
-            SystemState,
-            "/right_rbpodo_hardware/system_state",
-            lambda message: self._system_state(message, "right"),
-            1,
-        )
-        self.joint_state_node.create_subscription(
-            SystemState,
-            "/left_rbpodo_hardware/system_state",
-            lambda message: self._system_state(message, "left"),
-            1,
-        )
+        # The driver publishes system_state at 125 Hz per arm; decoding every message cost the GUI ~28 % of a core
+        # (operator 2026-11-29: GUI too slow). Its readers need <= 25 Hz (idle check 0.25 s fresh, DO confirmation 1 s,
+        # control-box display), so take the serialized bytes and decode one message in SYSTEM_STATE_DECIMATION.
+        for arm in ("right", "left"):
+            self.joint_state_node.create_subscription(
+                SystemState,
+                f"/{arm}_rbpodo_hardware/system_state",
+                self._system_state_raw_callback(arm),
+                1,
+                raw=True,
+            )
         self.joint_state_node.create_subscription(
             JointState,
             "/joint_states",
@@ -1064,6 +1073,16 @@ class WeldGuiNode(Node):
             timeout=5.0,
         )
 
+    def _system_state_raw_callback(self, arm, decimation=None):
+        decimation = max(1, int(decimation or SYSTEM_STATE_DECIMATION))
+        count = itertools.count()
+
+        def callback(serialized):
+            if next(count) % decimation:
+                return
+            self._system_state(deserialize_message(serialized, SystemState), arm)
+        return callback
+
     def _system_state(self, message, arm):
         """Retain Rainbow controller I/O as a legacy monitor/test path."""
         self.latest_robot_motion_state[arm] = int(message.robot_state)
@@ -1146,11 +1165,17 @@ class WeldGuiNode(Node):
             and not self.touch_guard_triggered.is_set()
         ):
             self.touch_guard_triggered.set()
-            # Latch the TCP at the DI0 edge (before braking) for touch measurements (TCP calibration).
-            try:
-                self.touch_guard_edge_pose = self._current_tcp_pose(f"{arm}_manipulator")
-            except TransformException:
-                self.touch_guard_edge_pose = None
+            if self.touch_guard_use_joint_edge:
+                # Save the last complete sample at DI0 receipt. FK runs only after the stop is confirmed.
+                with self.measured_joint_snapshot_lock:
+                    snapshot = self.measured_joint_snapshots.get(arm)
+                self.touch_guard_joint_edge = (snapshot, time.monotonic(), self.get_clock().now().nanoseconds * 1e-9)
+            else:
+                # Latch the TCP at the edge (before braking) for existing touch measurements.
+                try:
+                    self.touch_guard_edge_pose = self._current_tcp_pose(f"{arm}_manipulator")
+                except TransformException:
+                    self.touch_guard_edge_pose = None
             threading.Thread(
                 target=self.stop_touch_guarded_motion,
                 daemon=True,
@@ -1329,7 +1354,7 @@ class WeldGuiNode(Node):
         if sensing_test is not None and sensing_test.busy:
             raise RuntimeError("A Hongik sensor scan is active; cancel/wait before another motion")
         hbeam = getattr(getattr(self, "ui", None), "hbeam_sensing_panel", None)
-        if hbeam is not None and hbeam.jog_blocked:
+        if hbeam is not None and hbeam.blocks_motion(hbeam_motion_owner.get()):
             raise RuntimeError("The H-beam workflow is using the robot")
         def goal_ready(handle):
             if track_active:
@@ -1585,12 +1610,13 @@ class WeldGuiNode(Node):
         """Use MoveIt IK to make a named pose's joints match its corrected TCP.
         seed_positions: start IK from these joints and refuse a solution on another arm branch
         (IK_SEED_MAX_JUMP_RAD per joint); when that fails, retry from the robot's current joints (same check)."""
-        while rclpy.ok() and not self.ik_client.wait_for_service(timeout_sec=1.0):
-            self.get_logger().warning(
-                f"Waiting for /compute_ik to resolve corrected {teaching_name} TCP"
-            )
         if not rclpy.ok():
             return
+        task_context = () if task_position is None else (task_position,)
+        if not self.ik_client.wait_for_service(timeout_sec=2.0):
+            self.ui.post(self.ui.corrected_tcp_joint_state_failed, endpoint, teaching_name,
+                         "/compute_ik unavailable", *task_context)
+            return False
         attempts = [None] if seed_positions is None else [("stored joints", tuple(seed_positions))]
         if seed_positions is not None:
             current = getattr(self, "latest_joint_positions", {}) or {}
@@ -1606,7 +1632,6 @@ class WeldGuiNode(Node):
             attempts.reverse()
             anchor = attempts[0][1]
         errors = []
-        task_context = () if task_position is None else (task_position,)
         for attempt in attempts:
             resolved, error = self._solve_tcp_ik(
                 planning_group, target_pose, expected_joint_names,
@@ -1665,26 +1690,10 @@ class WeldGuiNode(Node):
         # performs normal collision checking before any physical movement.
         request.ik_request.avoid_collisions = bool(avoid_collisions)
         request.ik_request.timeout = Duration(seconds=3.0).to_msg()
-        finished = threading.Event()
-        outcome = {}
-
-        def response_ready(future):
-            try:
-                outcome["response"] = future.result()
-            except Exception as error:
-                outcome["error"] = str(error)
-            finished.set()
-
-        self.ik_client.call_async(request).add_done_callback(
-            response_ready
-        )
-        while rclpy.ok() and not finished.wait(timeout=0.2):
-            pass
-        if not rclpy.ok():
-            return None, None
-        if "error" in outcome:
-            return None, outcome["error"]
-        response = outcome["response"]
+        try:
+            response = wait_for_future(self.ik_client.call_async(request), 4.0, "/compute_ik")
+        except Exception as error:
+            return (None, str(error)) if rclpy.ok() else (None, None)
         if response.error_code.val != 1:
             return None, f"MoveIt IK error code {response.error_code.val}"
         resolved = dict(zip(
@@ -1978,12 +1987,12 @@ class WeldGuiNode(Node):
             provenance,
         )
 
-    def _fk_pose_for_joints(self, planning_group, joint_names, positions):
+    def _fk_pose_for_joints(self, planning_group, joint_names, positions, *, tip_link=None):
         if not self.fk_client.wait_for_service(timeout_sec=1.0):
             raise RuntimeError("/compute_fk unavailable")
         request = GetPositionFK.Request()
         request.header.frame_id = "World"
-        request.fk_link_names = [tip_link_for_group(planning_group)]
+        request.fk_link_names = [tip_link or tip_link_for_group(planning_group)]
         request.robot_state.is_diff = True
         request.robot_state.joint_state.name = list(joint_names)
         request.robot_state.joint_state.position = [float(value) for value in positions]
@@ -2069,12 +2078,13 @@ class WeldGuiNode(Node):
 
     WIRE_DIAMETER_M = 0.0012
 
-    def publish_wire_model(self, stickout_m, arm="right"):
-        """RViz wire (/wire_tip_markers, latched): a 1.2 mm cylinder from <arm>_manipulator_ee_point along tool +z,
-        stickout_m long, ending at the keyboard rotation centre (operator 2026-11-24). The URDF wire (18 mm) is hidden
-        in moveit.rviz; MoveIt's collision wire is unchanged."""
+    def publish_wire_model(self, stickout_m, arm="right", *, pivot_tcp_m=None):
+        """Draw the nominal wire and the rotation centre dot in the TCP frame [m]."""
         length = float(stickout_m)
         if not math.isfinite(length) or not 0.0 < length < 0.2:
+            return False
+        endpoint = np.asarray((0., 0., length) if pivot_tcp_m is None else pivot_tcp_m, dtype=float)
+        if endpoint.shape != (3,) or not np.isfinite(endpoint).all():
             return False
         if getattr(self, "_wire_model_publisher", None) is None:
             self._wire_model_publisher = self.create_publisher(
@@ -2096,7 +2106,7 @@ class WeldGuiNode(Node):
         wire.color.r = wire.color.g = wire.color.b = 0.65
         wire.color.a = 1.0
         tip.type = Marker.SPHERE                         # the rotation centre, a little wider than the wire
-        tip.pose.position.z = length
+        tip.pose.position.x, tip.pose.position.y, tip.pose.position.z = map(float, endpoint)
         tip.scale.x = tip.scale.y = tip.scale.z = 0.002
         tip.color.r, tip.color.g, tip.color.b, tip.color.a = 1.0, 0.45, 0.0, 1.0
         markers = MarkerArray()
@@ -2858,6 +2868,8 @@ class WeldGuiNode(Node):
         velocity_scale,
         pose_name=None,
         target_tcp=None,
+        *,
+        hbeam_p1_position=None,
     ):
         self.initial_planned_trajectory = None
         self.initial_planned_pose_name = None
@@ -2869,6 +2881,19 @@ class WeldGuiNode(Node):
         except (RuntimeError, ValueError, TransformException) as error:
             self.ui.post(self.ui.error, f"Named pose recall blocked: {error}")
             return
+        if hbeam_p1_position is not None:
+            end = "START" if pose_name == "weld_start" else "GOAL"
+            label = f"{hbeam_p1_position} P1 {end}"
+            try:
+                valid, contacts, _ = self.check_state_validity(
+                    planning_group, joint_names, positions, timeout=2.0)
+            except (RuntimeError, TimeoutError) as error:
+                self.ui.post(self.ui.error, f"{label} 목표 검사 실패 · {error}")
+                return
+            if not valid:
+                detail = " · ".join(contacts[:3]) or "MoveIt 상태 검사 거절"
+                self.ui.post(self.ui.error, f"{label} 보정 목표 자세 충돌 · {detail}")
+                return
         self.initial_planned_target = (
             planning_group, tuple(joint_names), tuple(positions),
             copy.deepcopy(target_tcp))
@@ -2967,6 +2992,23 @@ class WeldGuiNode(Node):
                 pose_name,
             )
         )
+
+    def hbeam_approach_fraction(self, group, names, positions, target, step_m):
+        """Read the contiguous collision-checked portion of one Cartesian segment."""
+        request = GetCartesianPath.Request()
+        request.header.frame_id = "World"
+        request.start_state.is_diff = True
+        request.start_state.joint_state.name = list(names)
+        request.start_state.joint_state.position = list(positions)
+        request.group_name = group
+        request.link_name = tip_link_for_group(group)
+        request.waypoints = [target]
+        request.max_step = step_m
+        request.avoid_collisions = True
+        response = self._call_service(self.cartesian_planning_client, request, 5.0, "/compute_cartesian_path")
+        if response.error_code.val != MoveItErrorCodes.SUCCESS:
+            raise RuntimeError(f"H형강 직선 접근 MoveIt 코드 {response.error_code.val}")
+        return float(response.fraction)
 
     def _plan_named_tcp_linear(
         self,
@@ -3494,6 +3536,20 @@ class WeldGuiNode(Node):
         )
         future.add_done_callback(self._cartesian_goal_response)
 
+    def _resolve_touch_guard_joint_edge(self, arm, planning_group):
+        snapshot, received_at, stamped_at = self.touch_guard_joint_edge or (None, 0., 0.)
+        if snapshot is None:
+            raise RuntimeError("DI0 접촉 시 관절 상태 기록 없음")
+        age_ms = 1000.0 * max(received_at - snapshot["received_monotonic"], stamped_at - snapshot["stamp_sec"])
+        if age_ms > float(self.get_parameter("teaching_joint_state_max_age_ms").value):
+            raise RuntimeError(f"DI0 접촉 시 관절 상태가 오래됨 ({age_ms:.0f} ms)")
+        names = sorted(CONTROLLED_JOINT_NAMES[arm])
+        pose = self._fk_pose_for_joints(planning_group, names, [snapshot["positions"][name] for name in names])
+        if not pose_is_valid(pose):
+            raise RuntimeError("DI0 접촉 시 관절 좌표의 FK가 유효하지 않음")
+        self.touch_guard_edge_pose = pose
+        return age_ms
+
     def run_sequence_cartesian_motion(self, step, execute_requested, track_goal=True):
         """Plan or execute one stored path and block only the worker thread.
 
@@ -3518,6 +3574,7 @@ class WeldGuiNode(Node):
         goal.start_joint_positions = [float(v) for v in step.get("start_joint_positions", [])]
         goal.weave_acceleration_factor = float(step.get("weave_acceleration_factor", 1.0))
         touch_guarded = bool(execute_requested and step.get("touch_guard", False))
+        use_joint_edge = touch_guarded and bool(step.get("plate_groove_entry") or step.get("capture_touch_joint_edge"))
         arm = step["planning_group"].removesuffix("_manipulator")
         guard_name = step.get("path_kind", "Cartesian approach")
         if touch_guarded:
@@ -3544,6 +3601,8 @@ class WeldGuiNode(Node):
             self.touch_guard_stop_complete.clear()
             self.touch_guard_stop_success = False
             self.touch_guard_edge_pose = None
+            self.touch_guard_joint_edge = None
+            self.touch_guard_use_joint_edge = use_joint_edge
             self.active_motion_goal = None
             self.active_touch_guard = (arm, guard_name)
             self.ui.post(
@@ -3565,9 +3624,16 @@ class WeldGuiNode(Node):
                 phase=phase,
             )
 
+        client = self.cartesian_motion_client
+        if step.get("hbeam_endpoint_no_collision"):
+            client = self.hbeam_endpoint_motion_client
+        elif step.get("plate_p1_posture"):
+            client = self.plate_p1_cartesian_motion_client
+        elif step.get("plate_joint_path"):
+            client = self.plate_cartesian_motion_client
         try:
             result = self._send_action_goal_and_wait(
-                self.plate_cartesian_motion_client if step.get("plate_joint_path") else self.cartesian_motion_client,
+                client,
                 goal,
                 "Cartesian motion",
                 track_active=track_goal or bool(execute_requested),
@@ -3581,6 +3647,7 @@ class WeldGuiNode(Node):
                     if execute_requested and step.get("record_tcp_trajectory", False)
                     else None
                 ),
+                **({"result_timeout": 10.0} if step.get("hbeam_plan") and not execute_requested else {}),
             )
             if touch_guarded and self.touch_guard_triggered.is_set():
                 if not self.touch_guard_stop_complete.wait(timeout=5.0):
@@ -3590,8 +3657,16 @@ class WeldGuiNode(Node):
                 continue_after_touch = bool(
                     step.get("continue_after_touch", False)
                 )
+                edge_summary = ""
+                if use_joint_edge:
+                    try:
+                        age_ms = self._resolve_touch_guard_joint_edge(arm, step["planning_group"])
+                    except RuntimeError as error:
+                        return False, f"{guard_name} stopped by Fastech DI0 · {error} · sequence stopped"
+                    edge_summary = f"관절 FK (DI0 수신 시점 기준 {age_ms:.1f} ms) · "
                 return continue_after_touch, (
                     f"{guard_name} stopped by Fastech DI0 · "
+                    + edge_summary
                     + (
                         "continuing with unguarded weld stages"
                         if continue_after_touch
@@ -3602,37 +3677,70 @@ class WeldGuiNode(Node):
         except (RuntimeError, TimeoutError) as error:
             return False, str(error)
         finally:
-            if touch_guarded and self.active_touch_guard == (arm, guard_name):
-                self.active_touch_guard = None
+            if touch_guarded:
+                self.touch_guard_use_joint_edge = False
+                if self.active_touch_guard == (arm, guard_name):
+                    self.active_touch_guard = None
 
     def _closest_corrected_joint_target(self, step, target_pose):
         """IK for a corrected named pose that stays near its stored joints: KDL may answer with full-turn shifted joints
         or the flipped wrist (P2 weld_wait 2026-10-15: up to 641 deg away -> no plan). Tries the stored joints, the
         current joints and wrist-turned variants as seeds, wraps full turns to the stored joints and keeps the
         solution with the smallest largest joint change (IK/FK checked by _cleaner_corrected_joint_target)."""
+        from construct_robot.core.plate_motion import check_plate_joint_path
+
         stored = tuple(float(v) for v in step["positions"])
         seeds = [stored]
         current = getattr(self, "latest_joint_positions", {}) or {}
         if all(name in current for name in step["joint_names"]):
             seeds.append(tuple(current[name] for name in step["joint_names"]))
-        if step.get("plate_ik_seed") is not None:
-            seeds.append(tuple(step["plate_ik_seed"]))
-        if len(stored) == 6 and not step.get("plate_joint_path"):
+        plate_seed = step.get("plate_ik_seed")
+        if plate_seed is not None:
+            seeds.append(tuple(plate_seed))
+        plate_joint_path = step.get("plate_joint_path")
+        if len(stored) == 6 and not plate_joint_path:
             for d4, d6 in ((math.pi, math.pi), (-math.pi, -math.pi), (math.pi, -math.pi), (-math.pi, math.pi)):
                 seeds.append(stored[:3] + (stored[3] + d4, -stored[4], stored[5] + d6))
         best, errors = None, []
-        for seed in dict.fromkeys(seeds):
+        rejected_wrist = []
+
+        def candidate_seeds():
+            yield from dict.fromkeys(seeds)
+            if not plate_joint_path or best is not None:
+                return
+
+            # Seed the equivalent wrist configuration for the same Cartesian pose.
+            names = list(step["joint_names"])
+            j4, j5, j6 = (names.index(f"right_manipulator_joint{i}") for i in (4, 5, 6))
+            alternatives = []
+            for rejected in rejected_wrist + ([tuple(plate_seed)] if plate_seed is not None else []):
+                variant = list(rejected)
+                for index in (j4, j6):
+                    angle = math.remainder(variant[index] + math.pi, math.tau)
+                    variant[index] = nearest_joint_turn(angle, stored[index])
+                variant[j5] = -variant[j5]
+                try:
+                    check_plate_joint_path(names, (stored, variant))
+                except ValueError:
+                    continue
+                alternatives.append(tuple(variant))
+            yield from (seed for seed in dict.fromkeys(alternatives) if seed not in seeds)
+
+        for seed in candidate_seeds():
             try:
                 solution = self._cleaner_corrected_joint_target(dict(step, positions=seed), target_pose)
             except RuntimeError as error:
                 errors.append(str(error))
                 continue
             wrapped = tuple(nearest_joint_turn(q, s) for q, s in zip(solution, stored))
-            if step.get("plate_joint_path"):
-                from construct_robot.core.plate_motion import check_plate_joint_path
-
+            if plate_joint_path:
                 try:
                     check_plate_joint_path(step["joint_names"], (stored, wrapped))
+                except ValueError as error:
+                    rejected_wrist.append(wrapped)
+                    errors.append(str(error))
+                    continue
+                try:
                     valid, _, _ = self.check_state_validity(step["planning_group"], step["joint_names"], wrapped)
                 except (ValueError, RuntimeError, TimeoutError) as error:
                     errors.append(str(error))
@@ -3643,16 +3751,61 @@ class WeldGuiNode(Node):
             jump = max(abs(q - s) for q, s in zip(wrapped, stored))
             if best is None or jump < best[0]:
                 best = (jump, wrapped)
-            if step.get("plate_joint_path"):
+            if plate_joint_path and plate_seed is None:
                 break
         if best is None:
-            raise RuntimeError("corrected pose IK failed for every seed: " + " · ".join(errors[:2]))
-        if best[0] > math.radians(170.0):
+            raise RuntimeError("corrected pose IK failed for every seed: " + " · ".join(list(dict.fromkeys(errors))[:3]))
+        if not plate_joint_path and best[0] > math.radians(170.0):
             raise RuntimeError(f"corrected pose IK needs a {math.degrees(best[0]):.0f} deg joint change from its "
                                "stored joints; re-teach this pose near its weld attitude")
         return best[1]
 
-    def _cleaner_corrected_joint_target(self, step, target_pose):
+    def resolve_hbeam_wait(self, step, initial_joints):
+        """Resolve a nearby H-beam WAIT using the endpoint request's collision policy."""
+        group = step["planning_group"]
+        names = tuple(step["joint_names"])
+        hint = tuple(float(initial_joints[name]) for name in names)
+        stored = tuple(nearest_joint_turn(value, seed)
+                       for value, seed in zip(step["positions"], hint, strict=True))
+        flip = list(stored)
+        for i, name in enumerate(names):
+            if name in ("right_manipulator_joint4", "right_manipulator_joint6"):
+                flip[i] = nearest_joint_turn(stored[i] + math.pi, hint[i])
+            elif name == "right_manipulator_joint5":
+                flip[i] = nearest_joint_turn(-stored[i], hint[i])
+        pose = step["tcp_pose"]
+        avoid_collisions = not step.get("hbeam_endpoint_no_collision")
+        errors = []
+        for seed in dict.fromkeys((stored, hint, tuple(flip))):
+            try:
+                solution = self._cleaner_corrected_joint_target(dict(step, positions=seed), pose, timeout_s=.45,
+                                                               avoid_collisions=avoid_collisions)
+                q = tuple(nearest_joint_turn(value, origin) for value, origin in zip(solution, stored, strict=True))
+                if max(abs(a - b) for a, b in zip(q, stored, strict=True)) > math.radians(170):
+                    errors.append("교시와 먼 관절해")
+                    continue
+                if not avoid_collisions:
+                    return q
+                valid, contacts, _ = self.check_state_validity(group, names, q)
+                if valid:
+                    return q
+                errors.extend(contacts or ("MoveIt 상태 검사 거절",))
+            except (RuntimeError, TimeoutError) as error:
+                errors.append(str(error))
+        contacts = []
+        if avoid_collisions:
+            # Name the contacts from a diagnostic solution after checked IK fails.
+            try:
+                witness = self._cleaner_corrected_joint_target(dict(step, positions=stored), pose,
+                                                               timeout_s=.45, avoid_collisions=False)
+                _, contacts, _ = self.check_state_validity(group, names, witness)
+            except (RuntimeError, TimeoutError):
+                pass
+        if contacts:
+            raise RuntimeError(f"{step['pose_label']} 충돌 · " + " · ".join(contacts[:3]))
+        raise RuntimeError(f"{step['pose_label']} 관절해 없음 · " + " · ".join(list(dict.fromkeys(errors))[:3]))
+
+    def _cleaner_corrected_joint_target(self, step, target_pose, *, timeout_s=3.0, avoid_collisions=True):
         """Resolve a shifted cleaner TCP before either preview or execution."""
         if not self.ik_client.wait_for_service(timeout_sec=1.0):
             raise RuntimeError("/compute_ik unavailable for cleaner correction")
@@ -3665,8 +3818,8 @@ class WeldGuiNode(Node):
         request.ik_request.pose_stamped.header.frame_id = "World"
         request.ik_request.pose_stamped.header.stamp = self.get_clock().now().to_msg()
         request.ik_request.pose_stamped.pose = copy.deepcopy(target_pose)
-        request.ik_request.avoid_collisions = True
-        request.ik_request.timeout = Duration(seconds=3.0).to_msg()
+        request.ik_request.avoid_collisions = avoid_collisions
+        request.ik_request.timeout = Duration(seconds=timeout_s).to_msg()
         finished = threading.Event()
         outcome = {}
 
@@ -3678,7 +3831,7 @@ class WeldGuiNode(Node):
             finished.set()
 
         self.ik_client.call_async(request).add_done_callback(ready)
-        if not finished.wait(timeout=4.0):
+        if not finished.wait(timeout=timeout_s + 1.0):
             raise RuntimeError("/compute_ik timed out for cleaner correction")
         if "error" in outcome:
             raise RuntimeError(f"/compute_ik failed: {outcome['error']}")
@@ -3745,16 +3898,18 @@ class WeldGuiNode(Node):
         if not self._call_service(self.apply_scene_client, request, 10.0, "/apply_planning_scene").success:
             raise RuntimeError("move_group refused the allowed collision matrix")
 
-    def check_state_validity(self, planning_group, joint_names=None, positions=None, timeout=5.0):
-        """/check_state_validity of the current robot state (or these joints): (valid, ["a <-> b 12.3 mm", ...],
-        [(a, b), ...]). No motion. RuntimeError when the service does not answer."""
+    @staticmethod
+    def _state_validity_request(planning_group, joint_names, positions):
         request = GetStateValidity.Request()
         request.group_name = planning_group
         request.robot_state.is_diff = True
         if joint_names is not None:
             request.robot_state.joint_state.name = list(joint_names)
             request.robot_state.joint_state.position = [float(v) for v in positions]
-        response = self._call_service(self.state_validity_client, request, timeout, "/check_state_validity")
+        return request
+
+    @staticmethod
+    def _state_validity_report(response):
         pairs = {}
         for contact in response.contacts:
             key = (str(contact.contact_body_1), str(contact.contact_body_2))
@@ -3762,9 +3917,84 @@ class WeldGuiNode(Node):
         return (bool(response.valid), [f"{a} <-> {b} {depth * 1e3:.1f} mm" for (a, b), depth in pairs.items()],
                 list(pairs))
 
+    def check_state_validity(self, planning_group, joint_names=None, positions=None, timeout=5.0):
+        """Read MoveIt's state validity and contact pairs without sending motion."""
+        request = WeldGuiNode._state_validity_request(planning_group, joint_names, positions)
+        response = self._call_service(self.state_validity_client, request, timeout, "/check_state_validity")
+        return WeldGuiNode._state_validity_report(response)
+
+    def _check_blend_samples(self, planning_group, names, states):
+        client = self.state_validity_client
+        if not client.wait_for_service(timeout_sec=2.0):
+            return "/check_state_validity unavailable"
+        for offset in range(0, len(states), 8):
+            if getattr(self.ui, "sequence_stop_requested", False):
+                return "STOP"
+            batch = states[offset:offset + 8]
+            pending = [client.call_async(self._state_validity_request(planning_group, names, q)) for q in batch]
+            deadline = time.monotonic() + 2.0
+            for index, future in enumerate(pending, offset):
+                response = wait_for_future(future, max(0., deadline - time.monotonic()), "/check_state_validity")
+                if not response.valid:
+                    _, contacts, _ = self._state_validity_report(response)
+                    return f"sample {index}/{len(states)} in collision: " + (", ".join(contacts) or "invalid state")
+        return ""
+
+    def plan_hbeam_joint_transfer(self, step, start, check):
+        """Plan a named transfer from measured joints or the preceding planned endpoint."""
+        group, names, target = step["planning_group"], step["joint_names"], step["positions"]
+        if len(names) != 6 or set(names) != ARM_JOINT_NAMES["right"] or not np.isfinite(target).all():
+            raise ValueError("H형강 이동에 유효한 오른팔 관절값 6개가 필요합니다.")
+        if step.get("tcp_pose") is not None:
+            self.validate_named_pose_recall(step["pose_name"], group, names, target, step["tcp_pose"])
+        goal = MoveGroup.Goal()
+        if step.get("hbeam_endpoint_no_collision"):
+            # This matrix belongs to the plan-only goal. The live scene never changes.
+            scene = goal.planning_options.planning_scene_diff
+            scene.is_diff = scene.robot_state.is_diff = True
+            scene.allowed_collision_matrix = acm_allowing_everything(self.read_allowed_collision_matrix())
+        else:
+            valid, contacts, _ = self.check_state_validity(group, names, target, timeout=1.0)
+            if not valid:
+                raise RuntimeError("목표 자세 충돌 · " + (" · ".join(contacts[:3]) or "MoveIt 상태 검사 거절"))
+        goal.request = named_joint_motion_request(group, names, target, step["velocity_scale"],
+                                                  attempts=1, planning_time=1.0)
+        state = goal.request.start_state.joint_state
+        state.name = list(names)
+        state.position = [float(start[name]) for name in names]
+        goal.planning_options.plan_only = True
+        check()
+        result = self._send_action_goal_and_wait(self.move_group_client, goal, "H-beam joint plan", result_timeout=3.0)
+        if result.error_code.val in (MoveItErrorCodes.PLANNING_FAILED, MoveItErrorCodes.TIMED_OUT):
+            check()
+            goal.request.num_planning_attempts = 5
+            goal.request.allowed_planning_time = 5.0
+            result = self._send_action_goal_and_wait(self.move_group_client, goal, "H-beam joint plan", result_timeout=8.0)
+        trajectory = result.planned_trajectory
+        joints = trajectory.joint_trajectory
+        if result.error_code.val != MoveItErrorCodes.SUCCESS or not joints.points or set(joints.joint_names) != set(names):
+            raise RuntimeError(f"MoveIt 경로 계산 실패 · code {result.error_code.val}")
+        start_error = max(abs(start[name] - value)
+                          for name, value in zip(joints.joint_names, joints.points[0].positions, strict=True))
+        if start_error > self.BLEND_START_TOLERANCE_RAD:
+            raise RuntimeError("계획의 시작 관절값이 지정한 자세와 다릅니다.")
+        return trajectory
+
+    def require_hbeam_plan_start(self, names, positions):
+        with self.measured_joint_snapshot_lock:
+            snapshot = self.measured_joint_snapshots.get("right")
+        if (not snapshot or time.monotonic() - snapshot["received_monotonic"]
+                > .001 * float(self.get_parameter("teaching_joint_state_max_age_ms").value)):
+            raise RuntimeError("실행 전 오른팔의 최신 관절값을 확인할 수 없습니다.")
+        actual = snapshot["positions"]
+        if any(name not in actual or not math.isfinite(actual[name]) or abs(actual[name] - value)
+               > self.BLEND_START_TOLERANCE_RAD for name, value in zip(names, positions, strict=True)):
+            raise RuntimeError("계획 시작점에서 로봇 자세가 바뀌었습니다. 다시 계획하세요.")
+
     def run_sequence_named_pose(self, step, execute_requested):
         """Plan or plan-and-execute one taught joint pose."""
-        if step.get("resolve_tcp_from_joints"):
+        approved = step.get("hbeam_joint_plan") if execute_requested else None
+        if approved is None and step.get("resolve_tcp_from_joints"):
             try:
                 step = dict(step)
                 step["tcp_pose"] = self._fk_pose_for_joints(
@@ -3778,12 +4008,13 @@ class WeldGuiNode(Node):
                 step = dict(step, positions=positions)
             except (RuntimeError, ValueError) as error:
                 return False, f"Corrected named pose IK failed: {error}"
-        try:
-            self.validate_named_pose_recall(
-                step.get("pose_name"), step["planning_group"],
-                step["joint_names"], step["positions"], step.get("tcp_pose"))
-        except (RuntimeError, ValueError, TransformException) as error:
-            return False, f"Named pose recall blocked: {error}"
+        if approved is None:
+            try:
+                self.validate_named_pose_recall(
+                    step.get("pose_name"), step["planning_group"],
+                    step["joint_names"], step["positions"], step.get("tcp_pose"))
+            except (RuntimeError, ValueError, TransformException) as error:
+                return False, f"Named pose recall blocked: {error}"
         tcp_target = bool(
             not step.get("use_joint_planning", False)
             and step.get("pose_name") in TCP_POSE_TEACHING_POSES
@@ -3820,6 +4051,15 @@ class WeldGuiNode(Node):
             step["planning_group"], step["joint_names"], step["positions"], step["velocity_scale"],
             attempts=int(step.get("planning_attempts", 5)), planning_time=float(step.get("planning_time", 5.0)),
         )
+        if bounds := step.get("plate_scan_wrist_bounds"):
+            from construct_robot.core.plate_motion import PLATE_WRIST_JOINT
+
+            lower, upper = bounds
+            tolerance = (upper - lower) / 2.0
+            goal.request.path_constraints.joint_constraints = [JointConstraint(
+                joint_name=PLATE_WRIST_JOINT, position=(lower + upper) / 2.0,
+                tolerance_above=tolerance, tolerance_below=tolerance, weight=1.0,
+            )]
         goal.planning_options.look_around = False
         goal.planning_options.replan = False
         touch_guarded = bool(
@@ -3866,7 +4106,17 @@ class WeldGuiNode(Node):
                 f"Fastech DI0 stop guard armed for {step['pose_label']} approach",
             )
         try:
-            if bounded and execute_requested:
+            if approved is not None:
+                joints = approved.joint_trajectory
+                self.require_hbeam_plan_start(joints.joint_names, joints.points[0].positions)
+                if self.node_touch_input_states.get(arm) is not False:
+                    return False, "Fastech DI0 접촉 · 대기 자세 이동 중단"
+                execute = ExecuteTrajectory.Goal()
+                execute.trajectory = approved
+                result = self._send_action_goal_and_wait(
+                    self.execute_trajectory_client, execute, step["pose_label"],
+                    on_accepted=lambda handle: handle.cancel_goal_async() if self.touch_guard_triggered.is_set() else None)
+            elif bounded and execute_requested:
                 report = self._plan_and_execute_joint_line(step, goal, touch_guarded=touch_guarded)
                 if not (touch_guarded and self.touch_guard_triggered.is_set()):
                     return report
@@ -4024,17 +4274,19 @@ class WeldGuiNode(Node):
         if len(path.waypoints) < 3:
             return None, "only one posture to go to"
         states = path.check_positions(self.BLEND_CHECK_STEP_RAD)
+        checked_at = time.monotonic()
         limit = 2.0 * math.pi - 0.01
-        for index, q in enumerate(states):
-            if float(np.max(np.abs(q))) > limit:
-                return None, f"sample {index}/{len(states)} past a joint limit"
-            try:
-                valid, contacts, _pairs = self.check_state_validity(planning_group, names, q)
-            except (RuntimeError, TimeoutError) as error:
-                return None, f"collision check unavailable: {error}"
-            if not valid:
-                return None, (f"sample {index}/{len(states)} in collision: "
-                              + (", ".join(contacts) or "invalid state"))
+        if np.any(np.abs(states) > limit):
+            return None, "blended joint path past a joint limit"
+        try:
+            error = self._check_blend_samples(planning_group, names, states)
+        except (RuntimeError, TimeoutError) as failure:
+            return None, f"collision check unavailable: {failure}"
+        if error:
+            return None, error
+        if getattr(self.ui, "sequence_stop_requested", False):
+            return False, "STOP"
+        checked_s = time.monotonic() - checked_at
         now = measured()
         if now is None or float(np.max(np.abs(now - start))) > self.BLEND_START_TOLERANCE_RAD:
             return None, "the arm moved while the path was checked"
@@ -4053,7 +4305,7 @@ class WeldGuiNode(Node):
         misses = ", ".join(f"{math.degrees(m):.1f}" for m in path.corner_miss_rad())
         self.ui.post(self.ui.log, f"{label} · blended joint move through {len(path.waypoints) - 2} posture(s) without "
                                   f"stopping · {path.duration:.1f}s at {round(float(velocity_scale) * 100)}% joint "
-                                  f"limits · {len(states)} samples collision-free · via postures passed within "
+                                  f"limits · {len(states)} samples collision-free ({checked_s:.2f}s) · via postures passed within "
                                   f"{misses} deg")
         try:
             outcome = self._send_action_goal_and_wait(self.execute_trajectory_client, execute, f"{label} blended move")

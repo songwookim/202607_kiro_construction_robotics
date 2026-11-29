@@ -1,17 +1,89 @@
-"""Build and check a wire seat on the measured bevel-side root edge."""
+"""Build a wire seat and approach from the measured 1G groove."""
 
 from itertools import product
 
 import numpy as np
-from scipy.spatial.transform import Rotation
+
+from construct_robot.core.scan_reference import quat_matrix
+
+
+OPENING_WAIT_LIFT_M = .005
+ROOT_APPROACH_SPEED_M_S = .002
+# Pivot toward the bevel around the wire tip. The nozzle and bracket need the most
+# room along the column. Restore the taught GOAL attitude in the last 3% of the seam.
+ROOT_TILT_STATIONS = (0., .145, .49, .97, 1.)
+ROOT_TILT_DEG = (3.75, 4.5, 5.5, 5.5, 0.)
+ROOT_START_STOP_SHORT_M = .0005
+
+
+def wire_pivot_axis(start, goal, wire, sections):
+    """Orient the seam axis so a positive turn moves the torch body toward the bevel."""
+    along = (goal[:3, 3] + goal[:3, :3] @ wire) - (start[:3, 3] + start[:3, :3] @ wire)
+    bevel = np.mean(sections[:, 0] - sections[:, 3], axis=0)
+    direction = np.cross(along, -(start[:3, :3] @ wire)) @ bevel
+    if not np.isfinite(direction) or abs(direction) < 1e-9:
+        raise ValueError("1G P1 용접선과 베벨 방향으로 토치 기울임을 정할 수 없습니다.")
+    return np.sign(direction) * along / np.linalg.norm(along)
+
+
+def pivot_about_wire(pose, wire, axis, angle_deg):
+    """Turn the torch about its wire tip while keeping the tip fixed in World."""
+    half_angle = np.deg2rad(angle_deg) / 2.
+    xyz = np.sin(half_angle) * axis
+    rotation = quat_matrix((*xyz, np.cos(half_angle)))
+    tilted = pose.copy()
+    tilted[:3, :3] = rotation @ pose[:3, :3]
+    tilted[:3, 3] += (pose[:3, :3] - tilted[:3, :3]) @ wire
+    return tilted
+
+
+def groove_sections(measured):
+    """The open section from bevel lip, through both root corners, to the column wall."""
+    rows = measured["sections"]
+    if len(rows) < 2:
+        raise ValueError("1G P1 접근에 홈 양끝의 단면이 필요합니다.")
+    lip, bevel_root, square_root = (
+        np.array([row[name] for row in rows], dtype=float)
+        for name in ("groove_top_m", "bevel_root_m", "square_root_m")
+    )
+    along = np.asarray(measured["centerline"]["u"], dtype=float)
+    normal = np.asarray(measured["centerline"]["n"], dtype=float)
+    if not np.isfinite([along, normal]).all() or min(np.linalg.norm(along), np.linalg.norm(normal)) < 1e-9:
+        raise ValueError("1G 홈의 진행 방향과 개구부 법선을 확인할 수 없습니다.")
+    along = along / np.linalg.norm(along)
+    normal = normal - (normal @ along) * along
+    if np.linalg.norm(normal) < 1e-9:
+        raise ValueError("1G 홈의 진행 방향과 개구부 법선을 확인할 수 없습니다.")
+    normal /= np.linalg.norm(normal)
+    depth = (lip - square_root) @ normal
+    square_lip = square_root + depth[:, None] * normal
+    sections = np.stack((lip, bevel_root, square_root, square_lip), axis=1)
+    centres = (lip + square_lip) / 2
+    if not np.isfinite(sections).all() or min(depth) <= 0 or np.any(np.diff(centres @ along) <= 0):
+        raise ValueError("1G 홈 단면의 깊이와 진행 방향을 확인하세요.")
+    return sections, along, normal
+
+
+def wait_above_opening(target, wire, sections, along, normal):
+    """Keep the root attitude and put the wire at opening centre at the target's station."""
+    tip = target[:3, 3] + target[:3, :3] @ wire
+    centres = (sections[:, 0] + sections[:, 3]) / 2
+    station = (tip - centres[0]) @ along
+    opening = np.array([np.interp(station, (centres - centres[0]) @ along, axis) for axis in centres.T])
+    # Extrapolate along the joint for the tiny end seating offset outside a sampled section.
+    opening += ((tip - opening) @ along) * along
+    wait = target.copy()
+    wait[:3, 3] += opening + OPENING_WAIT_LIFT_M * normal - tip
+    return wait
 
 
 def root_contact_pieces(measured):
     return [measured["section_planes"][face]["part_id"] for face in ("bevel", "floor")]
 
 
-def corner_targets(result, measured, angles, direction, wire, waits=None):
+def corner_targets(result, measured, angles, direction, wire, waits=None, *, keep_attitude=False):
     from hongik_scan_ros import lab_hbeam_touch
+    from scipy.spatial.transform import Rotation
 
     scan = lab_hbeam_touch.scan_points(result, "bevel_root")
     ends = direction["travel"].split("->")
@@ -19,7 +91,7 @@ def corner_targets(result, measured, angles, direction, wire, waits=None):
         raise ValueError("P1 루트의 시작점과 끝점 방향을 확인할 수 없습니다.")
     part_ids = root_contact_pieces(measured)
     entries = {}
-    increments = (0, -1, 1, -2, 2, -4, 4, -8, 8, -16, 16, -24, 24)
+    increments = (0,) if keep_attitude else (0, -1, 1, -2, 2, -4, 4, -8, 8, -16, 16, -24, 24)
     offsets = sorted(product(increments, repeat=2), key=lambda pair: (sum(x * x for x in pair), abs(pair[1])))
     for node, end in zip(("start", "goal"), ends):
         index = scan["ends"].index(end)
@@ -42,6 +114,8 @@ def corner_targets(result, measured, angles, direction, wire, waits=None):
             T[:3, 3] = centre - R @ wire
             candidates.append((T, float(np.linalg.norm([work, travel]))))
         if not candidates:
+            if keep_attitude:
+                raise ValueError(f"P1 {node.upper()}의 저장된 용접자세로는 와이어가 베벨과 루트 바닥 사이에 진입할 수 없습니다.")
             raise ValueError(f"P1 {node}에서 베벨면과 루트 바닥에 들어가는 와이어 방향을 찾을 수 없습니다.")
         entries[node] = dict(point=scan["points_m"][index], poses=candidates, end=end, pieces=part_ids,
                              radius_mm=1000 * scan["seat"]["wire_radius_m"],

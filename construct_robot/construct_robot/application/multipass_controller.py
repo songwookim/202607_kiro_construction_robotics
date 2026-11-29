@@ -81,10 +81,12 @@ class MultipassController:
             folder = Path(folder).expanduser().resolve()
             path = folder / f"pass_{number}.yaml"
             doc = yaml.safe_load(path.read_text()) or {}
-            if (doc.get("generated_from") or {}).get("weld_position", "1G") != position:
+            generated = doc.get("generated_from") or {}
+            if generated.get("weld_position", "1G") != position:
                 raise ValueError(f"{path} is not a {position} scan pass")
             from construct_robot.application.scan_four_pass import sync_target_adjustment
-            if position == "3G" and "plate_touch_offsets_seam_m" not in (doc.get("generated_from") or {}):
+            plate_touches = {"plate_touch_offsets_seam_m", "plate_touch_transform_world"} & generated.keys()
+            if position == "3G" and not plate_touches:
                 for line in sync_target_adjustment(folder, position, passes=(number,)):
                     host.log(f"{position} P{number} · {line}")
             reference = read_pass_teaching_reference(path, number)

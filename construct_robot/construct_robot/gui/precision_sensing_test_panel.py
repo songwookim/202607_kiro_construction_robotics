@@ -875,25 +875,24 @@ class PrecisionSensingTestPanel:
         model = scan_correction.wire_tip_model(0.0212)
         stickout = "" if doc is None or doc.get("stickout_mm") is None else (
             f" · 돌출 {float(doc['stickout_mm']):g} mm (캘리브레이션 {float(doc['stickout_mm_at_calibration']):g} mm)")
-        lines.append(f"샘플 {len(samples)}개 · 사용 중인 와이어 끝: " + (
+        lines.append(f"샘플 {len(samples)}개 · 저장된 와이어 끝: " + (
             f"캘리브레이션 {np.round(offset * 1e3, 2).tolist()} mm (TCP 좌표){stickout}" if offset is not None else
             f"토치 축 방향 {float(model) * 1e3:.1f} mm"))
         self.tcp_cal_text.set("\n".join(lines))
         self.publish_wire_tip()
 
     def publish_wire_tip(self):
-        """RViz: frame right_wire_tip + the wire model (1.2 mm cylinder) at the current stick-out on the torch axis -
-        the keyboard rotation centre (operator 2026-11-24). The calibrated tip of the scan targets is not shown."""
+        """Show the nominal wire and the selected keyboard rotation centre."""
         node = getattr(self.host, "node", None)
         publish = getattr(node, "publish_wire_tip_tf", None)
         if publish is None:
             return
         try:
-            tip = tcp_calibration.stickout_tip_tcp_m()
+            stickout, tip = self.host._keyboard_wire_preview()
             publish(tip)
             model = getattr(node, "publish_wire_model", None)
-            if model is not None:
-                model(float(np.linalg.norm(tip)))
+            if model is not None and stickout is not None:
+                model(stickout, pivot_tcp_m=tip)
         except Exception as error:
             self.host.log(f"wire tip TF not published: {error}")
 
@@ -903,11 +902,10 @@ class PrecisionSensingTestPanel:
         except (ValueError, tk.TclError) as error:
             self.show_tcp_calibration(f"ERROR · {error}")
             return
-        message = (f"와이어 돌출 {float(self.wire_stickout_mm.get()):g} mm 적용 · RViz 와이어 모델 + 키보드 회전 중심 = "
-                   f"토치 축 {float(self.wire_stickout_mm.get()):g} mm (회전 중심은 다음 키보드 ON부터) · "
-                   f"스캔 타깃용 보정 끝점 {np.round(tip * 1e3, 2).tolist()} mm · 4패스는 다시 생성")
+        message = (f"와이어 돌출 {float(self.wire_stickout_mm.get()):g} mm 적용 · "
+                   f"보정 끝점 {np.round(tip * 1e3, 2).tolist()} mm · "
+                   "Scan / H형강 조그 회전 중심은 다음 키보드 ON부터 · 4패스는 다시 생성")
         self.host.log(f"TCP calibration · {message}")
-        self.publish_wire_tip()
         self.show_tcp_calibration(message)
         self.show_four_pass()
 

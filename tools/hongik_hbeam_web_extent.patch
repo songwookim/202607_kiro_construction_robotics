@@ -1,0 +1,167 @@
+--- design_placement.py
++++ design_placement.py
+@@ -6,6 +6,7 @@
+ """
+ from __future__ import annotations
+ 
++import os
+ import time
+ import numpy as np
+ 
+@@ -32,7 +33,7 @@
+                      out=np.zeros(len(shifts)), where=denominator > 1e-12*total)
+ 
+ 
+-def range_evidence(obs, ids, expected_range, station, support, reach, resolution):
++def range_evidence(obs, ids, expected_range, station, support, reach, resolution, *, training=None):
+     """Is the face there along this ray - (evidence, information): evidence 1 = the ray returned from the face, 0 = the ray
+     went past where the face would be; information 0 = the return does not say.
+ 
+@@ -52,6 +53,8 @@
+     returned = obs['ret'][ids]
+     interior = (returned & (station >= support[0]+reach) & (station <= support[1]-reach))
+     residual = obs['t'][ids]-expected_range
++    if training is not None:
++        interior &= training
+     jj = ids[interior]
+     if not len(jj):
+         return None, dict(source='no returned reference in guaranteed face interior')
+@@ -89,7 +92,7 @@
+ 
+ 
+ def support_signals(pieces, obs, root, sensor, opt, model, *, scene_pieces=None, shifts=None,
+-                    anchor_parts=None, interior_reach=None, anchor_roles=None):
++                    anchor_parts=None, interior_reach=None, anchor_roles=None, floor_training_band_m=None):
+     """One projection onto the fitted section, retaining competing material.
+ 
+     The expected face and range residual use the SAME observed gap/depth.
+@@ -134,7 +137,14 @@
+             continue
+         for leg in np.unique(obs['leg'][ids]):
+             pick = obs['leg'][ids] == leg; ii = ids[pick]
+-            evidence, noise = range_evidence(obs, ii, hit_t[ii], station[ii], edge['axial'], reach, resolution)
++            training = None
++            if floor_training_band_m is not None and edge['role'] == 'floor':
++                # A return from a nearer face must not set the fitted backing's range level.
++                along_ray = obs['t'][ii] - hit_t[ii]
++                normal_error = along_ray * (obs['D'][ii] @ edge['N'])
++                training = np.abs(normal_error) <= floor_training_band_m
++            evidence, noise = range_evidence(obs, ii, hit_t[ii], station[ii], edge['axial'], reach, resolution,
++                                             training=training)
+             if evidence is None:
+                 continue
+             evidence, information = evidence
+@@ -312,6 +322,7 @@
+         bracketed = best[0] > 0 and best[-1] < len(shifts)-1
+         connected = np.all(np.diff(best) == 1)
+         by_leg[str(leg)] = dict(identified=bool(bracketed and connected),
++                               maximum_at_search_limit=bool(not bracketed and connected),
+                                reason=None if bracketed and connected else 'boundary of search or separated alternatives',
+                                shift_m=float(np.mean([shifts[best[0]], shifts[best[-1]]])),
+                                equal_score_interval_m=shifts[[best[0], best[-1]]],
+@@ -450,18 +461,49 @@
+ 
+     declared_reach = float(rough.get('sigma_along_m',0.))*float(rough.get('k',3.))
+ 
+-    def extent(observed, spec_):
+-        """The placed design's finite reference faces against these profiles over spec_'s axial search."""
++    expanded_search = {}
++    backed_web = spec['id'] == 'web' and design['groove'].get('backing_ends_groove')
++    floor_training_band_m = None
++
++    def extent(observed, spec_, *, extend=False):
++        """Locate the material boundaries over the prior, then over observed coverage when the prior clips them."""
+         placed_ = M.pieces_from_scene(scene); M._transform(placed_,R,b)
+-        rough_ = spec_.get('rough') or {}
+-        reach_ = float(rough_.get('sigma_along_m',0.))*float(rough_.get('k',3.))
+-        shifts_ = np.linspace(-reach_,reach_,max(3,int(np.ceil(2*reach_/opt.end_resolution_m))+1))
+-        signals_ = support_signals(pieces, observed, root, sensor, opt, model,
+-                                   scene_pieces=V.observed_solids(placed_,model), shifts=shifts_, anchor_parts=anchors,
+-                                   anchor_roles=roles,
+-                                   interior_reach=declared_reach)
+-        axial_ = axial_placement(signals_, spec_, opt)
+-        return axial_, observed_end_offsets(signals_,axial_,spec_,opt,length_change_m=declared_length_change(spec,design))
++        solids = V.observed_solids(placed_,model)
++        rough_ = spec_['rough']; k = float(rough_.get('k',3.))
++        reach = float(rough_['sigma_along_m'])*k
++        guaranteed_reach = expanded_search.get('expanded_half_width_m', declared_reach)
++
++        def project(half_width, interior_reach):
++            shifts = np.linspace(-half_width, half_width, max(3, int(np.ceil(2*half_width/opt.end_resolution_m))+1))
++            return support_signals(pieces, observed, root, sensor, opt, model,
++                                   scene_pieces=solids, shifts=shifts, anchor_parts=anchors,
++                                   anchor_roles=roles, interior_reach=interior_reach,
++                                   floor_training_band_m=floor_training_band_m)
++
++        signals = project(reach, guaranteed_reach)
++        try:
++            axial_ = axial_placement(signals, spec_, opt)
++        except ValueError as error:
++            per_leg = getattr(error, 'diagnostics', {}).get('per_leg', {})
++            at_limit = {int(i) for i, leg in per_leg.items() if leg.get('maximum_at_search_limit')}
++            if not extend or not backed_web or not at_limit:
++                raise
++            # Both sides of the nominal floor must remain in the recorded view.
++            coverage = [min(s['support_m'][0] - float(np.min(s['station_m'])),
++                            float(np.max(s['station_m'])) - s['support_m'][1])
++                        for s in signals if s['leg'] in at_limit]
++            retry_reach = max(coverage, default=0.)
++            if retry_reach <= reach + opt.end_resolution_m:
++                raise
++            spec_ = dict(spec_, rough=dict(rough_, sigma_along_m=retry_reach/k))
++            signals = project(retry_reach, retry_reach)
++            axial_ = axial_placement(signals, spec_, opt)
++            expanded_search.update(declared_half_width_m=reach, expanded_half_width_m=retry_reach,
++                                   source='bracketed axial placement within the recorded backing-face ray coverage')
++            log(f'[ends] backed web axial search expanded from ±{reach*1000:.1f} to ±{retry_reach*1000:.1f} mm')
++        end_observation_ = observed_end_offsets(signals, axial_, spec_, opt,
++                                                 length_change_m=declared_length_change(spec,design))
++        return axial_, end_observation_
+ 
+     def move(distance):
+         """The fitted design moved along its seam (the scene stays the rigidly placed nominal CAD: R, b)."""
+@@ -478,8 +520,25 @@
+             for span in s['residual_by_span']:
+                 span['span_m'] = (np.asarray(span['span_m'])-distance).tolist()
+ 
+-    axial, end_observation = extent(obs, spec)
++    try:
++        axial, end_observation = extent(obs, spec, extend=True)
++    except ValueError as error:
++        if (not backed_web or os.environ.get('CONSTRUCT_HBEAM_WEB_FLOOR_RECOVERY') != '1'
++                or 'per_leg' not in getattr(error, 'diagnostics', {})):
++            raise
++        # Learn the backing range from returns closer to its fitted plane than to the top.
++        # The normal extent search still has to identify an observed boundary.
++        floor_training_band_m = float(model['dimensions']['depth']['value_m']) / 2.
++        if not np.isfinite(floor_training_band_m) or floor_training_band_m <= 0.:
++            raise
++        expanded_search.clear()
++        log(f'[ends] backed web: repeating end search with the range trained near the fitted backing '
++            f'(normal distance ≤ {floor_training_band_m * 1000:.1f} mm)')
++        axial, end_observation = extent(obs, spec, extend=True)
++        placement_warnings.append('Backing range was fitted from near-plane returns because foreground returns interrupted the standard end search.')
+     resolution = dict(staged=False, profile_spacing_m=[p['spacing_m'] for p in plan])
++    if floor_training_band_m is not None:
++        resolution['floor_training_band_m'] = floor_training_band_m
+     if staged:
+         # Sequential: the thinned profiles place the section and locate the ends to about their spacing; that estimate is the
+         # prior of the search on every profile near the ends. Away from the ends a thinned profile carries the mass of the
+@@ -522,7 +581,7 @@
+             log(f"[design placement] staged end search not conclusive ({error}): every profile over the declared reach")
+             move(-coarse['shift_m'])
+             obs = M.observation(legs, sensor, recorded_return_bearings=True)
+-            axial, end_observation = extent(obs, spec)
++            axial, end_observation = extent(obs, spec, extend=True)
+             resolution.update(staged=False, staged_attempt=dict(first=coarse, window_m=reach, reason=str(error)))
+             move(axial['shift_m'])
+         else:
+@@ -550,6 +609,8 @@
+                                    'estimate, the thinned profiles elsewhere with the mass of those they stand for')
+     else:
+         move(axial['shift_m'])
++    if expanded_search:
++        resolution['axial_search_expansion'] = expanded_search
+     timing['reference_extent_s'] = time.perf_counter()-t
+     # The surrounding scene remains the rigidly placed nominal CAD. Measured
+     # section dimensions are a separate artifact, not a collision-scene edit.

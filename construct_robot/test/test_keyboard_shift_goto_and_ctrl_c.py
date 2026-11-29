@@ -70,6 +70,31 @@ def test_shift_key_refuses_an_untaught_pose_or_a_running_sequence():
     host.keyboard_jog_enable_changed.assert_not_called()
 
 
+@pytest.mark.parametrize(("source", "active_posture", "expected"), [
+    ("/runs/saved/weld_pass_1.json", None, {"hbeam_p1_position": "3G"}),
+    ("/runs/saved/weld_pass_1.json", {"name": "hbeam_p1"}, {}),
+    ("/runs/saved/weld_pass_2.json", None, {}),
+])
+def test_named_endpoint_plan_checks_the_applied_hbeam_p1(monkeypatch, source, active_posture, expected):
+    host = _host()
+    host._keyboard_off_then = lambda *_: False
+    host.welding_position = "3G"
+    host.teaching_pose_name.set(TEACHING_POSES["weld_start"])
+    host.initial_joint_state = ("right_manipulator", (), ())
+    host.velocity_percent = _var(14.0)
+    host.teaching_capture_provenance = {"weld_start": {"capture_source": "hbeam_scan_weld", "source": source}}
+    host._active_pass_posture = active_posture
+    host.node = SimpleNamespace(plan_initial_state=Mock())
+    thread = Mock()
+    monkeypatch.setattr(gui_module.threading, "Thread", thread)
+
+    WeldActionGui.plan_initial_state(host)
+
+    assert thread.call_args.kwargs["kwargs"] == expected
+    assert thread.call_args.kwargs["target"] == host.node.plan_initial_state
+    thread.return_value.start.assert_called_once()
+
+
 def test_ctrl_c_is_an_emergency_stop_once_per_press(monkeypatch):
     host = SimpleNamespace(emergency_stop_all=Mock(), log=Mock(), _ctrl_c_keycodes={54})
     clock = iter([10.0, 10.3, 11.5])

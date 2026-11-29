@@ -19,6 +19,13 @@ import math
 import numpy as np
 
 ENDS = ("start", "goal")
+WORLD_BEVEL_DIRECTIONS = ("-X", "+X")
+
+
+def world_bevel_axis(direction):
+    if direction not in WORLD_BEVEL_DIRECTIONS:
+        raise ValueError("베벨 방향을 World -X 또는 +X로 선택하세요.")
+    return np.array([-1.0 if direction == "-X" else 1.0, 0.0, 0.0])
 
 
 def unit(v):
@@ -98,6 +105,38 @@ class SeamFrame:
         return a * self.u + b * self.w + c * self.n
 
 
+@dataclass(frozen=True)
+class PlateTouchTransform:
+    """Rigid scan-to-touch correction, expressed in seam coordinates or World."""
+
+    rotation: np.ndarray
+    translation: np.ndarray
+
+    @classmethod
+    def from_record(cls, record):
+        rotation = np.asarray((record or {}).get("rotation"), float)
+        translation = np.asarray((record or {}).get("translation_m"), float)
+        if (rotation.shape != (3, 3) or translation.shape != (3,) or not np.isfinite(translation).all()
+                or not np.allclose(rotation.T @ rotation, np.eye(3), atol=1e-8, rtol=0.)
+                or np.linalg.det(rotation) <= 0.):
+            raise ValueError("저장된 4점 보정의 회전 또는 이동이 유효하지 않습니다.")
+        return cls(rotation, translation)
+
+    def record(self):
+        return {"rotation": self.rotation.tolist(), "translation_m": self.translation.tolist()}
+
+    def apply(self, points):
+        return np.asarray(points) @ self.rotation.T + self.translation
+
+    def in_world(self, frame, origin):
+        axes = np.column_stack((frame.u, frame.w, frame.n))
+        rotation = axes @ self.rotation @ axes.T
+        return PlateTouchTransform(rotation, origin - rotation @ origin + axes @ self.translation)
+
+    def rotated_frame(self, frame):
+        return SeamFrame(*(self.rotation @ axis for axis in (frame.u, frame.w, frame.n)))
+
+
 def torch_angles(quat_xyzw, frame: SeamFrame, travel_sign=1.0, bevel_sign_w=1):
     """(travel, work) [deg] of a torch in the seam frame, Hongik's (AWS A3.0) definitions (kiro_plan._angles):
     travel = asin(a . d), d = the travel direction (+ push / - drag); work = atan2(a . b, -a . n), b = toward the bevel
@@ -163,6 +202,18 @@ def rotate_quat(R, quat_xyzw):
     """quat_xyzw of R @ (the rotation of quat_xyzw)."""
     q = matrix_quat(np.asarray(R, float) @ quat_matrix(quat_xyzw))
     return q if float(q @ np.asarray(quat_xyzw, float)) >= 0.0 else -q
+
+
+def map_torch_orientation(quat_xyzw, mapping, *, keep_roll=False):
+    """Transfer the torch axis through a seam-frame map and recover a right-handed tool orientation."""
+    Q = quat_matrix(quat_xyzw)
+    z = unit(mapping @ Q[:, 2])
+    x = Q[:, 0] if keep_roll else mapping @ Q[:, 0]
+    x = x - float(x @ z) * z
+    if np.linalg.norm(x) < 1e-9:
+        x = np.cross(Q[:, 1], z)
+    x = unit(x)
+    return matrix_quat(np.c_[x, np.cross(z, x), z])
 
 
 def matrix_quat(M):

@@ -62,6 +62,77 @@ def posture_file(position, name):
     return files[-1] if files else None
 
 
+def save_pass_posture(position, name, poses, *, metadata=None, now=None):
+    """Save a complete set of Cartesian poses; joint values serve as IK seeds."""
+    now = now or datetime.now().astimezone()
+    path = posture_directory(position) / f"{name}_{now:%Y%m%d-%H%M%S}.yaml"
+    doc = dict(metadata or {}, format_version=1, weld_position=position, saved=now.isoformat(timespec="seconds"))
+    doc["states"] = {}
+    for state in POSTURE_STATES:
+        row = poses[state]
+        doc["states"][state] = {
+            "planning_group": row["group"],
+            "joint_state": {"names": list(row["names"]), "positions_rad": list(row["positions"])},
+            "tcp_pose_world": {
+                "position_m": dict(zip("xyz", row["position_m"], strict=True)),
+                "orientation_xyzw": dict(zip("xyzw", row["orientation_xyzw"], strict=True)),
+            },
+        }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with atomic_text_writer(path) as stream:
+        stream.write(yaml.dump(doc, Dumper=_DUMPER, sort_keys=False))
+    return path
+
+
+# Operator 2026-11-27 "대기점과 나머지도 다 무조건 최신화 앞으로" (H-beam 3G only): a re-taught weld START (I) / END (J) carries the
+# states of its end along (the same rigid move: offset and approach turn with it) and, for P1, the P2 of the same task
+# (moved by the same displacement, P2 torch kept) - P2 - P1 stays as it was derived. Joints of the moved states are
+# IK seeds only (Apply re-solves them).
+FOLLOWERS = {"weld_start": ("weld_wait", "weld_start_wait"), "weld_end": ("weld_goal_wait", "weld_finish")}
+HBEAM_PREFIX = "hbeam_p"
+FOLLOW_POSITIONS = ("3G",)       # operator 2026-11-27: "hbeam 3g에만 해당" - the H-beam 1G postures are not carried
+
+
+def _qmul(a, b):
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return (aw * bx + ax * bw + ay * bz - az * by, aw * by - ax * bz + ay * bw + az * bx,
+            aw * bz + ax * by - ay * bx + az * bw, aw * bw - ax * bx - ay * by - az * bz)
+
+
+def _qrot(q, v):
+    x, y, z, w = _qmul(_qmul(q, (*v, 0.0)), (-q[0], -q[1], -q[2], q[3]))
+    return (x, y, z)
+
+
+def _pose_of(row):
+    tcp = row["tcp_pose_world"]
+    return (tuple(float(tcp["position_m"][a]) for a in "xyz"),
+            _unit_quaternion(tcp["orientation_xyzw"], "posture state"))
+
+
+def _set_pose(row, position, orientation):
+    row["tcp_pose_world"] = {"position_m": {a: float(v) for a, v in zip("xyz", position)},
+                             "orientation_xyzw": {a: float(v) for a, v in zip("xyzw", orientation)}}
+
+
+def _carry(states, names, old, new, rotate=True):
+    """Move states[names] by the rigid change old -> new of their weld end (rotate=False: translation only)."""
+    (p0, q0), (p1, q1) = old, new
+    turn = _qmul(q1, (-q0[0], -q0[1], -q0[2], q0[3])) if rotate else (0.0, 0.0, 0.0, 1.0)
+    moved = []
+    for name in names:
+        row = states.get(name)
+        if not row or "tcp_pose_world" not in row:
+            continue
+        p, q = _pose_of(row)
+        offset = _qrot(turn, tuple(a - b for a, b in zip(p, p0)))
+        _set_pose(row, tuple(a + b for a, b in zip(p1, offset)) if rotate
+                  else tuple(a + b - c for a, b, c in zip(p, p1, p0)), _qmul(turn, q))
+        moved.append(name)
+    return moved
+
+
 def record_posture_state(position, name, state, planning_group, joint_names, positions, tcp, session_file=None,
                          now=None):
     """Store a freshly taught weld state in the pass posture (the next Apply loads its orientation).
@@ -84,6 +155,8 @@ def record_posture_state(position, name, state, planning_group, joint_names, pos
     doc["note"] = ("4-PASS PARAMS / 3G MULTIPASS PARAMS Apply P# gives the taught weld states these ORIENTATIONS "
                    "(positions kept, joints by MoveIt IK); the newest <name>_*.yaml is used")
     doc["weld_position"] = position
+    previous = (doc.get("states") or {}).get(state)
+    old_pose = _pose_of(previous) if previous and "tcp_pose_world" in previous else None
     doc.setdefault("states", {})[state] = {
         "planning_group": planning_group,
         "joint_state": {"names": list(joint_names), "positions_rad": [float(v) for v in positions]},
@@ -94,6 +167,42 @@ def record_posture_state(position, name, state, planning_group, joint_names, pos
     }
     doc.setdefault("taught", {})[state] = now.isoformat(timespec="seconds")
     doc["saved"] = now.isoformat(timespec="seconds")
+    new_pose = _pose_of(doc["states"][state])
+    follow = (position in FOLLOW_POSITIONS and name.startswith(HBEAM_PREFIX) and state in FOLLOWERS
+              and old_pose is not None)
+    if follow:
+        moved = _carry(doc["states"], FOLLOWERS[state], old_pose, new_pose)
+        if moved:
+            doc.setdefault("followed", {})[state] = {"time": now.isoformat(timespec="seconds"), "moved": moved}
+    with atomic_text_writer(path) as stream:
+        stream.write(yaml.dump(doc, Dumper=_DUMPER, sort_keys=False))
+    if follow and name == f"{HBEAM_PREFIX}1":
+        _carry_p2(position, path, state, old_pose, new_pose, now)
+    return path
+
+
+def _carry_p2(position, p1_path, state, old, new, now):
+    """The H-beam P2 of the task follows its P1's re-taught START / END (translation; the P2 torch is kept). Its file
+    shares the P1 session file's stamp (the first such move copies the newest P2), so it is the newest P2."""
+    name = f"{HBEAM_PREFIX}2"
+    path = posture_directory(position) / f"{name}_{p1_path.stem[len(HBEAM_PREFIX) + 2:]}.yaml"
+    if path.is_file():
+        doc = yaml.load(path.read_text(), Loader=_LOADER) or {}
+    else:
+        base = posture_file(position, name)
+        if base is None:
+            return None
+        doc = yaml.load(base.read_text(), Loader=_LOADER) or {}
+        doc["derived_from"] = base.name
+    names = (state, *FOLLOWERS[state])
+    moved = _carry(doc.get("states") or {}, names, old, new, rotate=False)
+    if not moved:
+        return None
+    stamp = now.isoformat(timespec="seconds")
+    for moved_state in moved:
+        doc.setdefault("taught", {})[moved_state] = stamp
+    doc.setdefault("followed", {})[state] = {"time": stamp, "moved": moved, "with": p1_path.name}
+    doc["saved"] = stamp
     with atomic_text_writer(path) as stream:
         stream.write(yaml.dump(doc, Dumper=_DUMPER, sort_keys=False))
     return path
@@ -182,7 +291,12 @@ def read_pass_posture_poses(path):
                          "orientation_xyzw": _unit_quaternion(pose.get("orientation_xyzw"), f"{path.name} {state}")}
     if not states:
         raise ValueError(f"{path.name} has none of the weld states {', '.join(POSTURE_STATES)}")
-    return {"source": path, "states": states}
+    result = {"source": path, "states": states}
+    if "bevel_direction_world" in doc:
+        result["bevel_direction_world"] = doc["bevel_direction_world"]
+    if "hbeam_saved_target" in doc:
+        result["hbeam_saved_target"] = doc["hbeam_saved_target"]
+    return result
 
 
 JOINT_LIMIT_RAD = 2.0 * math.pi - 0.01      # RB20 arm joints +-360 deg (a little margin)

@@ -1,8 +1,8 @@
 format_version: 1
 welding_position: 1G
 values:
-  teaching_pose_name: "6 \xB7 Reference TCP 2 / Weld goal"
-  velocity_percent: 40.6
+  teaching_pose_name: "4 \xB7 Reference TCP 1 / Weld start"
+  velocity_percent: 33.305263157894736
   speed_mode: scale
   tcp_speed_mm_s: 10.0
   interpolation_step_mm: 5.0
@@ -41,8 +41,8 @@ values:
   weld_arc_off_delay_ms: 0.0
   weld_arc_on_delay_s: 0.0
   weld_tcp_speed_mm_s: 5.0
-  four_pass_folder: /home/irs/ros2_ws/weld_feedback/scan_four_pass_20261106-152851_scan
-  selected_pass_number: 1
+  four_pass_folder: /home/irs/scan_data/plate_weld/1g/run_43_sx7i_/passes
+  selected_pass_number: 4
   auto_seam_move_to_end_pose: false
   weld_current_raw: 190
   weld_voltage_raw: 245

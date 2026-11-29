@@ -42,9 +42,11 @@ START_TOUCH_3G = dict(START_TOUCH, search_up_world=list(WORLD_UP_3G), two_stage=
 SCAN_ESTIMATE_SOURCE = "scan_estimate"
 
 
-def start_touch_policy(position, start_provenance=None):
-    """The Welding-tab start-touch policy. 1G: START_TOUCH. 3G: START_TOUCH_3G, with approach_clearance_m =
-    CENTRE_PROBE_CLEARANCE_M when the START came from a scan estimate (start_provenance capture_source)."""
+def start_touch_policy(position, start_provenance=None, *, plate_normal_world=None):
+    """Use one signed normal search for scan-derived flat-plate passes. Other teaching keeps its existing policy."""
+    if plate_normal_world is not None:
+        return dict(START_TOUCH, search_up_world=list(plate_normal_world), approach_clearance_m=CENTRE_PROBE_CLEARANCE_M,
+                    two_stage=False, normal_search_only=True)
     if position != "3G":
         return copy.deepcopy(START_TOUCH)
     source = start_provenance.get("capture_source") if isinstance(start_provenance, dict) else None
@@ -159,7 +161,11 @@ def configure_start_touch(steps, policy):
     max_descent_m below it, all along search_up_world (World +Z by default). Only the touched height is applied."""
     motion = next(s for s in steps if s.get("weld_scenario_stage") == "weld_motion")
     contact = next(s for s in steps if s.get("weld_scenario_stage") == "start_contact")
-    nominal = copy.deepcopy(motion["usable_seam_start"])
+    normal_search_only = policy.get("normal_search_only", False)
+    start = motion["usable_seam_start"]
+    if normal_search_only and not any(s.get("role") == "lead_in" for s in steps):
+        start = motion["points"][0]
+    nominal = copy.deepcopy(start)
     nominal.orientation = copy.deepcopy(motion["points"][0].orientation)
     offset = [float(v) for v in policy.get("lateral_offset_m", (0.0, 0.0, 0.0))]
     nominal.position.x += offset[0]
@@ -171,7 +177,8 @@ def configure_start_touch(steps, policy):
     approach = float(contact.get("tcp_speed_m_s") or 0.0)     # the approach speed of the taught START approach
     contact.update(start_touch_probe=copy.deepcopy(policy), start_touch_nominal=nominal,
                    start_touch_approach_speed_m_s=approach,
-                   points=(reference, bottom), path_kind="scan_start_touch_world_z",
+                   points=(reference, bottom),
+                   path_kind="scan_start_touch_plate_normal" if normal_search_only else "scan_start_touch_world_z",
                    tcp_speed_m_s=policy["speed_m_s"], touch_guard=True,
                    continue_after_touch=True, accept_initial_touch=False,
                    allow_initial_touch_motion=False, collision_checking=True)
@@ -245,14 +252,132 @@ def guarded_move(host, motion):
     return outcome
 
 
+def _hbeam_search_on(host, plan, step, last, up):
+    """The checked H-beam entry ended (at its limit, START_STOP_SHORT above the corrected START) without a contact:
+    search on along the entry's last direction slowly, as the Traverse START touch does (operator 2026-11-27 "traverse
+    왜 안함" - 08:21 1G P1 went the whole 14 mm entry and blocked ARC). Speed / depth = the row's start_touch_probe
+    (Traverse: 0.5 mm/s, 10 mm), never more than START_TOUCH. Returns (contact TCP, search info); raises when none."""
+    node = host.node
+    policy = step.get("start_touch_probe") or START_TOUCH
+    speed = min(float(policy.get("speed_m_s", START_TOUCH["speed_m_s"])), START_TOUCH["speed_m_s"])
+    depth = min(float(policy.get("max_descent_m", START_TOUCH["max_descent_m"])), START_TOUCH["max_descent_m"])
+    if not (math.isfinite(speed) and math.isfinite(depth) and speed > 0 and depth > 0):
+        raise RuntimeError("H형강 접근 끝 탐색 설정이 올바르지 않습니다")
+    arrived = fresh_touch_state(node, time.monotonic())
+    current = node._current_tcp_pose("right_manipulator")
+    if current is None or not pose_is_valid(current):
+        raise RuntimeError("H형강 접근 끝에서 측정 TCP가 없습니다")
+    info = dict(speed_m_s=speed, max_descent_m=depth)
+    if arrived is True:                         # the touch came on at the end of the entry: weld from there
+        return current, dict(info, how="접근 끝에서 접촉 ON")
+    if arrived is not False:
+        raise RuntimeError("H형강 접근 끝에서 새 접촉 입력 샘플이 없습니다")
+    probe = dict(plan, points=(copy.deepcopy(current), _moved(last, up, -depth)), tcp_speed_m_s=speed,
+                 reuse_approved_plan=False, continue_after_touch=True, path_kind="hbeam_start_touch_slow_descent")
+    node.touch_guard_edge_pose = None
+    ok, text = guarded_move(host, probe)
+    found = getattr(node, "touch_guard_edge_pose", None)
+    if not ok or host.sequence_stop_requested:
+        raise RuntimeError(f"H형강 접근 끝 Traverse 탐색 정지 · {text}")
+    if (not node.touch_guard_triggered.is_set() or not node.touch_guard_stop_complete.is_set()
+            or not node.touch_guard_stop_success or found is None or not pose_is_valid(found)):
+        raise RuntimeError(f"접근 끝에서 {speed * 1e3:g} mm/s로 {depth * 1e3:g} mm 더 찾았지만 새 접촉이 없습니다")
+    return found, dict(info, how=f"끝에서 {_along(last, found, up)[0] * 1e3:.2f} mm 더 내려가 접촉")
+
+
+def seek_hbeam_start_touch(host, step, execute_requested):
+    """Require a fresh contact on the last part of the checked H-beam entry."""
+    node = host.node
+    points = step["points"]
+    last = points[-1]
+    nominal = step["start_touch_nominal"]
+    direction = [a - b for a, b in zip(_xyz(points[-2]), _xyz(last))]
+    distance = math.sqrt(sum(x * x for x in direction))
+    if distance <= 1e-9:
+        return False, "H형강 마지막 접촉 구간의 방향을 확인할 수 없습니다."
+    up = [x / distance for x in direction]
+    stop_height, stop_across = _along(last, nominal, up)
+    window = min(distance + stop_height, CENTRE_PROBE_CLEARANCE_M)
+    if stop_height < -.0001 or stop_height > window or stop_across > 1e-6:
+        return False, "H형강 접근 한계와 보정 용접점이 같은 진입선에 있지 않습니다."
+    plan = dict(step, reuse_approved_plan=False, continue_after_touch=False)
+    plan.pop("start_touch_probe", None)
+    if not execute_requested:
+        return node.run_sequence_cartesian_motion(plan, False)
+    if host.sequence_stop_requested:
+        return False, "H형강 접근 전 STOP"
+    if error := touch_ready_error(host):
+        return False, error
+    ok, text = node.run_sequence_cartesian_motion(plan, False)
+    if not ok:
+        return False, f"H형강 접근 계획 실패 · ARC 차단 · {text}"
+
+    registration = None
+    try:
+        ok, text = host._set_fastech_output_sync(0, True)
+        if not ok:
+            raise RuntimeError(f"touch enable failed: {text}")
+        if not host._interruptible_wait(.1) or host.sequence_stop_requested:
+            raise RuntimeError("H형강 접촉 입력 확인 중 STOP")
+        if fresh_touch_state(node, time.monotonic()) is not False:
+            raise RuntimeError("H형강 접근 전 새 Fastech OFF 신호가 필요합니다.")
+        node.touch_guard_edge_pose = None
+        node.touch_guard_triggered.clear()
+        node.touch_guard_stop_complete.clear()
+        node.touch_guard_stop_success = False
+        ok, text = guarded_move(host, dict(plan, reuse_approved_plan=True))
+        edge = node.touch_guard_edge_pose
+        floor, search = stop_height, None
+        if ("stopped by Fastech DI0" not in text
+                or not node.touch_guard_triggered.is_set() or not node.touch_guard_stop_complete.is_set()
+                or not node.touch_guard_stop_success or edge is None or not pose_is_valid(edge)):
+            if (not ok or host.sequence_stop_requested or node.touch_guard_triggered.is_set() or edge is not None
+                    or "stopped by Fastech DI0" in text):
+                raise RuntimeError(f"목표까지의 접근에서 정지가 확인된 새 접촉이 없습니다 · {text}")
+            # operator 2026-11-27 "traverse": the entry reached its end without a contact - search on as the Traverse
+            edge, search = _hbeam_search_on(host, plan, step, last, up)
+            floor = stop_height - search["max_descent_m"]
+        height, across = _along(edge, nominal, up)
+        if not floor - .0001 <= height <= window or across > ON_LINE_ACROSS_M:
+            raise RuntimeError(f"용접점 앞 접촉 범위 밖에서 정지 · 접근축 {height * 1000:+.2f} mm, "
+                               f"횡방향 {across * 1000:.2f} mm")
+        registration = dict(delta_world_m=[x * height for x in up], search_up_world=up,
+                            nominal_start_world_m=_xyz(nominal), touch_tcp_world_m=_xyz(edge),
+                            speed_m_s=(search or {}).get("speed_m_s", plan["tcp_speed_m_s"]),
+                            max_descent_m=(search or {}).get("max_descent_m", 0.),
+                            approach_clearance_m=window, probe_lateral_offset_m=[0., 0., 0.],
+                            scope="this pass START/GOAL and weld path",
+                            source=("checked H-beam entry rising edge" if search is None else
+                                    f"H-beam entry end + traverse search ({search['how']})"))
+        text = (f"H형강 용접점 접촉 확인 · 접근축 {height * 1000:+.2f} mm"
+                + ("" if search is None else f" · 접근 끝에서 Traverse 탐색으로 접촉 ({search['how']})"))
+    except Exception as error:
+        text = f"H형강 접근 중단 · ARC 차단 · {error}"
+    finally:
+        try:
+            off, reason = host._set_fastech_output_sync(0, False)
+        except Exception as error:
+            off, reason = False, str(error)
+    if not off:
+        return False, f"start touch output OFF failed; ARC blocked: {reason}"
+    if registration is None or host.sequence_stop_requested:
+        return False, text
+    step["start_touch_result"] = registration
+    return True, text
+
+
 def seek_start_touch(host, step, execute_requested):
     """Move straight to the reference TCP (START) as the taught approach does, then search World -Z (3G: -Y) slowly
     from there until contact. Taught START (no approach clearance): the weld starts at START or deeper, never off the
     plate - a contact on the way continues (unguarded) to START, whatever its distance.
-    Estimated probe point (clearance > 0): a contact on the way to (or ON at) the reference TCP is the touch.
+    Flat-plate scan passes measure a fresh edge only on the single move along the measured plate normal.
+    Other estimated probes can also use contact on approach to the reference TCP.
     Standstill required, DO0 always off."""
+    if step.get("hbeam_scan_entry"):
+        return seek_hbeam_start_touch(host, step, execute_requested)
     node = host.node
     policy, nominal = step["start_touch_probe"], step["start_touch_nominal"]
+    normal_search_only = policy.get("normal_search_only", False)
     speed, depth = (float(policy[k]) for k in ("speed_m_s", "max_descent_m"))
     clearance = float(policy.get("approach_clearance_m", 0.0))
     offset = [float(v) for v in policy.get("lateral_offset_m", (0.0, 0.0, 0.0))]
@@ -277,14 +402,16 @@ def seek_start_touch(host, step, execute_requested):
     if current is None or not pose_is_valid(current):
         return False, "start touch has no valid measured TCP"
     bottom = _moved(nominal, up, -depth)
-    top_h = max(clearance, _along(current, nominal, up)[0])            # highest valid contact
+    top_h = clearance if normal_search_only else max(clearance, _along(current, nominal, up)[0])
     reference = _moved(nominal, up, clearance)
+    via = step.get("start_touch_via", ())
     probe = copy.deepcopy(step)
     probe.pop("start_touch_probe", None)
     probe.update(touch_guard=True, accept_initial_touch=False, allow_initial_touch_motion=False,
                  collision_checking=True, reuse_approved_plan=False)
     if not execute_requested:
-        probe["points"] = (copy.deepcopy(reference), bottom)
+        if not step.get("plate_groove_entry"):
+            probe["points"] = (copy.deepcopy(reference), bottom)
         return node.run_sequence_cartesian_motion(probe, False)
     if host.sequence_stop_requested:
         return False, "start touch canceled before motion"
@@ -305,11 +432,15 @@ def seek_start_touch(host, step, execute_requested):
         # A TCP-speed leg needs its own start waypoint (the path length is measured between waypoints).
         # The last START_TOUCH_SLOW_ZONE_M before the reference at START_TOUCH_SLOW_APPROACH_M_S (operator 2026-11-23:
         # a contact at the taught approach speed stopped with a hard jerk and escalated to a controller stop).
-        for leg in range(2):
+        for leg in range(1 if via else 2):
             start_pose = node._current_tcp_pose("right_manipulator") if leg else current
             if start_pose is None or not pose_is_valid(start_pose):
                 raise RuntimeError("start touch has no valid measured TCP before the slow approach; ARC blocked")
-            points, leg_speed = approach_leg(start_pose, reference, approach, final=bool(leg))
+            if via:
+                points = (start_pose, *via, reference)
+                leg_speed = approach or START_TOUCH_SLOW_APPROACH_M_S
+            else:
+                points, leg_speed = approach_leg(start_pose, reference, approach, final=bool(leg))
             if points is None:
                 continue
             probe.update(points=points, tcp_speed_m_s=leg_speed,
@@ -323,7 +454,10 @@ def seek_start_touch(host, step, execute_requested):
         touched_on_arrival = False
         taught_start = clearance <= 0.0
         contact_before_start = None
-        if (edge is not None or node.touch_guard_triggered.is_set()) and taught_start:
+        approach_contact = edge is not None or node.touch_guard_triggered.is_set()
+        if normal_search_only and approach_contact:
+            raise RuntimeError("평판 법선 탐색 위치에 도착하기 전에 접촉했습니다 · ARC 차단")
+        if approach_contact and taught_start:
             # Contact before the taught START: go on to START (the weld starts where it was taught).
             if edge is None or not pose_is_valid(edge) or not node.touch_guard_stop_success:
                 raise RuntimeError("contact on the way to the reference TCP without a confirmed stop pose; "
@@ -346,7 +480,7 @@ def seek_start_touch(host, step, execute_requested):
                 raise RuntimeError("no fresh touch input sample at the taught START; ARC blocked")
             else:
                 edge = None                                     # released at START: search on from there
-        elif edge is not None or node.touch_guard_triggered.is_set():
+        elif approach_contact:
             # Probe above an estimated point (approach_clearance_m > 0): a confirmed contact at or on the way to the
             # reference TCP is the touch we look for; it must lie on the vertical through the probe point.
             if edge is None or not pose_is_valid(edge) or not node.touch_guard_stop_success:
@@ -358,6 +492,8 @@ def seek_start_touch(host, step, execute_requested):
         else:
             arrived = fresh_touch_state(node, time.monotonic())
             if arrived is True:
+                if normal_search_only:
+                    raise RuntimeError("평판 법선 탐색을 시작하기 전에 접촉 신호가 들어왔습니다 · ARC 차단")
                 # Arrived and the touch is already ON: weld from here, no descent.
                 touched_on_arrival = True
                 edge = node._current_tcp_pose("right_manipulator")
@@ -382,12 +518,15 @@ def seek_start_touch(host, step, execute_requested):
                     raise RuntimeError(f"start touch descent stopped: {text}")
                 if (not node.touch_guard_triggered.is_set() or not node.touch_guard_stop_complete.is_set()
                         or not node.touch_guard_stop_success or found is None or not pose_is_valid(found)):
+                    if normal_search_only:
+                        raise RuntimeError(f"평판 법선 탐색에서 START 위 {clearance * 1e3:g} mm부터 아래 "
+                                           f"{depth * 1e3:g} mm까지 새 접촉이 확인되지 않았습니다 · ARC 차단")
                     raise RuntimeError("no confirmed fresh touch within the bounded descent; ARC blocked")
                 return found
 
             if not policy.get("two_stage", True):
-                # one slow search from the reference TCP to the touch edge (3G)
-                edge = descend(speed, "start_touch_slow_world_z_descent", reference)
+                kind = "start_touch_plate_normal_descent" if normal_search_only else "start_touch_slow_world_z_descent"
+                edge = descend(speed, kind, reference)
         if not touched_on_arrival and policy.get("two_stage", True):
             first = descend(START_TOUCH_FAST_SPEED_M_S, "start_touch_fast_world_z_descent", reference)
             # Always the full retract above the contact (2026-11-08 14:11 / 14:14: capped at the search-window top
@@ -481,7 +620,9 @@ def register_touch_height(steps, contact):
             continue
         if not past_contact or step.get("weld_scenario_id") != scenario:
             continue
-        updates = {key: shifted(step[key]) for key in pose_keys if key in step}
+        # The exit leads from the measured weld end back to the fixed opening in the plate.
+        updates = {key: shifted(step[key]) for key in pose_keys if key in step
+                   and not (key == "points" and (step.get("plate_groove_exit") or step.get("hbeam_scan_exit")))}
         updates["weld_start_touch"] = copy.deepcopy(result)
         if step.get("type") == "named_pose":
             updates["resolve_target_tcp_ik"] = True

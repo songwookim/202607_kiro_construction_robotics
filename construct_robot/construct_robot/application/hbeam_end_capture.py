@@ -21,6 +21,7 @@ import numpy as np
 import yaml
 
 from construct_robot.application.hbeam_sense_poses import load_scan_postures
+from construct_robot.io.scan_cloud import recorded_world_points
 
 SESSION = Path.home() / "scan_data" / "hbeam_session"
 JOINTS = {"1G": "top_flange", "3G": "web"}
@@ -32,7 +33,10 @@ END_FRAMES = 3                 # each end = the fitted groove line at this many 
 LINE_HALF_WIDTH_MM = 40.0      # the groove point is looked for within this of the laser line centre
 DEPTH_WINDOW_MM = 60.0         # returns farther than this beyond the median surface are not the work (floor, ...)
 MIN_FRAMES = 10
-WIRE_TIP_TCP_M = 0.020         # the taught weld states' wire tip on the torch axis (Connection stick-out)
+def _wire_tip_tcp_m():
+    """The taught weld states' wire tip on the torch axis: the Connection tab's stick-out (operator 2026-11-28)."""
+    from construct_robot.application.tcp_calibration import stickout_mm
+    return stickout_mm() * 1e-3
 
 
 def capture_root(position, session=SESSION):
@@ -102,8 +106,9 @@ def capture_ends(node, position, sensor, velocity_scale, session_factory, *, say
 def groove_picks(scan_dir):
     """Per usable frame the deepest return (largest optical z) within LINE_HALF_WIDTH_MM of the frame's median x and
     DEPTH_WINDOW_MM of its median z, in World (frames in recording order)."""
-    data = np.load(Path(scan_dir) / "scan.npz")
-    points, index, T = data["points_world_m"].astype(float), data["points_frame_index"], data["T_world_optical"]
+    with np.load(Path(scan_dir) / "scan.npz") as data:
+        index, T = data["points_frame_index"], data["T_world_optical"]
+        points = recorded_world_points(data, index=index, poses=T).astype(float)
     picks = []
     for i in range(len(T)):
         p = points[index == i]
@@ -149,7 +154,7 @@ def taught_tips(position):
     for state in ("weld_start", "weld_end"):
         pose = doc["states"][state]["tcp_pose_world"]
         p = np.array([pose["position_m"][a] for a in "xyz"], float)
-        out[state] = p + quat_matrix([pose["orientation_xyzw"][a] for a in "xyzw"]) @ [0.0, 0.0, WIRE_TIP_TCP_M]
+        out[state] = p + quat_matrix([pose["orientation_xyzw"][a] for a in "xyzw"]) @ [0.0, 0.0, _wire_tip_tcp_m()]
     return out
 
 
@@ -169,7 +174,7 @@ def estimate_ends(position, capture, *, tips=None):
                      f"{row['frames']} frames ±{row['spread_mm']:.1f})")
     method = (f"deepest laser return within ±{LINE_HALF_WIDTH_MM:g} mm of the line centre; each end = the "
               f"line fitted through the sweep picks at its first / last {END_FRAMES} frames; compared with the taught P1 weld ends (wire tip = "
-              f"TCP + {WIRE_TIP_TCP_M * 1e3:g} mm)")
+              f"TCP + {_wire_tip_tcp_m() * 1e3:g} mm)")
     doc = {"kind": "hbeam_end_estimate", "position": position, "time": datetime.now().isoformat(timespec="seconds"),
            "applied": False, "sweep": capture["sweep"], "method": method, "ends": ends}
     Path(capture["folder"], "end_estimate.json").write_text(json.dumps(doc, indent=2))

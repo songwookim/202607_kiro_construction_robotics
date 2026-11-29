@@ -24,9 +24,11 @@ SCAN_CONSTRAINTS = PROJECT / "construct_description/config/hbeam_robot_constrain
 WELD_REFERENCES = PROJECT / "construct_description/config/hbeam_3g_weld_references.yaml"
 TOP_FLANGE_GEOMETRY = PROJECT / "construct_description/config/hbeam_top_flange_10t.json"
 SCAN_STATUS = "/hongik_fine_sensing/hongik_auto_teach_server/status"
+SCAN_ACTION_STATUS = "/hongik_fine_sensing/scan_back_forth/_action/status"
 MOVING = {"run", "arrive", "leave"}
 UPSTREAM = {"teach", "place", "run", "estimate", "touch", "arrive", "leave"}
 PLACEMENT_STEPS = {"record-landmark", "fit-placement", "apply-placement"}
+SCAN_WELD_STEPS = {"weld-reference", "weld-record", "weld-fit", "weld-targets", "weld-estimate"}
 
 
 def read_yaml(path):
@@ -101,7 +103,9 @@ def prepare_endpoint_estimator(adapter, source, staging):
     target.mkdir(exist_ok=True)
     package = source / "scan_stack/scan_l0/scan_l0"
     patches = {"joint_section.py": "hongik_hbeam_endpoint_search.patch",
-               "reference_visibility.py": "hongik_hbeam_endpoint_visibility.patch"}
+               "design_placement.py": "hongik_hbeam_web_extent.patch",
+               "reference_visibility.py": "hongik_hbeam_endpoint_visibility.patch",
+               "joint_rescan.py": "hongik_hbeam_cap_surface.patch"}
     apply_adapter_patches(package, staging, patches)
     runner = PROJECT / "tools/hbeam_lateral_native.py"
     library = staging / "hbeam_lateral_costs.so"
@@ -118,6 +122,13 @@ def prepare_endpoint_estimator(adapter, source, staging):
     for name in patches:
         (staging / name).replace(target / name)
     write_file(target / runner.name, runner.read_bytes())
+    refresh_cap_surface(target)
+
+
+def refresh_cap_surface(target):
+    """Keep the isolated post-weld estimator on the same cap geometry as the GUI."""
+    cap_surface = PROJECT / "construct_robot/construct_robot/core/hbeam_cap_surface.py"
+    write_file(target / cap_surface.name, cap_surface.read_bytes())
 
 
 def apply_adapter_patches(package, staging, patches):
@@ -269,6 +280,10 @@ def live_model(cfg, timeout):
 
     xml, *_ = robot_description(cfg["moveit_jtc"]["robot_description_topic"], timeout,
                                 base_frame=cfg["base_frame"], gravity_frame=cfg["gravity"]["frame"])
+    return xml, checked_model(xml)
+
+
+def checked_model(xml):
     robot = ET.fromstring(xml)
     beam = robot.find("link[@name='hongik_hbeam_link']")
     shared_scene = os.environ.get("HONGIK_HBEAM_SHARED_SCENE") == "1"
@@ -276,7 +291,7 @@ def live_model(cfg, timeout):
         raise ValueError("H-beam sensing requires the active hongik_v5 robot model")
     if beam.findall("collision") and not shared_scene:
         raise ValueError("Use the H-beam tab in weld_action_gui.launch.py or start the standalone H-beam scene")
-    return xml, robot
+    return robot
 
 
 def landmark_hardware_mode(robot):
@@ -294,7 +309,7 @@ def landmark_hardware_mode(robot):
     raise ValueError("The active right-arm landmark hardware could not be identified")
 
 
-def record_touch(args, cfg, *, landmark=False):
+def record_touch(args, cfg, *, landmark=False, save_weld_touch=None):
     """Record the TCP at a manually touched point from the named joints and active URDF."""
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
@@ -347,6 +362,12 @@ def record_touch(args, cfg, *, landmark=False):
         node.destroy_node()
         rclpy.shutdown()
     pose = chain.fk(sample)
+    if save_weld_touch is not None:
+        from construct_robot.core.hbeam_placement import fixed_transform
+
+        saved = save_weld_touch(chain.joint_names, sample, fixed_transform(robot, "World", base) @ pose, xml)
+        print(f"Recorded {args.label} in {saved}")
+        return 0
     entry = {"label": args.label, "time": datetime.now().isoformat(), "T_base_tcp": pose.tolist(),
              "joints_deg": [math.degrees(angle) for angle in sample]}
     if landmark:
@@ -454,6 +475,63 @@ def scan_platform_config(platform_file):
     return scan_file
 
 
+def scan_platform_with_wire(lab, platform_file, output, joint, wire_doc):
+    """Keep the scan's wire and its source programme on the same TCP geometry."""
+    from construct_robot.application.hbeam_weld_reference import source_record
+    from hongik_scan_ros.kiro_inputs import platform_file as resolve_file
+    from scan_core.wire_geometry import from_wire_record
+
+    document = read_yaml(platform_file)
+    params = document["/**"]["ros__parameters"] if "/**" in document else document
+    programme = params["kiro"]["programme"]
+    tcp_frame = params["kiro"]["tcp_frame"]
+    output.mkdir(parents=True, exist_ok=True)
+    wire_path = output / f"wire_tip_{hashlib.sha256(json.dumps(wire_doc, sort_keys=True).encode()).hexdigest()[:12]}.yaml"
+    write_yaml(wire_path, wire_doc)
+    geometry = from_wire_record(wire_doc, tcp_frame, path=wire_path)
+    for key in ("file", "sensor_mount_record"):
+        if programme.get(key):
+            programme[key] = str(resolve_file(platform_file, programme[key]))
+    for key in ("by_joint", "by_position"):
+        if key in programme:
+            programme[key] = {name: str(resolve_file(platform_file, value)) for name, value in programme[key].items()}
+    source = Path(programme["by_joint"][joint])
+    placed = lab.lab_programme(json.loads(source.read_text(encoding="utf-8")), geometry.tcp_from_wire_mm, tcp_frame,
+                               wire_record=geometry.record(), src_ref=source_record(source))
+    digest = hashlib.sha256(json.dumps(placed, sort_keys=True).encode()).hexdigest()[:12]
+    programme_path = output / f"scan_programme_{digest}.json"
+    write_file(programme_path, json.dumps(placed, indent=1).encode())
+    programme["by_joint"][joint] = str(programme_path)
+    programme["wire_tip_offset"] = str(wire_path)
+    digest = hashlib.sha256(json.dumps(document, sort_keys=True).encode()).hexdigest()[:12]
+    path = output / f"scan_platform_{digest}.yaml"
+    write_yaml(path, document)
+    return path
+
+
+def scan_run_platform(lab, parsed, *, use_launch_stickout):
+    from hongik_scan_ros.kiro_inputs import resolve_wire_record
+
+    platform = scan_platform_config(Path(parsed.platform_config).expanduser().resolve())
+    stickout = os.environ.get("CONSTRUCT_HBEAM_WIRE_STICKOUT_MM", "").strip()
+    if not use_launch_stickout or not stickout:
+        return platform
+    record = resolve_wire_record(platform)
+    if not record:
+        raise ValueError("H형강 와이어 기준 파일을 확인하세요.")
+    wire_doc = read_yaml(Path(record["path"]))
+    length = float(stickout)
+    if not math.isfinite(length) or length <= 0.:
+        raise ValueError("H형강 런치의 와이어 돌출길이가 유효하지 않습니다.")
+    if wire_doc["stickout_mm"] == length:
+        return platform
+    wire_doc["stickout_mm"] = length
+    output = Path(parsed.out_root).expanduser().resolve() / "scan_config"
+    selected = scan_platform_with_wire(lab, platform, output, parsed.joint, wire_doc)
+    print(f"H형강 스캔 와이어 · 런치 설정 {length:g} mm · {selected}", flush=True)
+    return selected
+
+
 def scan_standoff_mm(cli_value, global_input, sensor_limits_mm):
     """Use an explicit distance or a distance saved for this joint's working folder."""
     value = cli_value
@@ -492,6 +570,11 @@ def check_scan_server(platform_file, *, require_saved_teach=False, require_fixtu
         client = node.create_client(Trigger, SCAN_STATUS)
         if not client.wait_for_service(timeout_sec=5.0):
             raise ValueError("H형강 센싱 서버에 연결되지 않아 스캔 자세 제약을 확인할 수 없습니다.")
+        servers = node.count_publishers(SCAN_ACTION_STATUS)
+        if servers > 1:
+            raise ValueError(f"H형강 왕복 스캔 서버가 {servers}개 실행 중입니다. 이전 런치의 스캔 서버를 종료하세요.")
+        if servers == 0:
+            raise ValueError("H형강 왕복 스캔 액션 서버에 연결되지 않았습니다.")
         future = client.call_async(Trigger.Request())
         rclpy.spin_until_future_complete(node, future, timeout_sec=5.0)
         reply = future.result() if future.done() else None
@@ -542,11 +625,11 @@ def check_scan_placement(data, *, placement_file=None, design_file=None, enforce
         print(warning, flush=True)
 
 
-def check_motion_inputs(command, args, files, cfg):
+def check_motion_inputs(command, args, files, cfg, *, robot_xml=None):
     from hongik_scan_ros.hardware import classify_urdf
     from hongik_scan_ros.lab_hbeam_arrive import newest_arrive, newest_run_result
 
-    xml, robot = live_model(cfg, 8.0)
+    xml, robot = live_model(cfg, 8.0) if robot_xml is None else (robot_xml, checked_model(robot_xml))
     _, mode = classify_urdf(xml)
     if mode != args.expected_mode:
         raise ValueError(f"Active hardware mode is {mode}; the command expects {args.expected_mode}")
@@ -588,6 +671,38 @@ def check_motion_inputs(command, args, files, cfg):
         raise ValueError("The scan used a different robot description. Use the model that recorded the scan.")
 
 
+def run_checked_scan(lab_hbeam, parsed, args, files, cfg, active_reference, *, check_robot=None):
+    """Validate the same live URDF/TF/ACM snapshot that is passed to the scan."""
+    from construct_robot.application.hbeam_sense_poses import (
+        scan_reference_override, scan_teaching_applies, scan_teaching_reference,
+    )
+
+    reference = Path(parsed.cell_reference).expanduser().resolve()
+    describe = lab_hbeam.robot_description
+    started = monotonic()
+
+    def snapshot(*reader_args, **reader_kwargs):
+        model = describe(*reader_args, **reader_kwargs)
+        robot, placement = check_motion_inputs("run", parsed, files, cfg, robot_xml=model[0])
+        if check_robot is not None:
+            check_robot(robot)
+        # The server reads the taught reference from its launch-declared path.
+        if scan_teaching_applies(parsed):
+            override = scan_teaching_reference(placement, robot, cfg["eoat_frame"])
+        else:
+            saved_1g = parsed.joint == "top_flange" and not parsed.view_of and parsed.completed_pass is None
+            override = scan_reference_override(parsed.joint, reference, placement, use_saved_reference=saved_1g)
+        if override is None:
+            write_file(active_reference, reference.read_bytes())
+        else:
+            write_yaml(active_reference, override)
+            print(f"스캔 기준 자세 · {override['source']} · J1–J6 {override['joints_deg']}°", flush=True)
+        print(f"스캔 입력 검증 {monotonic() - started:.2f} s", flush=True)
+        return model
+
+    return lab_hbeam.main(["run", *args, "--cell-reference", str(active_reference)], scan_description=snapshot)
+
+
 def estimate_with_weld_comparison(lab_hbeam, args):
     from hongik_scan_ros.lab_hbeam_arrive import newest_record
 
@@ -608,6 +723,9 @@ def estimate_with_weld_comparison(lab_hbeam, args):
         record = json.loads(result.read_text())
         if rc or not WELD_REFERENCES.is_file() or record.get("joint") != "web" or record.get("p1_rescan"):
             return rc
+        estimate_path = (record.get("end_estimate") or {}).get("path")
+        if estimate_path and json.loads(Path(estimate_path).read_text()).get("stage") == "post_weld":
+            return rc
         from construct_robot.application.hbeam_weld_reference import compare, scan_frame
 
         try:
@@ -622,6 +740,57 @@ def estimate_with_weld_comparison(lab_hbeam, args):
     return rc
 
 
+def scan_weld_step(command, args, lab_hbeam, cfg, active_reference, source):
+    from construct_robot.application import hbeam_scan_weld as weld
+    from construct_robot.application.hbeam_sensing import HBeamFiles, TOUCH_LABELS
+
+    parser = argparse.ArgumentParser(prog=f"hbeam {command}")
+    parser.add_argument("--session", required=True, type=Path)
+    parser.add_argument("--joint", choices=sorted(lab_hbeam.JOINT_POSITION), required=True)
+    if command != "weld-reference":
+        parser.add_argument("--pass-index", type=int, choices=(1, 2), required=True)
+    if command in {"weld-reference", "weld-targets", "weld-estimate"}:
+        parser.add_argument("--result", type=Path, required=True)
+    if command == "weld-record":
+        parser.add_argument("--label", choices=TOUCH_LABELS, required=True)
+    parsed = parser.parse_args(args)
+    files = HBeamFiles(parsed.session.expanduser().resolve(), parsed.joint)
+    if command == "weld-reference":
+        print(f"용접 전 기준 스캔 저장 · {weld.save_reference(files, parsed.result)}", flush=True)
+        return 0
+    number = parsed.pass_index
+    if command == "weld-record":
+        paths = weld.calibration_files(files, number)
+        with active_reference.with_suffix(".lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return record_touch(SimpleNamespace(records=paths.records, label=parsed.label), cfg,
+                                save_weld_touch=lambda *sample: weld.save_touch_sample(files, number, parsed.label, *sample))
+    if command == "weld-fit":
+        path, fit = weld.fit_pass(files, number)
+        residual = max(fit["metrics"]["left_at_points_mm"])
+        print(f"P{number} 용접자세 2점 보정 · 최대 잔차 {residual:.2f} mm · {path}", flush=True)
+        return 0
+    parsed.result, capture = weld._captured(files, parsed.result)
+    if command == "weld-estimate" and number == 2:
+        weld.prepare_p2_estimate(files, parsed.result)
+        refresh_cap_surface(Path(os.environ["HONGIK_FS_PREFIX"]) / "kiro_adapter/endpoint_estimator")
+    else:
+        weld.check_scan_inputs(files, number)
+    weld.invalidate_target(files, number)
+    needs_ends = not (capture.get("end_estimate") or capture.get("touch_candidate"))
+    if command == "weld-estimate" or needs_ends:
+        estimate_args = lab_hbeam.build_parser().parse_args([
+            "estimate", "--result", str(parsed.result), "--cell-reference", str(files.reference),
+            "--r5-python", os.environ["R5_PYTHON"], "--r5-root", str(source),
+        ])
+        rc = estimate_with_weld_comparison(lab_hbeam, estimate_args)
+        if rc:
+            return rc
+    path, targets = weld.write_targets(files, parsed.result, number)
+    print(f"P{number} 스캔 용접 목표 저장 · 와이어 {1000 * targets['wire_tcp_m'][2]:g} mm · {path}", flush=True)
+    return 0
+
+
 def main(argv):
     prefix = Path(os.environ["HONGIK_FS_PREFIX"])
     source = Path(os.environ["HONGIK_FS_SOURCE_ROOT"])
@@ -630,6 +799,7 @@ def main(argv):
     if not argv or argv[0] in ("--help", "-h"):
         print("hbeam prepare | start | server | record-landmark | fit-placement | apply-placement\n"
               "      teach | place | run | estimate | show | record-touch | touch | arrive | leave\n"
+              "      weld-reference | weld-record | weld-fit | weld-targets | weld-estimate\n"
               "Use hbeam <step> --help. Run, arrive and leave plan by default. --execute enables supervised motion.")
         return 0
     command, *args = argv
@@ -652,6 +822,8 @@ def main(argv):
     cfg = lab_hbeam._params(files["platform_config"])
     acquisition = Path(os.environ.get("HONGIK_HBEAM_ACQUISITION", prefix / "sessions/acquisitions")).expanduser().resolve()
     active_reference = site.parent / f"cell_reference_domain_{os.environ['ROS_DOMAIN_ID']}.yaml"
+    if command in SCAN_WELD_STEPS:
+        return scan_weld_step(command, args, lab_hbeam, cfg, active_reference, source)
     if command in {"start", "server"}:
         parser = argparse.ArgumentParser(prog=f"hbeam {command}", description="Start the Hongik scan server")
         parser.add_argument("--mode", choices=("real", "simulation"), default="simulation")
@@ -761,33 +933,15 @@ def main(argv):
             if command == "apply-placement":
                 return apply_placement(parsed, files, cfg)
             if command == "run":
-                parsed.platform_config = str(scan_platform_config(Path(parsed.platform_config).expanduser().resolve()))
+                use_launch_stickout = not option_given(args, "--platform-config")
+                parsed.platform_config = str(scan_run_platform(lab_hbeam, parsed, use_launch_stickout=use_launch_stickout))
                 args.extend(("--platform-config", parsed.platform_config))
                 if parsed.joint == "top_flange":
                     setup, model = top_flange_setup(parsed.setup, site.parent)
                     args.extend(("--setup", str(setup)))
                     files["design_model"] = model
-            motion_inputs = check_motion_inputs(command, parsed, files, cfg)
-            if command == "run":
-                from construct_robot.application.hbeam_sense_poses import (
-                    scan_reference_override, scan_teaching_applies, scan_teaching_reference,
-                )
-
-                # The action server is a separate process. It reads the same
-                # taught posture at its launch-declared path for this goal.
-                reference = Path(parsed.cell_reference).expanduser().resolve()
-                robot, placement = motion_inputs
-                if scan_teaching_applies(parsed):
-                    override = scan_teaching_reference(placement, robot, cfg["eoat_frame"])
-                else:
-                    saved_1g = parsed.joint == "top_flange" and not parsed.view_of and parsed.completed_pass is None
-                    override = scan_reference_override(parsed.joint, reference, placement, use_saved_reference=saved_1g)
-                if override is None:
-                    write_file(active_reference, reference.read_bytes())
-                else:
-                    write_yaml(active_reference, override)
-                    args.extend(("--cell-reference", str(active_reference)))
-                    print(f"스캔 기준 자세 · {override['source']} · J1–J6 {override['joints_deg']}°", flush=True)
+                return run_checked_scan(lab_hbeam, parsed, args, files, cfg, active_reference)
+            check_motion_inputs(command, parsed, files, cfg)
             return lab_hbeam.main([command, *args])
     return lab_hbeam.main([command, *args])
 

@@ -69,7 +69,7 @@ from construct_robot.gui.hbeam_sequence_panel import HBeamSequencePanel
 from construct_robot.gui.hbeam_sensing_panel import HBeamSensingPanel
 from construct_robot.gui.plate_weld_panel import PlateWeldPanel
 from construct_robot.gui.scanner_connection_panel import ScannerConnectionPanel
-from construct_robot.gui.status_bar import EventLogPanel, OperatorStatusBar
+from construct_robot.gui.status_bar import EventLogPanel, OperatorStatusBar, display_message
 from construct_robot.core.weld_quality_metrics import calculate_weld_production_metrics
 from construct_robot.core.seam_geometry import (
     CORNER_TOUCH_NAMES,
@@ -154,6 +154,7 @@ from construct_robot.application.weld_sequence_builder import (
     validate_taught_weld_layout,
 )
 from construct_robot.application import scan_four_pass
+from construct_robot.application.plate_weld import touch_wire as plate_touch_wire
 from construct_robot.application.pass_postures import (
     POSTURE_STATES, load_pass_posture, posture_targets, record_posture_state,
 )
@@ -280,6 +281,13 @@ def _weld_feedback_for(host):
 
 # a Tk-bridge callback slower than this is logged (with its name) as SLOW UI CALLBACK
 SLOW_UI_CALLBACK_S = 0.15
+
+def _display_feedback(label, **options):
+    """Keep cyclic welder feedback from redrawing identical Tk labels."""
+    if getattr(label, "_displayed_feedback", None) != options:
+        label.configure(**options)
+        label._displayed_feedback = options
+
 
 class WeldActionGui:
     """Tk GUI for acquiring, editing, visualizing, and running weld paths."""
@@ -495,12 +503,22 @@ class WeldActionGui:
         if self.keyboard_velocity_active_key is not None:
             self._stop_keyboard_jog_command("STOPPED · task changed")
         selected = self.operator_notebook.select()
-        if selected == str(self.task_notebook.master):
+        task_selected = selected == str(self.task_notebook.master)
+        task = None
+        if task_selected:
             selected = self.task_notebook.select()
-            position = self._welding_task_tabs.get(selected)
             tabs = self.task_notebook.tabs()
             task = {tabs[1]: "cleaner", tabs[2]: "scan", getattr(self, "hbeam_task_tab", None): "hbeam",
                     getattr(self, "plate_task_tab", None): "plate"}.get(selected, "welding")
+        wire_task = task
+        if selected == getattr(self, "_hbeam_params_operator_tab", None) and not self._hbeam_cleaner_tab_selected():
+            wire_task = "hbeam"
+        wire_context = {"plate": "plate", "scan": "calibrated", "hbeam": "calibrated"}.get(wire_task, "nominal")
+        if wire_context != getattr(self, "_keyboard_wire_context", "nominal"):
+            self._keyboard_wire_context = wire_context
+            self.precision_sensing_test_panel.publish_wire_tip()
+        if task_selected:
+            position = self._welding_task_tabs.get(selected)
             previous = getattr(self, "_active_teaching_task", task)
             if task != previous:
                 settings = self._teaching_task_settings
@@ -592,6 +610,7 @@ class WeldActionGui:
         self.hbeam_params_notebook = notebook
         self.hbeam_cleaner_tab = str(cleaner_frame)
         self._hbeam_params_operator_tab = str(page.master.master)       # content -> canvas -> operator tab
+        notebook.bind("<<NotebookTabChanged>>", self._operator_page_changed)
         sensing = self.precision_sensing_test_panel
         box = ttk.LabelFrame(pages["1G"], text="H형강 1G 회전 (와이어 끝) 캘리브레이션 · 엔드탭 꼭짓점", padding=6)
         box.pack(fill=tk.X, pady=(10, 0))
@@ -1450,6 +1469,7 @@ class WeldActionGui:
         page = ttk.Frame(multipass_tabs)
         multipass_tabs.add(page, text="H-beam 시퀀스")
         self.hbeam_sequence_panel = HBeamSequencePanel(self, page)
+        self.hbeam_sensing_panel.install_development()
         multipass_tabs.select(1 if self.welding_position == "3G" else 0)
         sequence_table_frame = ttk.Frame(sequence)
         sequence_table_frame.pack(fill=tk.X)
@@ -2724,6 +2744,7 @@ class WeldActionGui:
         self._install_teaching_key_tag()
 
         self.node = WeldGuiNode(self)
+        self.root.after_idle(self.plate_weld_panel.refresh)
         self.hbeam_sensing_panel.attach()
         self.executor = MultiThreadedExecutor(num_threads=2)
         self.executor.add_node(self.node)
@@ -2862,7 +2883,7 @@ class WeldActionGui:
                 if self.hicomm_inching_direction == direction:
                     self.hicomm_inching_direction = None
             state = "ON" if active else "OFF"
-            self.hicomm_test_status.configure(
+            _display_feedback(self.hicomm_test_status,
                 text=f"{direction} inch {state}"
             )
             self.log(f"Hi-COMM {direction} inch {state}")
@@ -2883,7 +2904,7 @@ class WeldActionGui:
             if enabled:
                 client.allow_outputs()
             client.set_command_bit(BIT_GAS, enabled)
-            self.hicomm_test_status.configure(
+            _display_feedback(self.hicomm_test_status,
                 text=f"gas {'ON' if enabled else 'OFF'}"
             )
             self.log(f"Hi-COMM gas {'ON' if enabled else 'OFF'}")
@@ -2902,7 +2923,7 @@ class WeldActionGui:
         if hasattr(self, "hicomm_arc_on_button"):
             self.hicomm_arc_on_button.configure(state=tk.DISABLED)
         if hasattr(self, "hicomm_test_status"):
-            self.hicomm_test_status.configure(text="ALL OUTPUTS OFF")
+            _display_feedback(self.hicomm_test_status, text="ALL OUTPUTS OFF")
 
     def connect_hicomm(self):
         if self.hicomm_client is not None and self.hicomm_client.connected:
@@ -2921,7 +2942,7 @@ class WeldActionGui:
             )
             self.hicomm_client = client
             self.hicomm_connect_button.configure(state=tk.DISABLED)
-            self.hicomm_weld_status.configure(text="CONNECTING… · ARC OFF")
+            _display_feedback(self.hicomm_weld_status, text="CONNECTING… · ARC OFF")
             client.start()
         except (ValueError, OSError, tk.TclError) as error:
             self.hicomm_connect_button.configure(state=tk.NORMAL)
@@ -2962,7 +2983,7 @@ class WeldActionGui:
             bg="#e6f4ea" if connected else "#fce8e6",
             fg="#137333" if connected else "#b3261e",
         )
-        self.hicomm_weld_status.configure(
+        _display_feedback(self.hicomm_weld_status,
             text=(
                 "CONNECTED"
                 if connected
@@ -2971,7 +2992,7 @@ class WeldActionGui:
             + " · ARC OFF"
         )
         if not connected:
-            self.hicomm_rx_bit_status.configure(
+            _display_feedback(self.hicomm_rx_bit_status,
                 text=(
                     "RX Byte0 · b5 WCR=? · b4 STICK=? · "
                     "b3 GAS CHECK=? · b0 TORCH=?"
@@ -2988,7 +3009,7 @@ class WeldActionGui:
         arc_on = bool(status["arc_ack"])
         arc_established = bool(status.get("arc_established"))
         error_code = int(status["welder_error"])
-        self.hicomm_weld_status.configure(
+        _display_feedback(self.hicomm_weld_status,
             text=(
                 f"ARC={'ESTABLISHED' if arc_established else ('ON' if arc_on else 'OFF')} · "
                 f"{status.get('sequence_stage', 'unknown')} · "
@@ -2996,7 +3017,7 @@ class WeldActionGui:
                 f"{status['feedback_voltage_v']:.1f}V · ERR={error_code}"
             )
         )
-        self.hicomm_rx_bit_status.configure(
+        _display_feedback(self.hicomm_rx_bit_status,
             text=(
                 "RX Byte0 · "
                 f"b5 WCR={int(bool(status['wcr_detected']))} · "
@@ -3023,7 +3044,7 @@ class WeldActionGui:
                 acknowledgements.append(name)
         if self.hicomm_connected:
             total_mm, forward_mm, reverse_mm = self._inching_distance_snapshot()
-            self.hicomm_test_status.configure(
+            _display_feedback(self.hicomm_test_status,
                 text=(
                     "RX ACK="
                     + (",".join(acknowledgements) if acknowledgements else "OFF")
@@ -4194,8 +4215,9 @@ class WeldActionGui:
             except (OSError, ValueError, KeyError, yaml.YAMLError) as error:
                 self.error(f"POSTURE {posture_name}: {error}")
                 return None
-            self._active_pass_posture = (None if corrected_poses is not None else
-                                         {"position": position, "name": posture_name, "file": None})
+            teaching_name = poses.get("teaching_posture") if corrected_poses is not None else posture_name
+            self._active_pass_posture = ({"position": position, "name": teaching_name, "file": None}
+                                         if teaching_name is not None else None)
             tolerance = {"min_change_deg": 0, "min_move_m": 0} if corrected_poses is not None else {}
             from construct_robot.application.pass_postures import branch_shifts
             shifts = branch_shifts(poses, self._measured_arm_q(poses))
@@ -4206,8 +4228,14 @@ class WeldActionGui:
             targets = full_pose_targets(self.taught_robot_poses, poses, shifts=shifts, **tolerance)
             on_applied = None
             if corrected_poses is not None:
-                self._invalidate_seam_correction_runtime("H-beam P2 rescan targets", clear_touches=True)
-                on_applied = lambda: self._finish_hbeam_p2_posture(poses["source"])
+                self._invalidate_seam_correction_runtime("H-beam scan targets", clear_touches=True)
+                on_applied = lambda: self._finish_hbeam_scan_posture(poses["source"], posture_name)
+                if corrected_poses.get("scan_weld"):
+                    for state in poses["states"]:
+                        self.teaching_capture_provenance[state] = {
+                            "capture_source": poses.get("capture_source", "hbeam_scan_weld"),
+                            "source": str(poses["source"]),
+                        }
             if not targets:
                 if on_applied is not None:
                     try:
@@ -4247,19 +4275,19 @@ class WeldActionGui:
         start_tcp_ik_batch(self, ik_targets, position)
         return len(targets)
 
-    def _finish_hbeam_p2_posture(self, source):
+    def _finish_hbeam_scan_posture(self, source, posture):
         names = ("weld_start", "weld_end")
         reference = {name: copy.deepcopy(self.taught_robot_poses[name]) for name in names}
         group = reference["weld_start"][0]
         try:
             save_seam_teaching_reference_yaml(self._seam_reference_yaml_path(group), group, reference)
         except yaml.YAMLError as error:
-            raise ValueError(f"H-beam P2 seam reference save failed: {error}") from error
+            raise ValueError(f"H-beam {posture} seam reference save failed: {error}") from error
         self.seam_teaching_reference = reference
         for index, name in enumerate(names):
             self.linear_tcp_endpoints[index] = copy.deepcopy(reference[name][3])
         self._update_seam_yaw_status()
-        self.log(f"H-beam P2 · MoveIt IK applied · {source} · build a new weld scenario for these targets")
+        self.log(f"H-beam {posture} · MoveIt IK applied · {source}")
 
     def _record_pass_posture(self, pose_name, planning_group, joint_names, positions, tcp):
         """After Apply P#: a taught weld state also goes into that pass's posture (the next Apply loads it)."""
@@ -4352,11 +4380,11 @@ class WeldActionGui:
                     return normal, Path(folder).name
         return None, None
 
-    def _hbeam_weave_plane_vector(self, endpoints, position):
+    def _hbeam_weave_plane_vector(self, endpoints, position, *, scan_based=False):
         """H-beam passes (an H-BEAM PARAMS Apply P# is active): across the seam inside the plane of the four taught
         points I / J / O / K (operator 2026-11-23, application.hbeam_weave_plane). None otherwise."""
         active = getattr(self, "_active_pass_posture", None) or {}
-        if not str(active.get("name", "")).startswith("hbeam_") or active.get("position") != position:
+        if not scan_based and (not str(active.get("name", "")).startswith("hbeam_") or active.get("position") != position):
             return None
         from construct_robot.application.hbeam_weave_plane import load_normal, plane_path
         try:
@@ -4392,7 +4420,7 @@ class WeldActionGui:
                  + note + f" · side taken from {plane_path(position).name}")
         return tuple(float(v) for v in direction)
 
-    def _weld_weave_vector(self, endpoints, weave_enabled, force_unsensed, position):
+    def _weld_weave_vector(self, endpoints, weave_enabled, force_unsensed, position, *, hbeam_normal=None):
         """Touch-sensed weave direction, else for 3G: across the seam in the scanned plate plane = parallel to the
         groove bottom (operator 2026-11-08: a groove, the torch tilted 22.5 deg from the plate normal - the
         torch-perpendicular weave would move the tip 0.38 mm toward / away from the bottom per mm), when a 3G
@@ -4402,13 +4430,15 @@ class WeldActionGui:
             return None
         sensed = None if force_unsensed else self.sensed_weave_transverse_vector()
         if sensed is None and position == "1G":
-            hbeam = self._hbeam_weave_plane_vector(endpoints, position)
+            hbeam = (self._hbeam_weave_plane_vector(endpoints, position, scan_based=True)
+                     if hbeam_normal is not None else self._hbeam_weave_plane_vector(endpoints, position))
             if hbeam is not None:
                 return hbeam
         if sensed is not None or position != "3G":
             return sensed
         direction = torch_cross_seam_weave_direction(endpoints.start, endpoints.goal)
-        normal, normal_source = self._scanned_3g_plate_normal()
+        normal, normal_source = ((hbeam_normal, "Hongik H-beam") if hbeam_normal is not None
+                                 else self._scanned_3g_plate_normal())
         if normal is not None:
             import numpy as np
             from construct_robot.core.scan_reference import plate_weave_direction
@@ -4489,7 +4519,7 @@ class WeldActionGui:
 
     def build_sensed_weld_sequence(
         self, *, teaching_poses=None, force_unsensed=False,
-        weave_override=None, append=True, return_inputs=False,
+        weave_override=None, append=True, return_inputs=False, plate_geometry=None, hbeam_normal=None,
     ):
         """Append a weld workflow. START/GOAL each use touch-sensed geometry
         when wall+floor touches are available, otherwise the plain taught
@@ -4565,6 +4595,12 @@ class WeldActionGui:
             weave_axis = (self.weave_axis.get().strip().lower()
                           if weave_override is None else weave_override["transverse_axis"])
             approach_mode = "taught_wait" if force_unsensed else self.weld_approach_mode.get()
+            if plate_geometry is not None:
+                weave_direction = plate_geometry["transverse_vector_world"] if weave_enabled else None
+                self._pending_weave_center_offset = None
+            else:
+                hbeam = {"hbeam_normal": hbeam_normal} if hbeam_normal is not None else {}
+                weave_direction = self._weld_weave_vector(endpoints, weave_enabled, force_unsensed, position, **hbeam)
             scenario = WeldScenarioInput(
                 endpoints=endpoints,
                 goal_wait=goal_wait_data,
@@ -4590,10 +4626,7 @@ class WeldActionGui:
                 touch_io_backend=FASTECH_TOUCH_BACKEND,
                 touch_output_port=FASTECH_TOUCH_OUTPUT_PORT,
                 seam_geometry=self.corrected_seam_geometry,
-                weave_transverse_vector=self._weld_weave_vector(
-                    endpoints, weave_enabled, force_unsensed, position
-                ),
-                # set by _weld_weave_vector just above (keyword arguments are evaluated in order)
+                weave_transverse_vector=weave_direction,
                 weave_center_offset=getattr(self, "_pending_weave_center_offset", None),
                 weave_circle_plane="travel" if position == "3G" else "cross_section",
                 weave_acceleration_factor=WEAVE_ACCELERATION_FACTOR_3G if position == "3G" else 1.0,
@@ -4676,15 +4709,16 @@ class WeldActionGui:
                     if number > int(plate["plate_after_pass"]) + 1:
                         step["plate_requires_rescan"] = number - 1
             traverse_enabled = bool(self.scan_cycle_traverse_enabled.get())
-            traverse_note = " (3G: World -Y search)" if position == "3G" else ""
+            search_direction = "plate-normal" if plate_geometry is not None else "World -Y"
+            traverse_note = f" ({search_direction} search)" if position == "3G" or plate_geometry is not None else ""
             if traverse_enabled and not return_inputs:
                 from construct_robot.application.scan_start_touch import (
                     configure_start_touch, start_touch_policy)
-                # 3G START from a scan estimate: the touch sets the start height (operator 2026-11-12)
                 touch_policy = start_touch_policy(
-                    position, self.teaching_capture_provenance.get("weld_start"))
+                    position, self.teaching_capture_provenance.get("weld_start"),
+                    plate_normal_world=plate_geometry["normal_world"] if plate_geometry is not None else None)
                 if touch_policy.get("approach_clearance_m"):
-                    traverse_note = (" (3G scan START: World -Y search from "
+                    traverse_note = (f" ({search_direction} search from "
                                      f"{touch_policy['approach_clearance_m'] * 1e3:g} mm above, "
                                      "the touch sets the start height)")
                 configure_start_touch(steps, touch_policy)
@@ -5959,7 +5993,7 @@ class WeldActionGui:
         """Sequence worker: the post-weld scan row (Scan tab panel does the recording)."""
         return self.precision_sensing_test_panel.run_post_weld_scan(step, execute_requested)
 
-    def build_torch_clean_sequence(self, cut_only=False, panel=None):
+    def build_torch_clean_sequence(self, cut_only=False, panel=None, *, append=True):
         """Refresh cleaner rows from config YAML without executing equipment (cut_only: the wire cutter part).
         panel: that cleaner teaching (default: the active Welding task's position)."""
         if self.sequence_running:
@@ -5968,11 +6002,13 @@ class WeldActionGui:
         panel = panel or WeldActionGui._cleaner_panel_for(self)
         try:
             steps = panel.build_sequence_steps(cut_only=cut_only)
-            replacement = self.sequence_model.with_replaced_cleaner(steps)
+            replacement = self.sequence_model.with_replaced_cleaner(steps) if append else steps
             validate_managed_weld_sequence(replacement)
         except (OSError, TypeError, ValueError, yaml.YAMLError) as error:
             self.error(f"Cannot build Torch Clean: {error}")
             return False
+        if not append:
+            return tuple(steps)
         self.sequence_steps = replacement
         self.refresh_sequence_table(select_last=True)
         what = "Torch Clean (wire cut only)" if cut_only else "Torch Clean"
@@ -6349,7 +6385,7 @@ class WeldActionGui:
     def sequence_execution_preflight_error(self, steps, work_cycle=False):
         return _sequence_executor_for(self).execution_preflight_error(steps, work_cycle)
 
-    def run_sequence(self, run_all, execute_requested, steps_override=None, confirmed=False):
+    def run_sequence(self, run_all, execute_requested, steps_override=None, confirmed=False, *, on_finished=None):
         # confirmed: the caller already asked the operator (3G multipass auto sequence: one confirmation for all)
         if self.sequence_running:
             self.error("A sequence is already running")
@@ -6365,7 +6401,7 @@ class WeldActionGui:
                 self.error("Keyboard Teaching is switching · press Execute again")
                 return
             self._after_keyboard_disabled = (
-                lambda: self.run_sequence(run_all, execute_requested, steps_override, confirmed)
+                lambda: self.run_sequence(run_all, execute_requested, steps_override, confirmed, on_finished=on_finished)
             )
             self.log("Execute · disabling Keyboard Teaching first")
             self.keyboard_jog_enabled.set(False)
@@ -6411,6 +6447,11 @@ class WeldActionGui:
         if execute_requested and work_cycle and not self.fake_arc_enabled.get():
             self.error("Full work cycle requires FAKE ARC enabled; rebuild or enable it")
             return
+        if execute_requested and any(step.get("fake_arc_speed_factor") for step in steps) \
+                and not self.fake_arc_enabled.get():
+            # operator 2026-11-27: the H-beam sequence's 2배속 rows are FAKE ARC motion tests only
+            self.error("2배속 행은 FAKE ARC 모션 테스트 전용입니다 · FAKE ARC를 켜거나 다시 빌드하세요")
+            return
         try:
             execution_conditions = self._sequence_execution_conditions(
                 steps, indices, execute_requested, run_all
@@ -6443,10 +6484,12 @@ class WeldActionGui:
                 self.hicomm_client.allow_outputs()
         # Plan-only runs and single-step runs keep the sequence
         self._sequence_run_clears_on_end = bool(execute_requested and steps_override is None)
+        self._sequence_finish_callback = on_finished
         executor.begin(
             steps, indices, execute_requested,
             bool(work_cycle or self.fake_arc_enabled.get()),
         )
+        return True
 
     # Sequence execution lives in application.sequence_executor.  These
     # entry points keep their names so callers and per-instance overrides
@@ -6476,6 +6519,8 @@ class WeldActionGui:
         self.pipeline_waiting(f"SEQUENCE STATUS · {text}")
 
     def _sequence_finished(self, success, message):
+        completion = getattr(self, "_sequence_finish_callback", None)
+        self._sequence_finish_callback = None
         journal = getattr(self, "_scan_cycle_journal", None)
         if journal is not None:
             message = f"{message} · cycle log={journal.directory} · bundle={journal.bundle_directory}"
@@ -6495,6 +6540,8 @@ class WeldActionGui:
         if clear and auto_delete is not None and auto_delete.get():
             self.log("Execute ended · Sequence Builder rows cleared automatically")
             self.delete_all_sequence_steps()
+        if completion is not None:
+            completion(success, message)
 
     def stop_sequence(self):
         plate = getattr(self, "plate_weld_panel", None)
@@ -6523,7 +6570,7 @@ class WeldActionGui:
         self.hicomm_inching_direction = None
         self.hicomm_gas_enabled.set(False)
         self.hicomm_arc_on_button.configure(state=tk.DISABLED)
-        self.hicomm_test_status.configure(text="STOP NOW · ALL OUTPUTS INHIBITED")
+        _display_feedback(self.hicomm_test_status, text="STOP NOW · ALL OUTPUTS INHIBITED")
         self.node.cancel_active_motion()
         devices = [
             device for device in ("left", "right", "head")
@@ -6778,6 +6825,9 @@ class WeldActionGui:
 
     def lock_hbeam_navigation(self, active):
         """Keep the shared robot and sensor controls on the active H-beam task."""
+        runner = getattr(self, "hbeam_sequence_panel", None)
+        if not active and getattr(runner, "active", False) and getattr(runner, "motion_owner", None) is not None:
+            return
         if active:
             for notebook in (self.operator_notebook, self.task_notebook):
                 selected = notebook.select()
@@ -6836,9 +6886,10 @@ class WeldActionGui:
             self.keyboard_jog_enabled.set(False)
             self.error("Keyboard Teaching is locked during this H-beam operation")
             return
-        if enable and getattr(getattr(self, "plate_weld_panel", None), "active_scan", None) is not None:
+        plate = getattr(self, "plate_weld_panel", None)
+        if enable and plate is not None and (plate.active_scan is not None or plate.endpoint_move_active):
             self.keyboard_jog_enabled.set(False)
-            self.error("Keyboard Teaching is locked during the plate scan")
+            self.error("Keyboard Teaching is locked during the plate scan or pass endpoint move")
             return
         if not enable:
             self._stop_keyboard_wire()
@@ -6885,8 +6936,7 @@ class WeldActionGui:
 
     def _keyboard_velocity_mode_worker(self, arm, enable):
         if enable:
-            # Rotations turn about the wire end at the current stick-out (right arm torch), not the URDF TCP.
-            self.node.keyboard_pivot_offsets = {arm: self._keyboard_pivot_offset(arm)}
+            self.node.keyboard_pivot_offsets = {arm: self._selected_keyboard_pivot(arm)}
             # The velocity controller starts with a zero command. Do not send
             # a motion until the operator presses a direction key.
             self.node.set_keyboard_velocity(None, (0.0,) * 6)
@@ -6949,19 +6999,39 @@ class WeldActionGui:
         )
 
     @staticmethod
-    def _keyboard_pivot_offset(arm):
-        """Keyboard rotation centre in the TCP frame [m]: the right arm's wire end on the torch axis at the current
-        stick-out (operator 2026-11-24: Connection tab stick-out = RViz wire model = rotation centre; the calibrated
-        tip sat ~15 mm beyond the visible wire end)."""
+    def _keyboard_pivot_offset(arm, *, plate=False, calibrated=False):
+        """Keyboard rotation centre in the TCP frame [m]."""
         if arm != "right":
             return None
         import numpy as np
+        from construct_robot.application import tcp_calibration
+
+        if calibrated and not plate:
+            try:
+                tip = tcp_calibration.load_offset()
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
+                tip = None
+            if (tip is not None and tip.shape == (3,) and np.isfinite(tip).all()
+                    and tip[2] > 0. and np.linalg.norm(tip) < 0.2):
+                return tip.tolist()
         try:
-            from construct_robot.application.tcp_calibration import stickout_tip_tcp_m
-            tip = np.asarray(stickout_tip_tcp_m(), dtype=float)
-        except Exception:
+            tip = np.asarray(plate_touch_wire() if plate else tcp_calibration.stickout_tip_tcp_m(), dtype=float)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
             return None
         return [float(v) for v in tip] if tip.shape == (3,) and np.all(np.isfinite(tip)) else None
+
+    def _selected_keyboard_pivot(self, arm):
+        context = getattr(self, "_keyboard_wire_context", "nominal")
+        return self._keyboard_pivot_offset(arm, plate=context == "plate", calibrated=context == "calibrated")
+
+    def _keyboard_wire_preview(self):
+        nominal = self._keyboard_pivot_offset("right", plate=getattr(self, "_keyboard_wire_context", None) == "plate")
+        if getattr(self, "keyboard_velocity_arm", None) == "right":
+            # The running Servo-J session has the offset sent when teaching was enabled.
+            pivot = getattr(self.node, "keyboard_pivot_offsets", {}).get("right")
+        else:
+            pivot = self._selected_keyboard_pivot("right")
+        return (None if nominal is None else nominal[2]), pivot
 
     def _keyboard_velocity_mode_result(
         self, arm, enable, success, message
@@ -6979,6 +7049,7 @@ class WeldActionGui:
             self.node.initial_planned_trajectory = None
             self._refresh_initial_position_controls()
             self.keyboard_velocity_arm = arm
+            self.precision_sensing_test_panel.publish_wire_tip()
             # Arrow keys are motion controls while teaching is enabled. Move
             # focus away from a speed Spinbox/Combobox so their class binding
             # cannot consume the first key event.
@@ -7016,6 +7087,7 @@ class WeldActionGui:
         if success:
             self.keyboard_velocity_arm = None
             self.node.set_keyboard_velocity(None, (0.0,) * 6)
+            self.precision_sensing_test_panel.publish_wire_tip()
             self.keyboard_jog_enabled.set(False)
             self.keyboard_jog_status.set("Keyboard teaching locked")
             self.log(f"Keyboard trajectory controller restored · {message}")
@@ -8274,6 +8346,7 @@ class WeldActionGui:
     def _set_pipeline_status(self, state, message):
         if state == "ERROR":
             self.latest_pipeline_error = str(message)
+        display = display_message(message)
         colors = {
             "WAITING": ("#eeeeee", "#202124"),
             "ERROR": ("#fce8e6", "#b3261e"),
@@ -8281,16 +8354,16 @@ class WeldActionGui:
         }
         background, foreground = colors[state]
         self.pipeline_status.configure(
-            text=f"{state} · {message}",
+            text=f"{state} · {display}",
             bg=background,
             fg=foreground,
         )
         status_bar = getattr(self, "status_bar", None)
         if status_bar is not None:
-            status_bar.pipeline(state, message)
+            status_bar.pipeline(state, display)
         event_log = getattr(self, "event_log", None)
         if event_log is not None:
-            event_log.append(state, message)
+            event_log.append(state, display)
         terminal_message = f"PIPELINE {state} · {message}"
         if hasattr(self, "node"):
             logger = self.node.get_logger()
@@ -9183,6 +9256,13 @@ class WeldActionGui:
             return
         self.initial_plan_ready = False
         self._refresh_initial_position_controls()
+        provenance = self.teaching_capture_provenance.get(pose_name, {})
+        corrected_p1 = (
+            pose_name in ("weld_start", "weld_end")
+            and provenance.get("capture_source") == "hbeam_scan_weld"
+            and Path(provenance.get("source") or "").name == "weld_pass_1.json"
+            and not getattr(self, "_active_pass_posture", None)
+        )
         threading.Thread(
             target=self.node.plan_initial_state,
             args=(
@@ -9193,6 +9273,7 @@ class WeldActionGui:
                 pose_name,
                 target_tcp,
             ),
+            kwargs={"hbeam_p1_position": self.welding_position} if corrected_p1 else {},
             daemon=True,
         ).start()
 
@@ -9549,6 +9630,10 @@ class WeldActionGui:
         for button in self.fastech_output_buttons:
             button.configure(state=state)
 
+    def _set_fastech_status(self, text):
+        if self.fastech_io_status.cget("text") != text:
+            self.fastech_io_status.configure(text=text)
+
     def connect_fastech_ethernet(self):
         if self.fastech_connected or self.fastech_connecting:
             return
@@ -9574,8 +9659,9 @@ class WeldActionGui:
     def _fastech_connection_service_result(self, success, message):
         self.fastech_connecting = False
         if not success:
-            self.fastech_connect_button.configure(state=tk.NORMAL)
-            self.fastech_io_status.configure(text=message)
+            button = self.fastech_disconnect_button if self.fastech_connected else self.fastech_connect_button
+            button.configure(state=tk.NORMAL)
+            self._set_fastech_status(message)
             self.error(message)
             return
         self.log(message)
@@ -9597,30 +9683,28 @@ class WeldActionGui:
     def update_fastech_io(self, state_message):
         was_connected = self.fastech_connected
         self.fastech_connected = bool(state_message.connected)
+        if self.fastech_connected != was_connected:
+            state = tk.NORMAL if self.fastech_connected else tk.DISABLED
+            self.fastech_connect_button.configure(state=tk.DISABLED if self.fastech_connected else tk.NORMAL)
+            self.fastech_disconnect_button.configure(state=state)
+            self.fastech_all_off_button.configure(state=state)
+            self._set_fastech_output_buttons(self.fastech_connected)
+
         if not self.fastech_connected:
             self.fastech_previous_state = None
             self.fastech_pending_outputs.clear()
-            self.fastech_connect_button.configure(state=tk.NORMAL)
-            self.fastech_disconnect_button.configure(state=tk.DISABLED)
-            self.fastech_all_off_button.configure(state=tk.DISABLED)
-            self._set_fastech_output_buttons(False)
             self.touch_input_states["right"] = None
-            for (kind, channel), label in self.fastech_io_labels.items():
-                label.configure(text=f"{kind}{channel} –", bg="#eeeeee")
-            self.fastech_io_status.configure(
-                text=f"Disconnected · {state_message.detail}"
-            )
+            self._set_fastech_status(f"Disconnected · {state_message.detail}")
             if was_connected:
+                for (kind, channel), label in self.fastech_io_labels.items():
+                    label.configure(text=f"{kind}{channel} –", bg="#eeeeee")
                 self.log(
                     f"Fastech ROS node reports disconnected · {state_message.detail}"
                 )
             return
 
-        self.fastech_connecting = False
-        self.fastech_connect_button.configure(state=tk.DISABLED)
-        self.fastech_disconnect_button.configure(state=tk.NORMAL)
-        self.fastech_all_off_button.configure(state=tk.NORMAL)
-        self._set_fastech_output_buttons(True)
+        if not was_connected:
+            self.fastech_connecting = False
         previous = self.fastech_previous_state
         changes = []
         for channel in FASTECH_GUI_CHANNELS:
@@ -9654,13 +9738,11 @@ class WeldActionGui:
                         f"{kind}{channel}={'ON' if value else 'OFF'}"
                     )
         self.fastech_previous_state = state_message
-        self.fastech_io_status.configure(
-            text=(
-                f"Connected {state_message.ip_address} · board "
-                f"{state_message.board_id} · {state_message.poll_rate_hz:.0f} Hz · "
-                f"raw DI=0x{state_message.raw_input:08X} · "
-                f"raw DO=0x{state_message.raw_output:08X}"
-            )
+        self._set_fastech_status(
+            f"Connected {state_message.ip_address} · board "
+            f"{state_message.board_id} · {state_message.poll_rate_hz:.0f} Hz · "
+            f"raw DI=0x{state_message.raw_input:08X} · "
+            f"raw DO=0x{state_message.raw_output:08X}"
         )
         if not was_connected:
             self.log(
@@ -10088,6 +10170,9 @@ class WeldActionGui:
     def close(self):
         if self._closing:
             return
+        if self.plate_weld_panel.weld_state == "executing":
+            self.stop_sequence()
+            return
         self.save_welding_task_settings()
         self._closing = True
         self.hbeam_sensing_panel.cancel()
@@ -10108,6 +10193,7 @@ class WeldActionGui:
         self.root.destroy()
 
     def shutdown_ros(self):
+        self.plate_weld_panel.close_workpiece_view()
         if rclpy.ok():
             rclpy.shutdown()
         self.executor_thread.join(timeout=1.0)

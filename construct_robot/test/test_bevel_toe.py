@@ -102,6 +102,34 @@ def test_unreadable_section_goes_into_the_groove(tmp_path):
     assert GAP + FILL_FALLBACK_HEIGHT_M * TAN - aim[1] > 0.0006
 
 
+@pytest.mark.parametrize("direction", ["S->E", "E->S"])
+def test_1g_p3_uses_the_same_observed_toe_rule_at_both_material_ends(tmp_path, direction):
+    from construct_robot.application import kiro_estimate as ke
+    scan = write_estimate(tmp_path)
+    est = json.loads((scan / "hongik_estimate" / "estimate.json").read_text())
+    est["weld_direction"] = direction
+    est["groove"].update(depth_mm=10., bevel_deg_from_vertical=30., material_length_mm=197.)
+    lateral = np.arange(0., .012, .00005)
+    s, x = np.meshgrid(np.arange(0., .014, .00020), lateral, indexing="ij")
+    surface = np.minimum(bead_surface(x), .010)
+    for end in ("start", "goal"):
+        origin, u, w, n, inward, length = ke._groove_end_frame(est, end)
+        missing = 0. if end == "start" else .003
+        end_height_change = .0006 if end == "start" else -.0006
+        local_height = surface + np.where(s < .0012, end_height_change, 0.)
+        points = (origin + (missing + s.ravel()[:, None]) * inward * u
+                  + x.ravel()[:, None] * w + local_height.ravel()[:, None] * n)
+        design = origin + .009 * w + .0065 * n
+        actual, info = ke.plate_fill_toe_aim(est, end, design, points, 6.)
+        assert "target_review_required" not in info
+        np.testing.assert_allclose((actual-origin) @ np.c_[u*inward, w, n],
+                                   [missing + .0006, GAP + .004*TAN, .004 + end_height_change], atol=.00025)
+        for cloud, limit in ((points[s.ravel() < .0012], 6.), (points[s.ravel() > .0012], 6.), (points, .5)):
+            blocked, info = ke.plate_fill_toe_aim(est, end, design, cloud, limit)
+            assert info["target_review_required"]
+            np.testing.assert_equal(blocked, design)
+
+
 def cap_points(start_defect=0.012, crater=0.004, across=None, seed=2):
     """A flush-filled groove (surface 10 mm) with a low start (3 mm down over start_defect) and an end crater."""
     rng = np.random.default_rng(seed)
@@ -115,8 +143,7 @@ def cap_points(start_defect=0.012, crater=0.004, across=None, seed=2):
 
 
 def test_cap_aim_rule_and_end_defects(tmp_path):
-    """Operator 2026-11-12 22:2x: cap = midway between the opening centre and the bevel edge, plate top + 1 mm; the
-    ends move inward past a low (under-filled) end of the surface."""
+    """The cap follows the opening centre at plate top + 1 mm and moves inward past an under-filled end."""
     from construct_robot.application import kiro_estimate as ke
     scan = write_estimate(tmp_path)
     est = json.loads((scan / "hongik_estimate" / "estimate.json").read_text())
@@ -125,16 +152,19 @@ def test_cap_aim_rule_and_end_defects(tmp_path):
     opening = GAP + 0.010 * TAN
     pts = cap_points()
     start, info = ke.cap_aim_3g(scan, "start", np.array([0.0, 0.0, 0.0065]), pts)
-    assert start[1] == pytest.approx(0.75 * opening) and start[2] == pytest.approx(0.011)
+    assert start[1] == pytest.approx(0.5 * opening) and start[2] == pytest.approx(0.011)
     # the start surface is back within 0.6 mm of the level ~0.8 * 12 = 9.6 mm in; + the 3 mm run search, + 1 mm
     assert 0.009 <= start[0] <= 0.013 and "inward" in info["reason"]
     goal, info = ke.cap_aim_3g(scan, "goal", np.array([0.2, 0.0, 0.0065]), pts)
     assert 0.2 - goal[0] == pytest.approx(0.005, abs=0.0011)
+    registered = {**est, "groove": {**est["groove"], "post_weld_feature": "bead_edges", "material_length_mm": 196.}}
+    goal, _ = ke.cap_aim_3g(scan, "goal", [.2, 0., .0065], np.empty((0, 3)), estimate=registered)
+    assert goal[0] == pytest.approx(.196 - ke.CAP_MIN_END_INSET_M)
     # a sound end keeps the minimum inset; no recording: the design end (minimum inset) as well
     sound, info = ke.cap_aim_3g(scan, "start", np.array([0.0, 0.0, 0.0065]), cap_points(start_defect=0.0))
     assert sound[0] == pytest.approx(ke.CAP_MIN_END_INSET_M) and info["reason"] == "sound surface at the end"
     blind, _info = ke.cap_aim_3g(scan, "start", np.array([0.0, 0.0, 0.0065]), np.zeros((0, 3)))
-    assert blind[0] == pytest.approx(ke.CAP_MIN_END_INSET_M) and blind[1] == pytest.approx(0.75 * opening)
+    assert blind[0] == pytest.approx(ke.CAP_MIN_END_INSET_M) and blind[1] == pytest.approx(0.5 * opening)
 
 
 @pytest.mark.parametrize('corners', [{}, {'S':[0,0,0]}, None])

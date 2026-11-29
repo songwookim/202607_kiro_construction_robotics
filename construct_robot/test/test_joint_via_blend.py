@@ -86,7 +86,14 @@ def _node(valid=lambda q: True, moved=0.0):
     node.measured_joint_snapshots = Snapshots()
     node._moveit_joint_limits = lambda n: LIMITS
     node.checked = []
-    node.check_state_validity = lambda g, n, q: (node.checked.append(q) or (valid(q), ["a <-> b 1.0 mm"], []))
+
+    def check(request):
+        q = request.robot_state.joint_state.position
+        node.checked.append(q)
+        response = SimpleNamespace(valid=valid(q), contacts=[])
+        return SimpleNamespace(result=lambda: response, add_done_callback=lambda cb: cb(None))
+
+    node.state_validity_client = SimpleNamespace(wait_for_service=lambda **_: True, call_async=check)
     node.sent = []
     node._send_action_goal_and_wait = lambda client, goal, text: node.sent.append(goal) or SimpleNamespace(
         error_code=SimpleNamespace(val=1))
